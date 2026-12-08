@@ -34,6 +34,11 @@ def create_app(
     app = FastAPI(title="getmatics", version=__version__, docs_url="/api/docs", redoc_url=None)
     app.state.identity_provider = identity_provider or WorkOSAuthKit(settings)
     app.state.google_ads = google_ads or GoogleAdsRest(settings)
+    if settings.google_ads_missing_settings:
+        log.warning(
+            "Google Ads connect is off until these settings are set",
+            extra={"missing": settings.google_ads_missing_settings},
+        )
 
     @app.get("/healthz", include_in_schema=False)
     async def healthz():

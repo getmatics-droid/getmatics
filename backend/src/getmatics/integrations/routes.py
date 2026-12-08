@@ -65,11 +65,11 @@ def _workspace_page(workspace_id: uuid.UUID | str, **params: str) -> str:
 
 
 def _require_configured() -> None:
-    if not get_settings().google_ads_configured:
+    missing = get_settings().google_ads_missing_settings
+    if missing:
         raise HTTPException(
             503,
-            "Google Ads is not configured on this server: set GOOGLE_OAUTH_CLIENT_ID, "
-            "GOOGLE_OAUTH_CLIENT_SECRET and CREDENTIALS_ENCRYPTION_KEY.",
+            f"Google Ads is not configured on this server. Missing: {', '.join(missing)}.",
         )
 
 
@@ -179,6 +179,8 @@ class AdAccountOut(BaseModel):
 class ConnectionOut(BaseModel):
     workspace_id: uuid.UUID
     configured: bool
+    # Names of the server settings that are still empty (never their values).
+    missing_settings: list[str]
     can_manage: bool
     status: Literal["not_connected", "connected", "needs_reconnect", "error", "disconnected"]
     google_email: str | None
@@ -234,6 +236,7 @@ async def _connection_out(user_id: uuid.UUID, workspace_id: uuid.UUID) -> Connec
     return ConnectionOut(
         workspace_id=workspace_id,
         configured=get_settings().google_ads_configured,
+        missing_settings=get_settings().google_ads_missing_settings,
         can_manage=manage,
         status=i.status.value if i else "not_connected",
         google_email=i.external_user_email if i else None,

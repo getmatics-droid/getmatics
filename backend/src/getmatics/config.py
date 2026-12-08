@@ -109,12 +109,21 @@ class Settings(BaseSettings):
         return self.app_base_url.rstrip("/") + "/integrations/google-ads/callback"
 
     @property
+    def google_ads_missing_settings(self) -> list[str]:
+        """Names (never values) of the settings Google Ads still needs."""
+        return [
+            name
+            for name, value in (
+                ("GOOGLE_OAUTH_CLIENT_ID", self.google_oauth_client_id.strip()),
+                ("GOOGLE_OAUTH_CLIENT_SECRET", self.google_oauth_client_secret.get_secret_value()),
+                ("CREDENTIALS_ENCRYPTION_KEY", self.credentials_encryption_key.get_secret_value()),
+            )
+            if not value.strip()
+        ]
+
+    @property
     def google_ads_configured(self) -> bool:
-        return bool(
-            self.google_oauth_client_id
-            and self.google_oauth_client_secret.get_secret_value()
-            and self.credentials_encryption_key.get_secret_value()
-        )
+        return not self.google_ads_missing_settings
 
 
 @lru_cache

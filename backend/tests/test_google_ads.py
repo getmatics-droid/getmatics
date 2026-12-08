@@ -269,6 +269,7 @@ async def test_connect_select_refresh_disconnect(client, google):
     ws_id = await _new_workspace(client)
     status = (await client.get(f"/api/workspaces/{ws_id}/google-ads")).json()
     assert status["status"] == "not_connected" and status["can_manage"]
+    assert status["configured"] and status["missing_settings"] == []
 
     r = await _connect(client, google, ws_id)
     assert r.status_code == 302
@@ -449,3 +450,17 @@ async def test_analyst_can_view_but_not_manage(client, google):
     assert conn["status"] == "not_connected" and not conn["can_manage"]
     r = await client.get("/integrations/google-ads/connect", params={"workspace_id": str(ws_id)})
     assert r.status_code == 403
+
+
+def test_missing_settings_lists_names_only():
+    from getmatics.config import Settings
+
+    s = Settings(
+        google_oauth_client_id="id", google_oauth_client_secret="", credentials_encryption_key=" "
+    )
+    assert s.google_ads_missing_settings == [
+        "GOOGLE_OAUTH_CLIENT_SECRET",
+        "CREDENTIALS_ENCRYPTION_KEY",
+    ]
+    assert not s.google_ads_configured
+    assert get_settings().google_ads_missing_settings == []

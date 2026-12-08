@@ -33,6 +33,7 @@ export interface AdAccount {
 export interface GoogleAdsConnection {
   workspace_id: string;
   configured: boolean;
+  missing_settings: string[];
   can_manage: boolean;
   status: GoogleAdsStatus;
   google_email: string | null;

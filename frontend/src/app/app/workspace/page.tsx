@@ -175,8 +175,8 @@ function GoogleAdsCard({ workspaceId }: { workspaceId: string }) {
   const selectedCount = Object.values(choices).filter((c) => c.selected).length;
   const connectLabel =
     conn.status === "not_connected" || conn.status === "disconnected"
-      ? "Connect Google Ads"
-      : "Reconnect Google Ads";
+      ? "Connect Google account"
+      : "Reconnect Google account";
 
   return (
     <section className="card">
@@ -187,27 +187,40 @@ function GoogleAdsCard({ workspaceId }: { workspaceId: string }) {
         <p className="muted">Connected as {conn.google_email}.</p>
       )}
       {conn.last_error && <p className="error">{conn.last_error}</p>}
-      {!conn.configured && (
-        <p className="error">
-          Google Ads is not configured on this server yet (see README, &quot;Google Ads
-          setup&quot;).
-        </p>
-      )}
       {conn.status === "not_connected" && (
         <p className="muted">
           Sign in with the Google account that has access to your Google Ads accounts. If you
           use a manager (MCC) account, its client accounts are listed too.
         </p>
       )}
+      {!conn.configured && (
+        <div className="error">
+          <p>
+            Connecting is switched off because the server is missing:{" "}
+            <strong>{conn.missing_settings.join(", ")}</strong>.
+          </p>
+          <p className="small">
+            Add {conn.missing_settings.length === 1 ? "it" : "them"} to the <code>.env</code> file
+            next to <code>docker-compose.yml</code> (not <code>.env.example</code>), save, then
+            run <code>docker compose up -d --force-recreate app</code> and reload this page.
+            Containers only read <code>.env</code> when they are created.
+          </p>
+        </div>
+      )}
 
-      {conn.can_manage && conn.configured && (
+      {conn.can_manage && (
         <div className="actions">
-          {conn.status !== "connected" && (
-            <a className="button" href={api.googleAdsConnectUrl(workspaceId)}>
-              {connectLabel}
-            </a>
-          )}
-          {connected && (
+          {conn.status !== "connected" &&
+            (conn.configured ? (
+              <a className="button" href={api.googleAdsConnectUrl(workspaceId)}>
+                {connectLabel}
+              </a>
+            ) : (
+              <button className="button" disabled title="Server setup is incomplete">
+                {connectLabel}
+              </button>
+            ))}
+          {connected && conn.configured && (
             <button
               className="button secondary"
               disabled={busy}
