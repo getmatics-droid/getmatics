@@ -1,7 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { api, Me, NotSignedIn, Organization } from "@/lib/api";
+import { api, GoogleAdsStatus, Me, NotSignedIn, Organization } from "@/lib/api";
+
+const STATUS_LABEL: Record<GoogleAdsStatus, string> = {
+  not_connected: "Google Ads: not connected",
+  connected: "Google Ads: connected",
+  needs_reconnect: "Google Ads: reconnect needed",
+  error: "Google Ads: needs attention",
+  disconnected: "Google Ads: disconnected",
+};
 
 function NameForm({
   placeholder,
@@ -60,8 +68,10 @@ function OrganizationCard({ org, onChange }: { org: Organization; onChange: () =
       <ul className="list">
         {org.workspaces.map((ws) => (
           <li key={ws.id}>
-            <span>{ws.name}</span>
-            <span className="muted">Google Ads: not connected</span>
+            <a className="link" href={`/app/workspace/?id=${encodeURIComponent(ws.id)}`}>
+              {ws.name}
+            </a>
+            <span className="muted">{STATUS_LABEL[ws.google_ads_status]}</span>
           </li>
         ))}
       </ul>

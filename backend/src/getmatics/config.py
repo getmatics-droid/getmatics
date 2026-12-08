@@ -44,6 +44,19 @@ class Settings(BaseSettings):
     session_secret: SecretStr = SecretStr("")
     session_max_age_seconds: int = Field(default=7 * 24 * 3600, ge=300)
 
+    # Google OAuth client (Google Cloud console > APIs & Services > Credentials, type
+    # "Web application"). Its Cloud project's Google Ads API access level (Explorer,
+    # Basic, ...) applies to every call; no developer token is sent.
+    google_oauth_client_id: str = ""
+    google_oauth_client_secret: SecretStr = SecretStr("")
+    google_ads_api_version: str = "v26"
+    google_ads_api_base_url: str = "https://googleads.googleapis.com"
+
+    # Fernet key(s) that encrypt Google refresh tokens at rest. Comma-separated: the
+    # first one encrypts, all of them decrypt (for key rotation). Generate with:
+    #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    credentials_encryption_key: SecretStr = SecretStr("")
+
     # Folder with the built Next.js portal (static export), served at "/".
     # A relative path is taken from the backend/ folder. The Docker image sets its own.
     portal_dir: str = "../frontend/out"
@@ -90,6 +103,18 @@ class Settings(BaseSettings):
     @property
     def auth_callback_url(self) -> str:
         return self.app_base_url.rstrip("/") + "/auth/callback"
+
+    @property
+    def google_ads_callback_url(self) -> str:
+        return self.app_base_url.rstrip("/") + "/integrations/google-ads/callback"
+
+    @property
+    def google_ads_configured(self) -> bool:
+        return bool(
+            self.google_oauth_client_id
+            and self.google_oauth_client_secret.get_secret_value()
+            and self.credentials_encryption_key.get_secret_value()
+        )
 
 
 @lru_cache

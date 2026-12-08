@@ -16,17 +16,24 @@ from getmatics.auth.routes import router as auth_router
 from getmatics.auth.workos import IdentityProvider, WorkOSAuthKit
 from getmatics.config import get_settings
 from getmatics.db import get_engine
+from getmatics.integrations.google_ads.gateway import GoogleAdsGateway, GoogleAdsRest
+from getmatics.integrations.routes import api_router as google_ads_api_router
+from getmatics.integrations.routes import oauth_router as google_ads_oauth_router
 from getmatics.logging_setup import configure_logging
 
 log = logging.getLogger(__name__)
 
 
-def create_app(identity_provider: IdentityProvider | None = None) -> FastAPI:
+def create_app(
+    identity_provider: IdentityProvider | None = None,
+    google_ads: GoogleAdsGateway | None = None,
+) -> FastAPI:
     settings = get_settings()
     configure_logging(settings.log_level)
 
     app = FastAPI(title="getmatics", version=__version__, docs_url="/api/docs", redoc_url=None)
     app.state.identity_provider = identity_provider or WorkOSAuthKit(settings)
+    app.state.google_ads = google_ads or GoogleAdsRest(settings)
 
     @app.get("/healthz", include_in_schema=False)
     async def healthz():
@@ -43,6 +50,8 @@ def create_app(identity_provider: IdentityProvider | None = None) -> FastAPI:
 
     app.include_router(auth_router)
     app.include_router(api_router)
+    app.include_router(google_ads_oauth_router)
+    app.include_router(google_ads_api_router)
 
     portal = settings.portal_path
     if (portal / "index.html").is_file():
