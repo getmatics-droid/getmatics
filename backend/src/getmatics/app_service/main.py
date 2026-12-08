@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+import logging
+from html import escape
 
 from fastapi import FastAPI
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
@@ -16,6 +17,8 @@ from getmatics.auth.workos import IdentityProvider, WorkOSAuthKit
 from getmatics.config import get_settings
 from getmatics.db import get_engine
 from getmatics.logging_setup import configure_logging
+
+log = logging.getLogger(__name__)
 
 
 def create_app(identity_provider: IdentityProvider | None = None) -> FastAPI:
@@ -41,9 +44,24 @@ def create_app(identity_provider: IdentityProvider | None = None) -> FastAPI:
     app.include_router(auth_router)
     app.include_router(api_router)
 
-    portal = Path(settings.portal_dir)
-    if portal.is_dir():
+    portal = settings.portal_path
+    if (portal / "index.html").is_file():
         app.mount("/", StaticFiles(directory=portal, html=True), name="portal")
+    else:
+        log.warning(
+            "portal not found, serving a placeholder at /", extra={"portal_dir": str(portal)}
+        )
+
+        @app.get("/", include_in_schema=False)
+        async def portal_missing():
+            return HTMLResponse(
+                "<h1>getmatics</h1><p>The portal has not been built. "
+                "Run <code>npm run build</code> in <code>frontend/</code>, or set "
+                f"PORTAL_DIR (currently <code>{escape(str(portal))}</code>).</p>"
+                '<p><a href="/auth/login">Sign in</a> still works.</p>',
+                status_code=503,
+            )
+
     return app
 
 

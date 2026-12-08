@@ -8,9 +8,12 @@ from __future__ import annotations
 
 from enum import StrEnum
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 
 class Environment(StrEnum):
@@ -41,7 +44,8 @@ class Settings(BaseSettings):
     session_secret: SecretStr = SecretStr("")
     session_max_age_seconds: int = Field(default=7 * 24 * 3600, ge=300)
 
-    # Folder with the built Next.js portal (static export). Served at "/" when present.
+    # Folder with the built Next.js portal (static export), served at "/".
+    # A relative path is taken from the backend/ folder. The Docker image sets its own.
     portal_dir: str = "../frontend/out"
 
     @field_validator("database_url", mode="before")
@@ -75,6 +79,13 @@ class Settings(BaseSettings):
     @property
     def secure_cookies(self) -> bool:
         return self.app_base_url.startswith("https://")
+
+    @property
+    def portal_path(self) -> Path:
+        path = Path(self.portal_dir)
+        if not path.is_absolute():
+            path = _BACKEND_DIR / path
+        return path.resolve()
 
     @property
     def auth_callback_url(self) -> str:
