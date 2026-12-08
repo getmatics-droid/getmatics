@@ -20,6 +20,7 @@ from getmatics.integrations.google_ads.gateway import GoogleAdsGateway, GoogleAd
 from getmatics.integrations.routes import api_router as google_ads_api_router
 from getmatics.integrations.routes import oauth_router as google_ads_oauth_router
 from getmatics.logging_setup import configure_logging
+from getmatics.sync.routes import router as sync_router
 
 log = logging.getLogger(__name__)
 
@@ -57,6 +58,7 @@ def create_app(
     app.include_router(api_router)
     app.include_router(google_ads_oauth_router)
     app.include_router(google_ads_api_router)
+    app.include_router(sync_router)
 
     portal = settings.portal_path
     if (portal / "index.html").is_file():

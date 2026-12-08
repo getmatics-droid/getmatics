@@ -67,6 +67,49 @@ export interface Me {
   organizations: Organization[];
 }
 
+export type SyncState = "waiting" | "importing" | "up_to_date" | "attention";
+
+export interface ReportCoverage {
+  report: string;
+  title: string;
+  first_date: string | null;
+  last_date: string | null;
+  last_synced_at: string | null;
+}
+
+export interface AccountSync {
+  customer_id: string;
+  name: string | null;
+  currency_code: string | null;
+  time_zone: string | null;
+  history_months: number;
+  state: SyncState;
+  progress: number;
+  target_from: string;
+  data_from: string | null;
+  data_to: string | null;
+  last_synced_at: string | null;
+  queued: number;
+  running: number;
+  failed: number;
+  errors: string[];
+  reports: ReportCoverage[];
+}
+
+export interface SyncStatus {
+  workspace_id: string;
+  can_manage: boolean;
+  operations_today: number;
+  operation_limit: number;
+  accounts: AccountSync[];
+}
+
+export interface ReportInfo {
+  name: string;
+  title: string;
+  kind: "entity" | "daily" | "monthly";
+}
+
 export class NotSignedIn extends Error {}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -112,6 +155,25 @@ export const api = {
     }),
   disconnectGoogleAds: (workspaceId: string) =>
     request<GoogleAdsConnection>(googleAds(workspaceId), { method: "DELETE" }),
+  syncStatus: (workspaceId: string) =>
+    request<SyncStatus>(`/api/workspaces/${encodeURIComponent(workspaceId)}/sync`),
+  syncNow: (workspaceId: string) =>
+    request<SyncStatus>(`/api/workspaces/${encodeURIComponent(workspaceId)}/sync`, {
+      method: "POST",
+    }),
+  reports: (workspaceId: string) =>
+    request<ReportInfo[]>(`/api/workspaces/${encodeURIComponent(workspaceId)}/reports`),
+  exportUrl: (
+    workspaceId: string,
+    report: string,
+    params: { start?: string; end?: string; account?: string },
+  ) => {
+    const q = new URLSearchParams(
+      Object.entries(params).filter((e): e is [string, string] => Boolean(e[1])),
+    );
+    const qs = q.toString();
+    return `/api/workspaces/${encodeURIComponent(workspaceId)}/reports/${report}/export${qs ? `?${qs}` : ""}`;
+  },
   googleAdsConnectUrl: (workspaceId: string) =>
     `/integrations/google-ads/connect?workspace_id=${encodeURIComponent(workspaceId)}`,
 };

@@ -39,6 +39,18 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
 
+  # Imports Google Ads data: works the job queue as jobs appear (for example right
+  # after you pick accounts) and re-syncs every 6 hours, nightly and weekly.
+  sync:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://getmatics:getmatics@db:5432/getmatics
+    command: ["python", "-m", "getmatics.sync", "loop", "--poll-seconds", "15"]
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
   mcp:
     build: .
     env_file: .env

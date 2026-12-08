@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     google_oauth_client_secret: SecretStr = SecretStr("")
     google_ads_api_version: str = "v26"
     google_ads_api_base_url: str = "https://googleads.googleapis.com"
+    # Explorer access allows 2,880 operations a day per Cloud project. The sync worker
+    # stops for the day at this number (raise it after moving to Basic access).
+    google_ads_daily_operation_limit: int = Field(default=2880, ge=1)
 
     # Fernet key(s) that encrypt Google refresh tokens at rest. Comma-separated: the
     # first one encrypts, all of them decrypt (for key rotation). Generate with:

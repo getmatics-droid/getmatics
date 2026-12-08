@@ -41,6 +41,7 @@ from getmatics.integrations.models import (
     AdAccount,
     Integration,
 )
+from getmatics.sync import planner
 
 log = logging.getLogger(__name__)
 
@@ -153,7 +154,9 @@ async def callback(
         return done(google_ads_error="failed")
 
     log.info("google ads connected", extra={"workspace_id": str(workspace_id)})
-    await service.refresh_accounts(gateway, workspace_id)
+    outcome = await service.refresh_accounts(gateway, workspace_id)
+    if outcome.status == "connected":
+        await planner.plan("incremental", workspace_id=workspace_id)  # e.g. after a reconnect
     return done(google_ads="connected")
 
 
@@ -300,6 +303,8 @@ async def update_accounts(
         raise HTTPException(403, str(exc)) from exc
     except service.InvalidSelection as exc:
         raise HTTPException(422, str(exc)) from exc
+    # Start importing newly picked accounts right away (the sync worker picks it up).
+    await planner.plan("incremental", workspace_id=workspace_id)
     return await _connection_out(user_id, workspace_id)
 
 

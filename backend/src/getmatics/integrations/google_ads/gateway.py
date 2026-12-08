@@ -38,10 +38,21 @@ class GoogleAdsApiError(GoogleError):
         self.http_status = http_status
 
     @property
+    def quota(self) -> bool:
+        return bool(QUOTA_REASONS.intersection(self.reasons)) or self.http_status == 429
+
+    @property
+    def retryable(self) -> bool:
+        return self.http_status >= 500 or "INTERNAL_ERROR" in self.reasons
+
+    @property
     def fatal(self) -> bool:
         """True if no account will work (project or API problem), not just this one."""
         return bool(PROJECT_LEVEL_REASONS.intersection(self.reasons)) or self.http_status == 401
 
+
+# Quota errors: wait, do not count as a failed attempt.
+QUOTA_REASONS = {"RESOURCE_EXHAUSTED", "RESOURCE_TEMPORARILY_EXHAUSTED"}
 
 # Errors that mean the Cloud project itself cannot read real accounts.
 PROJECT_LEVEL_REASONS = {
@@ -155,6 +166,8 @@ class GoogleAdsRest:
             f"{settings.google_ads_api_base_url.rstrip('/')}/{settings.google_ads_api_version}"
         )
         self._http = http
+        # Google Ads API requests made by this client, for quota tracking.
+        self.request_count = 0
 
     async def _post(self, url: str, **kwargs: Any) -> httpx.Response:
         try:
@@ -271,6 +284,7 @@ class GoogleAdsRest:
         body: dict[str, Any] = {"query": query}
         url = f"{self._api}/customers/{customer_id}/googleAds:search"
         while True:
+            self.request_count += 1
             resp = await self._post(
                 url, json=body, headers=self._headers(access_token, login_customer_id)
             )

@@ -19,7 +19,12 @@ tests and CI.
 Milestone 2 (connect Google Ads) adds Google OAuth, encrypted refresh tokens, account
 discovery through manager (MCC) accounts, account selection with history depth per
 account, and connection states (connected, reconnect needed, needs attention,
-disconnected). Importing the selected accounts' data is milestone 3 (sync engine).
+disconnected).
+
+Milestone 3 (sync engine) imports the selected accounts: a job queue in Postgres,
+backfill one month at a time (newest first), re-fetch of the last 14/30/90 days every
+6 hours / nightly / weekly for late conversions, coverage per report, retries,
+Google Ads API quota tracking, a sync status view, and CSV export of every report.
 The `mcp` service only answers health checks until milestone 5.
 
 ## Layout
@@ -33,6 +38,7 @@ backend/                 Python 3.12, FastAPI, SQLAlchemy 2, Alembic (managed wi
     integrations/        connections to ad platforms (encrypted credentials, ad accounts)
       google_ads/        Google OAuth + Google Ads API (REST), account discovery
     auth/                WorkOS AuthKit sign-in, signed session cookie
+    sync/                job queue, planner, worker, report definitions, CSV export
     app_service/         app service: portal API + serves the built portal
     mcp_service/         mcp service (tools arrive in milestone 5)
     seed.py              two test organizations
@@ -87,13 +93,35 @@ the Google user that can see your ads accounts. Accounts under a manager account
 listed with it; tick the client accounts to import and pick how much history (6
 months by default; up to 37 months daily; 4 years with monthly totals before that).
 
+## Syncing data
+
+The `sync` service (docker compose) imports data for the accounts ticked in the
+portal. It starts within seconds of saving a selection and then:
+
+- every 6 hours re-reads the last 14 days, nightly the last 30, weekly the last 90
+  (Google keeps updating conversions after the click), and refreshes campaign, ad
+  group, ad, keyword, conversion action and asset group settings;
+- backfills history one month at a time, newest first, until the requested depth
+  (6 months by default, up to 37 months daily; beyond that, monthly totals per
+  campaign);
+- stops for the day at `GOOGLE_ADS_DAILY_OPERATION_LIMIT` requests (2,880 for Explorer
+  access) and continues after midnight UTC.
+
+Reports synced: campaign, ad group, ad, keyword and search term performance per day;
+device, country (Google geo target id) and hour-of-day breakdowns per campaign;
+Performance Max asset groups; products (Shopping and Performance Max); monthly
+campaign totals. Each can be downloaded as CSV from the workspace's Reports tab.
+
+Without Docker: `uv run python -m getmatics.sync loop`. On Cloud Run the same image
+runs as a job, `python -m getmatics.sync run`, started hourly by Cloud Scheduler.
+
 ## Run locally
 
 With Docker:
 
 ```bash
 cp .env.example .env          # fill in WORKOS_CLIENT_ID, WORKOS_API_KEY, SESSION_SECRET
-docker compose up --build     # Postgres, migrations + seed, app on :8000, mcp on :8001
+docker compose up --build     # Postgres, migrations + seed, app on :8000, sync, mcp on :8001
 ```
 
 Open http://localhost:8000, sign in, create a business.
