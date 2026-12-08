@@ -1,0 +1,51 @@
+# Local development. Usage:
+#   cp .env.example .env    # then fill in WORKOS_* and SESSION_SECRET
+#   docker compose up --build
+# Then open http://localhost:8000
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: postgres-local-only
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d getmatics"]
+      interval: 2s
+      retries: 30
+
+  migrate:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://getmatics:getmatics@db:5432/getmatics
+    command: ["sh", "-c", "alembic upgrade head && python -m getmatics.seed"]
+    depends_on:
+      db: { condition: service_healthy }
+
+  app:
+    build: .
+    env_file: .env
+    environment:
+      SERVICE: app
+      PORT: "8000"
+      DATABASE_URL: postgresql://getmatics:getmatics@db:5432/getmatics
+    ports: ["8000:8000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  mcp:
+    build: .
+    env_file: .env
+    environment:
+      SERVICE: mcp
+      PORT: "8001"
+      DATABASE_URL: postgresql://getmatics:getmatics@db:5432/getmatics
+    ports: ["8001:8001"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+volumes:
+  pgdata:

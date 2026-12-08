@@ -1,0 +1,86 @@
+"""Settings, read from environment variables (or a local .env file).
+
+Secrets never live in the repository. Locally they come from `.env` (git-ignored);
+on Cloud Run they come from Secret Manager, exposed as environment variables.
+"""
+
+from __future__ import annotations
+
+from enum import StrEnum
+from functools import lru_cache
+
+from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Environment(StrEnum):
+    DEV = "dev"
+    STAGING = "staging"
+    PRODUCTION = "production"
+    TEST = "test"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    environment: Environment = Environment.DEV
+    log_level: str = "INFO"
+
+    # Public address of the app service, e.g. http://localhost:8000 or the Cloud Run URL.
+    app_base_url: str = "http://localhost:8000"
+
+    # Postgres. Neon gives postgresql://...; we switch the driver to psycopg 3.
+    database_url: SecretStr = SecretStr("postgresql://getmatics:getmatics@localhost:5432/getmatics")
+
+    # WorkOS AuthKit.
+    workos_client_id: str = ""
+    workos_api_key: SecretStr = SecretStr("")
+    workos_api_base_url: str = "https://api.workos.com"
+
+    # Signs the session and OAuth state cookies. At least 32 random characters.
+    session_secret: SecretStr = SecretStr("")
+    session_max_age_seconds: int = Field(default=7 * 24 * 3600, ge=300)
+
+    # Folder with the built Next.js portal (static export). Served at "/" when present.
+    portal_dir: str = "../frontend/out"
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _use_psycopg_driver(cls, value: object) -> object:
+        raw = value.get_secret_value() if isinstance(value, SecretStr) else value
+        if isinstance(raw, str):
+            for prefix in ("postgresql://", "postgres://"):
+                if raw.startswith(prefix):
+                    return "postgresql+psycopg://" + raw[len(prefix) :]
+        return raw
+
+    @model_validator(mode="after")
+    def _require_secrets_outside_dev(self) -> Settings:
+        if self.environment in (Environment.STAGING, Environment.PRODUCTION):
+            missing = [
+                name
+                for name, val in (
+                    ("WORKOS_CLIENT_ID", self.workos_client_id),
+                    ("WORKOS_API_KEY", self.workos_api_key.get_secret_value()),
+                    ("SESSION_SECRET", self.session_secret.get_secret_value()),
+                )
+                if not val
+            ]
+            if missing:
+                raise ValueError(f"Missing required settings: {', '.join(missing)}")
+            if len(self.session_secret.get_secret_value()) < 32:
+                raise ValueError("SESSION_SECRET must be at least 32 characters")
+        return self
+
+    @property
+    def secure_cookies(self) -> bool:
+        return self.app_base_url.startswith("https://")
+
+    @property
+    def auth_callback_url(self) -> str:
+        return self.app_base_url.rstrip("/") + "/auth/callback"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
