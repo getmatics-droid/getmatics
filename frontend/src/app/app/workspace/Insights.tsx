@@ -184,18 +184,17 @@ function RecommendationCard({ r, n, cur }: { r: Recommendation; n: number; cur: 
   );
 }
 
-function QuestionItem({ q, sources }: { q: InsightQuestion; sources: Insights["sources"] }) {
-  const [open, setOpen] = useState(q.priority === "critical");
+function QuestionItem({ q, sources, open, onToggle }: { q: InsightQuestion; sources: Insights["sources"]; open: boolean; onToggle: () => void }) {
   const unavailable = q.status === "unavailable";
   const names = q.missing.map((m) => sources.find((s) => s.id === m)?.name ?? m);
   return (
-    <div className={`qa ${unavailable ? "qa-off" : `sev-${q.priority}`}`}>
-      <div className="spread" style={{ alignItems: "flex-start" }}>
-        <div className="grow">
-          <div className="xsmall muted">{q.section}</div>
-          <div className="qa-q">{q.question}</div>
-        </div>
-        <div className="row" style={{ gap: 6, flex: "none" }}>
+    <div className={`qa ${unavailable ? "qa-off" : `sev-${q.priority}`} ${open ? "open" : ""}`}>
+      <button className="qa-head" onClick={onToggle} aria-expanded={open}>
+        <span className="grow">
+          <span className="qa-q">{q.question}</span>
+          {!open && !unavailable && q.answer && <span className="qa-preview">{q.answer}</span>}
+        </span>
+        <span className="row" style={{ gap: 6, flex: "none" }}>
           {unavailable ? (
             <Chip tone="neutral" title={q.note ?? undefined}>
               <IconLock size={12} /> Needs {names.join(" + ")}
@@ -203,29 +202,29 @@ function QuestionItem({ q, sources }: { q: InsightQuestion; sources: Insights["s
           ) : (
             <>
               {q.status === "partial" && (
-                <Chip tone="neutral" title={q.note ?? undefined}>
-                  Google Ads only
-                </Chip>
+                <span className="hide-sm">
+                  <Chip tone="neutral" title={q.note ?? undefined}>
+                    Google Ads only
+                  </Chip>
+                </span>
               )}
               <SevChip s={q.priority === "info" ? "none" : q.priority} />
             </>
           )}
-        </div>
-      </div>
-      {unavailable ? (
-        <div className="small muted">
-          {q.note} <span className="ink-2">{q.hint}.</span>
-        </div>
-      ) : (
-        <>
-          <div className="small">{q.answer}</div>
-          {q.details.length > 0 && (
+          <IconChevronDown size={16} className="qa-chev" />
+        </span>
+      </button>
+      {open && (
+        <div className="qa-body">
+          <div className="xsmall muted">{q.section}</div>
+          {unavailable ? (
+            <div className="small muted">
+              {q.note} <span className="ink-2">{q.hint}.</span>
+            </div>
+          ) : (
             <>
-              <button className="btn-link xsmall" onClick={() => setOpen(!open)} aria-expanded={open}>
-                {open ? "Hide details" : "Details"}
-                <IconChevronDown size={13} style={{ transform: open ? "rotate(180deg)" : undefined }} />
-              </button>
-              {open && (
+              <div className="small">{q.answer}</div>
+              {q.details.length > 0 && (
                 <ul className="qa-details">
                   {q.details.map((d, i) => (
                     <li key={i} className={d.severity ? `sev-${d.severity}` : ""}>
@@ -248,10 +247,10 @@ function QuestionItem({ q, sources }: { q: InsightQuestion; sources: Insights["s
                   ))}
                 </ul>
               )}
+              {q.note && <div className="xsmall muted">{q.note}</div>}
             </>
           )}
-          {q.note && <div className="xsmall muted">{q.note}</div>}
-        </>
+        </div>
       )}
     </div>
   );
@@ -277,7 +276,15 @@ export function InsightsView({
   importing: boolean;
 }) {
   const { data, loading, error } = useInsights(workspaceId, range, account);
-  const [qf, setQf] = useState<QFilter>("all");
+  const [qf, setQf] = useState<QFilter>("answered");
+  const [openQs, setOpenQs] = useState<Set<string>>(new Set());
+  const toggleQ = (id: string) =>
+    setOpenQs((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   const questions = useMemo(() => {
     const qs = data?.questions ?? [];
     return qf === "all" ? qs : qf === "answered" ? qs.filter((q) => q.status !== "unavailable") : qs.filter((q) => q.status === "unavailable");
@@ -497,12 +504,15 @@ export function InsightsView({
             />
           }
         >
-          <p className="xsmall muted" style={{ marginBottom: 12 }}>
-            Ordered by priority. Questions light up when the data they need is connected.
-          </p>
+          <div className="spread" style={{ marginBottom: 10 }}>
+            <p className="xsmall muted">Ordered by priority. Click a question for the answer. Locked ones light up when their data is connected.</p>
+            <button className="btn-link xsmall" onClick={() => setOpenQs(openQs.size ? new Set() : new Set(questions.map((q) => q.id)))}>
+              {openQs.size ? "Collapse all" : "Expand all"}
+            </button>
+          </div>
           <div className="qa-list">
             {questions.map((q) => (
-              <QuestionItem key={q.id} q={q} sources={data.sources} />
+              <QuestionItem key={q.id} q={q} sources={data.sources} open={openQs.has(q.id)} onToggle={() => toggleQ(q.id)} />
             ))}
           </div>
         </Section>

@@ -629,8 +629,8 @@ table.data tr.sev-row td:first-child { box-shadow: inset 3px 0 0 var(--sev, var(
 .rec-items li, .qa-details li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
 .qa-details li.sev-critical { box-shadow: inset 3px 0 0 var(--sev); padding-left: 10px; }
 .btn-link svg { vertical-align: -2px; margin-left: 2px; transition: transform 0.15s; }
-.qa-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.qa { display: grid; gap: 6px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); box-shadow: inset 3px 0 0 var(--sev, transparent); }
+.qa-list { display: grid; gap: 6px; }
+.qa { display: grid; align-content: start; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); box-shadow: inset 3px 0 0 var(--sev, transparent); }
 .qa.sev-critical { background: color-mix(in srgb, var(--down) 5%, var(--card)); border-color: color-mix(in srgb, var(--down) 25%, transparent); }
 .qa.sev-warning { background: color-mix(in srgb, var(--warn) 6%, var(--card)); }
 .qa-q { font-weight: 500; }
@@ -663,3 +663,10 @@ table.data tr.sev-row td:first-child { box-shadow: inset 3px 0 0 var(--sev, var(
 .rec .spread, .qa .spread { flex-wrap: wrap; }
 .rec-items li > span:first-child, .qa-details li > span:first-child { min-width: 0; }
 .qa-list { align-items: start; }
+.qa-head { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: none; padding: 10px 14px; text-align: left; cursor: pointer; color: var(--ink); font: inherit; border-radius: var(--radius-sm); }
+.qa-head:hover { background: color-mix(in srgb, var(--soft) 60%, transparent); }
+.qa-head .grow { display: grid; gap: 2px; }
+.qa-preview { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qa-chev { color: var(--muted); transition: transform 0.15s; }
+.qa.open .qa-chev { transform: rotate(180deg); }
+.qa-body { display: grid; gap: 6px; padding: 0 14px 12px; }
