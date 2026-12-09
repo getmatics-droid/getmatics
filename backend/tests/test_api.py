@@ -185,3 +185,22 @@ async def test_workos_authenticate_parses_user():
     http = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(400)))
     with pytest.raises(AuthError):
         await WorkOSAuthKit(get_settings(), http=http).authenticate("bad")
+
+
+async def test_callback_accepts_html_escaped_ampersand(client, idp):
+    code = uuid.uuid4().hex
+    idp.codes[code] = IdentityProfile(workos_user_id=f"user_{uuid.uuid4().hex}", email="a@b.c")
+    r = await client.get("/auth/login")
+    state = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
+    r = await client.get(f"/auth/callback?code={code}&amp;state={state}")
+    assert r.status_code == 302 and r.headers["location"] == "/app/"
+
+
+async def test_failure_page_says_why(idp):
+    app = create_app(identity_provider=idp)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+    ) as c:
+        await c.get("/auth/callback", params={"code": "c", "state": "s"})
+        r = await c.get("/auth/callback", params={"code": "c", "state": "s"})
+    assert r.status_code == 400 and "No sign-in cookie reached the app" in r.text

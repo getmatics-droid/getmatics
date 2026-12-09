@@ -68,8 +68,28 @@ sign-in cookie only works on the address the app is configured with.</p></body>"
     return response
 
 
+def _state_problem(cookie: str | None, stored: dict | None, state: str | None) -> str | None:
+    """Why the returning sign-in does not match the one we started (None if it does)."""
+    if not state:
+        return "The address WorkOS sent you back to had no state value."
+    if not cookie:
+        return (
+            "No sign-in cookie reached the app. The browser may block cookies for this "
+            "address, or sign-in was started from another address or from the WorkOS page."
+        )
+    if stored is None:
+        return (
+            "The sign-in cookie expired (over 10 minutes) or was signed with a different "
+            "SESSION_SECRET (for example, the app restarted with SESSION_SECRET empty)."
+        )
+    if not secrets.compare_digest(stored["n"], state):
+        return "The sign-in cookie belongs to another sign-in attempt (two tabs, or Back)."
+    return None
+
+
 @router.get("/callback")
 async def callback(
+    request: Request,
     idp: Annotated[IdentityProvider, Depends(get_identity_provider)],
     code: str | None = None,
     state: str | None = None,
@@ -79,14 +99,17 @@ async def callback(
 ):
     if error:
         return _sign_in_problem("Sign-in was cancelled or failed.")
+    # Some copy-paste paths turn "&state=" into "&amp;state="; accept that too.
+    state = state or request.query_params.get("amp;state")
     stored = tokens.verify(gm_oauth_state, "state")
-    if not code or not state or not stored or not secrets.compare_digest(stored["n"], state):
+    problem = _state_problem(gm_oauth_state, stored, state)
+    if not code or problem:
         # Usually harmless: the login page sat open for over 10 minutes, the browser
         # went back to an old callback, or sign-in started from the WorkOS page
         # itself. Start a fresh sign-in once; WorkOS usually completes it silently.
+        log.warning("sign-in state mismatch", extra={"reason": problem or "no code"})
         if gm_login_retry:
-            log.warning("sign-in state missing twice; giving up")
-            return _sign_in_problem("The sign-in link expired or was opened twice.")
+            return _sign_in_problem(problem or "WorkOS returned no sign-in code.")
         response = RedirectResponse("/auth/login", status_code=302)
         response.set_cookie(
             RETRY_COOKIE,
