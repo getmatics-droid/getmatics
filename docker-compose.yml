@@ -31,6 +31,9 @@ services:
     environment:
       SERVICE: app
       PORT: "8000"
+      # Where the image keeps the built portal. Set here so a PORTAL_DIR in .env
+      # (meant for running without Docker) cannot point it somewhere else.
+      PORTAL_DIR: /srv/portal
       DATABASE_URL: postgresql://getmatics:getmatics@db:5432/getmatics
     ports: ["8000:8000"]
     depends_on:
