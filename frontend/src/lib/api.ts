@@ -181,11 +181,19 @@ export interface AiConnections {
 export class NotSignedIn extends Error {}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
-    ...init,
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
-  });
+  const send = () =>
+    fetch(path, {
+      ...init,
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    });
+  let res = await send();
+  // A proxy or tunnel in front of the app can drop a request (502-504). Reads are
+  // safe to repeat once; changes are not retried.
+  if ([502, 503, 504].includes(res.status) && (init?.method ?? "GET") === "GET") {
+    await new Promise((r) => setTimeout(r, 500));
+    res = await send();
+  }
   if (res.status === 401) throw new NotSignedIn();
   if (res.status === 204) return undefined as T;
   if (!res.ok) {
