@@ -3,10 +3,9 @@
 /*
  * Dashboard: "Is my Google Ads spend turning into sales, and which campaign needs me?"
  * Layout: Classic strip (dashboard-design skill). Selected KPI tile drives the main chart
- * and the day / hour bars; campaigns that spend without converting are flagged in place.
- * Problem rules: a campaign with at least 5% of spend (and at least 2x the overall cost per
- * conversion) and zero conversions -> "No conversions"; a campaign with at least 10% of
- * spend and ROAS under half of the overall ROAS -> "Low ROAS".
+ * and the day / hour bars. What needs attention (flagged tiles, the attention strip and
+ * flagged campaigns) comes from the insights engine (GET /metrics/insights), the same
+ * rules as the Insights page and the ChatGPT tools.
  */
 
 import Link from "next/link";
@@ -16,8 +15,10 @@ import { addDays, daysBetween, fmtDay, iso, parseDay, titleCase, toNum, Value } 
 import { groupSums, HEADLINE, MetricKey, metricOf, METRICS, SECONDARY } from "@/lib/metrics";
 import { handleError } from "@/lib/session";
 import { Bars, ShareList, Sparkline, TrendChart } from "@/components/charts";
-import { IconAlert, IconArrowRight, IconCalendar, IconInfo } from "@/components/icons";
+import { IconAlert, IconArrowRight, IconCalendar, IconCheckCircle, IconInfo } from "@/components/icons";
 import { Range } from "@/components/RangePicker";
+import { InsightCampaign, Insights, Severity } from "@/lib/api";
+import { SEVERITY_LABEL, useInsights } from "./Insights";
 import { Chip, Delta, Note, Skeleton } from "@/components/ui";
 import { workspaceHref } from "@/components/AppShell";
 
@@ -84,6 +85,7 @@ function KpiTile({
   spark,
   selected,
   onSelect,
+  flag,
 }: {
   k: MetricKey;
   totals: Totals;
@@ -91,18 +93,28 @@ function KpiTile({
   spark: (number | null)[];
   selected: boolean;
   onSelect: () => void;
+  flag?: { severity: Severity; reason: string };
 }) {
   const def = METRICS[k];
   const c = totals[k];
+  const flagged = flag && (flag.severity === "critical" || flag.severity === "warning") ? flag : undefined;
   return (
-    <div className="kpi-cell">
+    <div className={`kpi-cell ${flagged ? `flag-${flagged.severity}` : ""}`}>
       <button
         className={`kpi ${def.tone === "money" ? "money" : ""}`}
         aria-pressed={selected}
         onClick={onSelect}
-        title={`${def.tip}\nExact: ${def.fmt(c?.current, currency)}`}
+        title={`${def.tip}\nExact: ${def.fmt(c?.current, currency)}${flagged ? `\n${SEVERITY_LABEL[flagged.severity]}: ${flagged.reason}` : ""}`}
       >
-        <span className="kpi-label">{def.label}</span>
+        <span className="kpi-label">
+          {def.label}
+          {flagged && (
+            <span className="kpi-flag">
+              <IconAlert size={12} />
+              {flagged.severity === "critical" ? "Attention" : "Check"}
+            </span>
+          )}
+        </span>
         <span className="kpi-value">{def.short(c?.current, currency)}</span>
         <span className="kpi-foot">
           {c ? (
@@ -137,15 +149,60 @@ function Card({ title, extra, children, foot }: { title: ReactNode; extra?: Reac
   );
 }
 
-function campaignFlag(row: MetricRow, total: { cost: number; roas: number | null; cpa: number | null }): string | null {
-  const cost = toNum(row.cost as Value) ?? 0;
-  const conv = toNum(row.conversions as Value) ?? 0;
-  if (total.cost <= 0) return null;
-  const share = cost / total.cost;
-  if (conv === 0 && share >= 0.05 && (total.cpa === null || cost >= 2 * total.cpa)) return "No conversions";
-  const roas = toNum(row.roas as Value);
-  if (share >= 0.1 && roas !== null && total.roas && roas < total.roas / 2) return "Low ROAS";
-  return null;
+function flagLabel(c: InsightCampaign, valueTracking: boolean): string {
+  if (c.conversions === 0) return "No conversions";
+  return valueTracking ? "Low ROAS" : "High cost / conv.";
+}
+
+/** The dashboard's call to action: what needs attention, and the way to Insights. */
+function AttentionStrip({ workspaceId, insights }: { workspaceId: string; insights: Insights | null }) {
+  const href = workspaceHref(workspaceId, "insights");
+  if (!insights || insights.status !== "ok") {
+    return (
+      <section className="card attention-strip">
+        <div className="small ink-2">{insights ? "Insights need one currency and some spend in the period." : "Checking what needs attention…"}</div>
+        <Link className="btn btn-secondary" href={href}>
+          Open insights <IconArrowRight />
+        </Link>
+      </section>
+    );
+  }
+  const urgent = insights.alerts.filter((a) => a.severity === "critical" || a.severity === "warning");
+  const top: Severity = urgent.some((a) => a.severity === "critical") ? "critical" : urgent.length ? "warning" : "good";
+  const recs = insights.recommendations.length;
+  const answered = insights.questions.filter((q) => q.status !== "unavailable").length;
+  return (
+    <section className={`card attention-strip sev-${top}`}>
+      <div className="row" style={{ gap: 12, alignItems: "flex-start" }}>
+        <span className={`icon-sq ${top === "critical" ? "bad" : top === "warning" ? "warn" : "good"}`}>{urgent.length ? <IconAlert /> : <IconCheckCircle />}</span>
+        <div className="grow">
+          <div style={{ fontWeight: 600 }}>
+            {urgent.length ? `${urgent.length} thing${urgent.length === 1 ? " needs" : "s need"} your attention` : "Nothing urgent in this period"}
+            {insights.headline && insights.headline.wasted > 0 && !urgent.some((a) => a.id === "wasted_spend") && (
+              <span style={{ color: "var(--down)", fontWeight: 500 }}> · {METRICS.cost.fmt(insights.headline.wasted, insights.currency)} likely wasted</span>
+            )}
+          </div>
+          {urgent.length ? (
+            <div className="attention-list">
+              {urgent.slice(0, 3).map((a) => (
+                <span key={a.id} className={`sev-${a.severity}`} title={a.detail}>
+                  <i />
+                  {urgent.length === 1 ? `${a.title}: ${a.detail}` : a.title}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <div className="small muted">
+              {recs} recommendation{recs === 1 ? "" : "s"} and {answered} answered questions are ready.
+            </div>
+          )}
+        </div>
+      </div>
+      <Link className={`btn ${urgent.length ? "btn-primary" : "btn-secondary"}`} href={href}>
+        {urgent.length ? "See insights and fixes" : "Open insights"} <IconArrowRight />
+      </Link>
+    </section>
+  );
 }
 
 export function Dashboard({
@@ -169,6 +226,7 @@ export function Dashboard({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [metric, setMetric] = useState<MetricKey>("conversions_value");
+  const { data: insights } = useInsights(workspaceId, range, account);
   const latest = useRef("");
 
   const g = granularityFor(range);
@@ -371,8 +429,10 @@ export function Dashboard({
   }
 
   const t = totals!;
-  const totalCost = toNum(t.cost?.current) ?? 0;
-  const overall = { cost: totalCost, roas: toNum(t.roas?.current), cpa: toNum(t.cost_per_conversion?.current) };
+  const fresh = insights && insights.period.start === range.start && insights.period.end === range.end ? insights : null;
+  const flags = fresh?.metric_flags ?? {};
+  const valueTracking = fresh?.headline?.value_tracking ?? true;
+  const wasting = new Map((fresh?.campaigns.wasting ?? []).map((c) => [`${c.account}-${c.campaign_id}`, c]));
   const unfinished = range.end >= iso(new Date());
 
   // Breakdowns follow the selected metric; share bars only make sense for additive ones.
@@ -383,17 +443,18 @@ export function Dashboard({
   const weekdays = groupSums(data.weekdays.results as Record<string, unknown>[], (r) => String(r.segment));
   const hours = groupSums(data.hours.results as Record<string, unknown>[], (r) => String(r.segment));
   const best = [...weekdays.entries()].sort((a, b) => (metricOf(b[1], metric) ?? -1) - (metricOf(a[1], metric) ?? -1))[0];
-  const flagged = data.campaigns.results.filter((r) => campaignFlag(r, overall)).length;
+  const flagged = wasting.size;
 
   return (
     <>
       {head}
       <div className={`stack ${loading ? "stale" : ""}`}>
         {notes}
+        <AttentionStrip workspaceId={workspaceId} insights={fresh} />
         <section className="card">
           <div className="kpis">
             {HEADLINE.map((k) => (
-              <KpiTile key={k} k={k} totals={t} currency={currency} spark={sparks[k] ?? []} selected={metric === k} onSelect={() => setMetric(k)} />
+              <KpiTile key={k} k={k} totals={t} currency={currency} spark={sparks[k] ?? []} selected={metric === k} onSelect={() => setMetric(k)} flag={flags[k]} />
             ))}
           </div>
           <div className="stats">
@@ -453,9 +514,11 @@ export function Dashboard({
                 <>
                   Top campaigns
                   {flagged > 0 && (
-                    <Chip tone="warn" dot>
-                      {flagged} need{flagged === 1 ? "s" : ""} a look
-                    </Chip>
+                    <Link href={workspaceHref(workspaceId, "insights")} style={{ textDecoration: "none" }}>
+                      <Chip tone="warn" dot>
+                        {flagged} wasting budget
+                      </Chip>
+                    </Link>
                   )}
                 </>
               }
@@ -481,13 +544,14 @@ export function Dashboard({
                   </thead>
                   <tbody>
                     {data.campaigns.results.map((r) => {
-                      const flag = campaignFlag(r, overall);
+                      const w = wasting.get(`${r.account}-${r.campaign_id}`);
+                      const flag = w ? flagLabel(w, valueTracking) : null;
                       return (
-                        <tr key={`${r.account}-${r.campaign_id}`} className={flag ? "flagged" : ""}>
+                        <tr key={`${r.account}-${r.campaign_id}`} className={w ? `sev-row sev-${w.severity}` : ""} title={w?.reasons.join(" ")}>
                           <td className="name">
                             <span className="row" style={{ gap: 8 }}>
                               <span className="truncate">{String(r.campaign ?? r.campaign_id)}</span>
-                              {flag && <Chip tone="warn">{flag}</Chip>}
+                              {flag && <Chip tone={w?.severity === "critical" ? "bad" : "warn"}>{flag}</Chip>}
                             </span>
                             <span className="cell-sub">{r.channel ? titleCase(String(r.channel)) : "—"}</span>
                           </td>

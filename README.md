@@ -32,8 +32,17 @@ answer uses, and the portal's Performance views.
 Milestone 5 adds the MCP server and AI connections: an OAuth 2.1 authorization server
 in the `app` service (consent screen that picks one workspace, PKCE, Client ID
 Metadata Documents for ChatGPT, dynamic registration for other clients, rotating
-refresh tokens), seven read-only MCP tools in the `mcp` service, and the portal's AI
+refresh tokens), read-only MCP tools in the `mcp` service, and the portal's AI
 connections tab to see and revoke connections. See "ChatGPT and MCP" below.
+
+Insights (`metrics/insights.py`) is a rule-based engine on top of the metrics layer:
+campaigns that perform well or waste budget (with estimated waste), alerts, ranked
+recommendations, and answers to a fixed list of business questions, each marked
+answered, partial (Google Ads only) or unavailable until the data source it needs is
+connected. Thresholds are in `RULES` and shown in the portal. The portal's Insights tab,
+the dashboard's attention strip and flagged tiles, and the `get_insights` MCP tool all
+use it. `python -m getmatics.metrics.insights < figures.json` runs the rules on plain
+figures (the demo server uses this).
 
 ## Layout
 
@@ -48,7 +57,7 @@ backend/                 Python 3.12, FastAPI, SQLAlchemy 2, Alembic (managed wi
     auth/                WorkOS AuthKit sign-in, signed session cookie
     sync/                job queue, planner, worker, report definitions, CSV export
     app_service/         app service: portal API + serves the built portal
-    metrics/             metric definitions, data-quality tags, query services
+    metrics/             metric definitions, data-quality tags, query services, insights
     oauth/               OAuth server for AI connections (clients, consent, tokens)
     mcp_service/         mcp service: MCP server (Streamable HTTP at /mcp) and its tools
     seed.py              two test organizations

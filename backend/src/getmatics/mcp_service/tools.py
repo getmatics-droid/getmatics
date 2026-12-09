@@ -29,6 +29,7 @@ from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from getmatics.db import tenant_session
+from getmatics.metrics import insights as insights_service
 from getmatics.metrics import service
 from getmatics.metrics.dictionary import METRICS, SORTABLE
 from getmatics.oauth import SCOPE
@@ -259,6 +260,30 @@ def register(mcp: MCPServer) -> None:
             lambda s, scope: service.ranked(
                 s, scope, level, filters, sort_by, order == "desc", limit
             ),
+        )
+
+    @mcp.tool(
+        name="get_insights",
+        description=(
+            "Rule-based diagnosis of a period: which campaigns perform well, which waste "
+            "budget (with estimated waste), alerts that need attention, prioritised "
+            "recommendations (negative keywords, products, budgets, devices, countries, "
+            "schedule), and answers to common business questions with which data sources "
+            "each needs. Use for 'how am I doing', 'what should I fix', 'where am I wasting "
+            "money', weekly reports and what-changed questions. Thresholds are in 'rules'."
+        ),
+        annotations=_read_only("Get insights and recommendations"),
+        meta=SECURITY,
+    )
+    async def get_insights(
+        start_date: StartDate = None, end_date: EndDate = None, accounts: Accounts = None
+    ) -> dict[str, Any]:
+        return await _run(
+            "get_insights",
+            start_date,
+            end_date,
+            accounts,
+            lambda s, scope: insights_service.insights(s, scope),
         )
 
     @mcp.tool(

@@ -13,6 +13,7 @@ import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
+import { spawn } from "node:child_process";
 
 const ROOT = fileURLToPath(new URL("../out/", import.meta.url));
 const PORT = Number(process.env.PORT ?? 4000);
@@ -56,7 +57,9 @@ for (let i = HISTORY_DAYS; i >= 1; i--) {
   const growth = 0.7 + 0.3 * ((HISTORY_DAYS - i) / HISTORY_DAYS);
   for (const [account, id, , , budget, cvr, aov] of CAMPAIGNS) {
     const noise = 0.8 + rand() * 0.4;
-    const cost = budget * weekly * growth * noise;
+    // Shopping – Tents got a bigger budget last month while converting worse.
+    const surge = i <= 30 && id === 202 ? 1.9 : 1;
+    const cost = budget * weekly * growth * noise * surge;
     const cpc = 0.9 + rand() * 0.6;
     const clicks = Math.round(cost / cpc);
     const impressions = Math.round(clicks / (0.025 + rand() * 0.03));
@@ -336,7 +339,13 @@ function breakdown(sc, dim) {
     } else if (dim === "hour") {
       HOUR.forEach((w, h) => results.push({ segment: h, ...base, ...derive(scaled(ar, w / HOUR_SUM, h >= 19 && h <= 22 ? 1.3 : 0.92)) }));
     } else {
-      results.push({ segment: "2840", ...base, ...derive(scaled(ar, 0.9)) });
+      // Where people were: mostly home market, some spill-over that converts worse.
+      const home = a.customer_id === "431-220-7712" ? "2124" : "2840";
+      const mix = [[home, 0.8, 1.12], ["2826", 0.12, 0.55], ["2036", 0.08, 0.35]];
+      for (const [seg, share, conv] of mix) {
+        const names = { 2840: ["US", "United States"], 2124: ["CA", "Canada"], 2826: ["GB", "United Kingdom"], 2036: ["AU", "Australia"] }[seg];
+        results.push({ segment: seg, country_code: names[0], country_name: names[1], ...base, ...derive(scaled(ar, share, conv)) });
+      }
     }
   }
   return envelope(sc, results, rows.length ? derive(sum(rows)) : null, { dimension: dim });
@@ -344,9 +353,9 @@ function breakdown(sc, dim) {
 
 const CHILDREN = {
   ad_groups: (c) => [[`${c[2].split("–")[1]?.trim() ?? c[2]} – Core`, 0.62], [`${c[2].split("–")[1]?.trim() ?? c[2]} – Broad`, 0.38]].map(([n, s]) => ({ ad_group: n, share: s })),
-  keywords: (c) => c[3] === "SEARCH" ? [["hiking boots", "EXACT", 0.4], ["waterproof hiking boots", "PHRASE", 0.35], ["boots for women", "BROAD", 0.25]].map(([k, m, s]) => ({ keyword: c[4] === 140 || c[4] === 60 ? `northwind ${k.split(" ")[0]}` : k, match_type: m, ad_group: "Core", share: s })) : [],
-  search_terms: (c) => c[3] === "SEARCH" ? [["northwind boots", 0.3], ["best hiking boots 2026", 0.22], ["hiking boots sale", 0.18], ["waterproof boots men", 0.14], ["trail runners vs boots", 0.08]].map(([t, s]) => ({ search_term: t, share: s })) : [],
-  products: (c) => c[3] === "SHOPPING" || c[3] === "PERFORMANCE_MAX" ? [["Summit 2P Tent", "Northwind", 0.28], ["Ridge GTX Boot", "Northwind", 0.24], ["Trail 30L Pack", "Northwind", 0.18], ["Alpine Down Jacket", "Northwind", 0.16], ["Camp Mug", "Northwind", 0.04]].map(([t, b, s]) => ({ product_title: t, product_brand: b, share: s })) : [],
+  keywords: (c) => c[3] === "SEARCH" ? [["hiking boots", "EXACT", 0.4, 8, 1.2], ["waterproof hiking boots", "PHRASE", 0.35, 6, 1], ["boots for women", "BROAD", 0.25, 3, 0]].map(([k, m, s, qs, conv]) => ({ keyword: c[4] === 140 || c[4] === 60 ? `northwind ${k.split(" ")[0]}` : k, match_type: m, ad_group: "Core", quality_score: qs, share: s, conv })) : [],
+  search_terms: (c) => c[3] === "SEARCH" ? [["northwind boots", 0.3, 1.4], ["best hiking boots 2026", 0.22, 1], ["hiking boots sale", 0.18, 1.1], ["waterproof boots men", 0.14, 0.8], ["trail runners vs boots", 0.08, 0], ["free hiking maps", 0.05, 0]].map(([t, s, conv]) => ({ search_term: t, share: s, conv })) : [],
+  products: (c) => c[3] === "SHOPPING" || c[3] === "PERFORMANCE_MAX" ? [["Summit 2P Tent", "Northwind", 0.28, 1.1], ["Ridge GTX Boot", "Northwind", 0.24, 1.2], ["Trail 30L Pack", "Northwind", 0.18, 1], ["Alpine Down Jacket", "Northwind", 0.16, 0.9], ["Camp Mug", "Northwind", 0.04, 0], ["Gift Card", "Northwind", 0.03, 0]].map(([t, b, s, conv]) => ({ product_title: t, product_brand: b, share: s, conv })) : [],
   asset_groups: (c) => c[3] === "PERFORMANCE_MAX" ? [["All products", 0.7], ["Bestsellers", 0.3]].map(([n, s]) => ({ asset_group: n, share: s })) : [],
 };
 
@@ -358,8 +367,12 @@ function rank(sc, level, q) {
     const cr = rows.filter((r) => r.campaign_id === c[1]);
     if (!cr.length) continue;
     const base = { account: c[0], account_name: ACCOUNTS.find((a) => a.customer_id === c[0]).name, currency: "USD", campaign_id: c[1], campaign: c[2], channel: c[3] };
-    if (level === "campaigns") results.push({ ...base, status: "ENABLED", daily_budget: c[4], ...derive(sum(cr)) });
-    else for (const ch of CHILDREN[level]?.(c) ?? []) results.push({ ...base, ...ch, ...derive(scaled(cr, ch.share)) });
+    if (level === "campaigns") {
+      // Brand campaigns run out of budget; generic Search loses rank.
+      const is = c[3] !== "SEARCH" ? {} : c[2].includes("Brand") ? { search_budget_lost_impression_share: 0.22, search_rank_lost_impression_share: 0.06 } : { search_budget_lost_impression_share: 0.04, search_rank_lost_impression_share: 0.47 };
+      results.push({ ...base, status: "ENABLED", daily_budget: c[4], ...is, ...derive(sum(cr)) });
+    }
+    else for (const { conv, ...ch } of CHILDREN[level]?.(c) ?? []) results.push({ ...base, ...ch, ...derive(scaled(cr, ch.share, conv ?? 1)) });
   }
   if (q.name_contains) {
     const n = q.name_contains.toLowerCase();
@@ -371,6 +384,62 @@ function rank(sc, level, q) {
   results.sort((a, b) => ((a[by] ?? -Infinity) - (b[by] ?? -Infinity)) * (desc ? -1 : 1));
   const warnings = level === "search_terms" ? ["Google hides low-volume search terms for privacy, so search-term totals are lower than campaign totals."] : [];
   return { ...envelope(sc, results.slice(0, Number(q.limit ?? 25)), total), total_rows: results.length, warnings };
+}
+
+// Insights: the demo gathers the same figures the backend would and runs the real rules
+// engine (python -m getmatics.metrics.insights) on them, so previews show real output.
+const BACKEND = fileURLToPath(new URL("../../backend/", import.meta.url));
+
+function insightInputs(ws, q) {
+  const sc = scope(ws, q);
+  const s = summary(sc);
+  const base = { currency: "USD", period: s.period, previous_period: s.previous_period, totals: s.totals, accounts: sc.accounts.length, mixed_currency: false, last_activity: s.last_activity, connected: ["google_ads"] };
+  if (!s.totals) return base;
+  const at = (start, end) => scope(ws, { ...q, start, end });
+  const all = { limit: "200" };
+  const yesterday = addDays(iso(today), -1);
+  const cal = (start, end, ps, pe) => ({ start, end, previous_start: ps, previous_end: pe, totals: compareTotals(ws, q, start, end, ps, pe) });
+  const monthStart = yesterday.slice(0, 8) + "01";
+  const lmEnd = addDays(monthStart, -1);
+  const lmStart = lmEnd.slice(0, 8) + "01";
+  const backMonth = (d) => { const p = addDays(d.slice(0, 8) + "01", -1); return p.slice(0, 8) + String(Math.min(Number(d.slice(8)), Number(p.slice(8)))).padStart(2, "0"); };
+  return {
+    ...base,
+    campaigns: rank(sc, "campaigns", all).results,
+    campaigns_prev: rank(at(s.previous_period.start, s.previous_period.end), "campaigns", all).results,
+    keywords: rank(sc, "keywords", all).results,
+    search_terms: rank(sc, "search_terms", all).results,
+    products: rank(sc, "products", all).results,
+    devices: breakdown(sc, "device").results,
+    countries: breakdown(sc, "country").results,
+    weekdays: breakdown(sc, "day_of_week").results,
+    hours: breakdown(sc, "hour").results,
+    calendar: {
+      last_month: cal(lmStart, lmEnd, addDays(lmStart, -1).slice(0, 8) + "01", addDays(lmStart, -1)),
+      last_7_days: cal(addDays(yesterday, -6), yesterday, addDays(yesterday, -13), addDays(yesterday, -7)),
+      month_to_date: cal(monthStart, yesterday, backMonth(monthStart), backMonth(yesterday)),
+    },
+  };
+}
+
+function compareTotals(ws, q, start, end, ps, pe) {
+  const cur = derive(sum(scope(ws, { ...q, start, end }).rows(start, end)));
+  const prevRows = scope(ws, { ...q, start: ps, end: pe }).rows(ps, pe);
+  const prev = derive(sum(prevRows));
+  return Object.fromEntries(KEYS.map((k) => [k, change(cur[k], prevRows.length ? prev[k] : null)]));
+}
+
+function runInsights(inputs) {
+  return new Promise((resolve, reject) => {
+    const p = spawn("uv", ["run", "--quiet", "python", "-m", "getmatics.metrics.insights"], { cwd: BACKEND });
+    let out = "";
+    let err = "";
+    p.stdout.on("data", (d) => (out += d));
+    p.stderr.on("data", (d) => (err += d));
+    p.on("error", reject);
+    p.on("close", (code) => (code === 0 ? resolve(JSON.parse(out)) : reject(new Error(err || `exit ${code}`))));
+    p.stdin.end(JSON.stringify(inputs));
+  });
 }
 
 // AI connections (one ChatGPT connection, used an hour ago).
@@ -455,6 +524,15 @@ async function api(req, res, url) {
   if (rest === "/metrics/trend") return json(res, trend(sc, q.granularity ?? "day"));
   if ((m = rest.match(/^\/metrics\/breakdown\/(\w+)$/))) return json(res, breakdown(sc, m[1]));
   if ((m = rest.match(/^\/metrics\/rank\/(\w+)$/))) return json(res, rank(sc, m[1], q));
+  if (rest === "/metrics/insights") {
+    try {
+      const out = await runInsights(insightInputs(ws, q));
+      const e = envelope(sc, [], null);
+      return json(res, { ...out, accounts: e.accounts, data_quality: e.data_quality, warnings: [] });
+    } catch (err) {
+      return json(res, { detail: `Insights need the backend's Python environment (cd backend; uv sync): ${err.message}` }, 501);
+    }
+  }
   return json(res, { detail: "Not found" }, 404);
 }
 

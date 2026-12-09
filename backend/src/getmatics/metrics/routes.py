@@ -5,6 +5,7 @@ service functions directly).
   GET /api/workspaces/{id}/metrics/trend            day / week / month series
   GET /api/workspaces/{id}/metrics/breakdown/{dim}  device, country, hour, day_of_week
   GET /api/workspaces/{id}/metrics/rank/{level}     campaigns, ad groups, ads, ...
+  GET /api/workspaces/{id}/metrics/insights        flags, recommendations, questions
   GET /api/workspaces/{id}/metrics/find?q=          find entities by name
   GET /api/workspaces/{id}/metrics/status           data coverage and freshness
   GET /api/metrics/dictionary                       metric definitions
@@ -21,6 +22,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from getmatics.auth.routes import current_user_id
 from getmatics.db import tenant_session
+from getmatics.metrics import insights as insights_service
 from getmatics.metrics import service
 from getmatics.metrics.dictionary import METRICS
 
@@ -173,6 +175,24 @@ async def rank(
             order != "asc",
             limit,  # type: ignore[arg-type]
         ),
+    )
+
+
+@router.get("/workspaces/{workspace_id}/metrics/insights")
+async def insights(
+    workspace_id: uuid.UUID,
+    user_id: UserId,
+    start: date | None = None,
+    end: date | None = None,
+    account: Accounts = None,
+):
+    return await _call(
+        user_id,
+        workspace_id,
+        start,
+        end,
+        account,
+        lambda s, scope: insights_service.insights(s, scope),
     )
 
 

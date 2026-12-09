@@ -54,6 +54,11 @@ export const IconSpark = (p: P) => (
     <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1" />
   </Svg>
 );
+export const IconBulb = (p: P) => (
+  <Svg {...p}>
+    <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z" />
+  </Svg>
+);
 export const IconChevronDown = (p: P) => (
   <Svg {...p}>
     <path d="m6 9 6 6 6-6" />
