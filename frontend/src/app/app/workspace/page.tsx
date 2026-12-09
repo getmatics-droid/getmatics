@@ -1,96 +1,201 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
-import { api, NotSignedIn, Workspace } from "@/lib/api";
-import { Shell } from "@/components/ui";
-import { GoogleAdsCard } from "./GoogleAdsCard";
-import { PerformancePanel } from "./PerformancePanel";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { api, GoogleAdsConnection, SyncStatus, Workspace } from "@/lib/api";
+import { ago } from "@/lib/format";
+import { handleError, useMe } from "@/lib/session";
+import { AppShell, FullPageLoading, PageHead, Tab, TABS } from "@/components/AppShell";
+import { IconAlert, IconCheckCircle } from "@/components/icons";
+import { presetRange, Preset, Range, RangePicker } from "@/components/RangePicker";
+import { AccountFilter, Note } from "@/components/ui";
+import { AiConnections } from "./AiConnections";
+import { CampaignsView } from "./CampaignsView";
+import { Dashboard } from "./Dashboard";
+import { DataSources } from "./DataSources";
 import { ReportsPanel } from "./ReportsPanel";
-import { SyncCard } from "./SyncCard";
+import { AccountsStep, ConnectStep, ImportStep, RETURN_MESSAGES } from "./Setup";
 
-const RETURN_MESSAGES: Record<string, { text: string; error: boolean }> = {
-  connected: { text: "Google Ads is connected. Choose the accounts to import below.", error: false },
-  cancelled: { text: "Google sign-in was cancelled. Nothing was changed.", error: true },
-  scope: {
-    text: "Google Ads access was not granted. Connect again and tick the Google Ads permission.",
-    error: true,
-  },
-  forbidden: { text: "Only owners and admins can connect Google Ads.", error: true },
-  failed: { text: "Google did not complete the connection. Please try again.", error: true },
-};
+// Old links (?tab=overview / performance) keep working.
+const LEGACY: Record<string, Tab> = { overview: "data", performance: "dashboard" };
+
+function readRange(params: URLSearchParams): Range {
+  const p = params.get("range") as Preset | null;
+  const start = params.get("start");
+  const end = params.get("end");
+  if (p === "custom" && start && end && /^\d{4}-\d{2}-\d{2}$/.test(start) && /^\d{4}-\d{2}-\d{2}$/.test(end)) {
+    return { preset: "custom", start, end };
+  }
+  return presetRange(p ?? "last30");
+}
 
 function WorkspacePage() {
   const params = useSearchParams();
+  const router = useRouter();
   const id = params.get("id");
-  const requested = params.get("tab");
-  const tab = requested === "reports" || requested === "performance" ? requested : "overview";
-  const [workspace, setWorkspace] = useState<Workspace | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [refreshKey, setRefreshKey] = useState(0);
+  const returnedParam = params.get("google_ads_error") ?? params.get("google_ads");
+  const requested = params.get("tab") ?? (returnedParam ? "data" : "");
+  const tab: Tab = (LEGACY[requested] ?? (TABS.some((t) => t.id === requested) ? requested : "dashboard")) as Tab;
   const returned = params.get("google_ads_error") ?? params.get("google_ads");
-  const message = returned ? RETURN_MESSAGES[returned] : undefined;
+  const setup = params.get("setup");
+
+  const { me, error: meError } = useMe();
+  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [conn, setConn] = useState<GoogleAdsConnection | null>(null);
+  const [status, setStatus] = useState<SyncStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const range = useMemo(() => readRange(params), [params]);
+  const account = params.get("account") ?? "";
+
+  const navigate = useCallback(
+    (patch: Record<string, string | null>) => {
+      const next = new URLSearchParams(params.toString());
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === null || v === "") next.delete(k);
+        else next.set(k, v);
+      }
+      router.replace(`/app/workspace/?${next.toString()}`, { scroll: false });
+    },
+    [params, router],
+  );
+
+  const setRange = (r: Range) =>
+    navigate(r.preset === "custom" ? { range: "custom", start: r.start, end: r.end } : { range: r.preset === "last30" ? null : r.preset, start: null, end: null });
+  const setAccount = (a: string) => navigate({ account: a || null });
+
+  const loadStatus = useCallback(
+    async (fn?: () => Promise<SyncStatus>) => {
+      if (!id) return;
+      try {
+        setStatus(await (fn ?? (() => api.syncStatus(id)))());
+      } catch (err) {
+        handleError(err);
+      }
+    },
+    [id],
+  );
 
   useEffect(() => {
     if (!id) return;
-    api
-      .workspace(id)
-      .then(setWorkspace)
-      .catch((err) => {
-        if (err instanceof NotSignedIn) {
-          window.location.href = "/auth/login";
-          return;
-        }
-        setError(err instanceof Error ? err.message : "Could not load the workspace.");
-      });
-  }, [id]);
+    Promise.all([api.workspace(id), api.googleAds(id)])
+      .then(([w, c]) => {
+        setWorkspace(w);
+        setConn(c);
+      })
+      .catch((err) => setError(handleError(err, "Could not load this workspace.")));
+    void loadStatus();
+  }, [id, loadStatus]);
 
-  if (!id) return <Shell><p className="error">No workspace selected.</p></Shell>;
-  if (error) return <Shell><p className="error">{error}</p></Shell>;
-  if (!workspace) return <Shell><p className="muted">Loading…</p></Shell>;
+  const active = status?.accounts.some((a) => a.queued + a.running > 0 || a.state === "importing" || a.state === "waiting") ?? false;
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => void loadStatus(), 8000);
+    return () => clearInterval(t);
+  }, [active, loadStatus]);
 
-  const href = (t: string) => `/app/workspace/?id=${encodeURIComponent(workspace.id)}&tab=${t}`;
+  if (!id) {
+    return (
+      <div style={{ padding: 40 }}>
+        <Note tone="bad" title="No workspace selected">
+          <a href="/app/?all=1">Choose a workspace</a>
+        </Note>
+      </div>
+    );
+  }
+  if (meError || error) {
+    return (
+      <div style={{ padding: 40, maxWidth: 640 }}>
+        <Note tone="bad" icon={<IconAlert />} title="Could not open this workspace" action={<a className="btn btn-secondary btn-sm" href="/app/?all=1">All workspaces</a>}>
+          {meError ?? error}
+        </Note>
+      </div>
+    );
+  }
+  if (!me || !workspace || !conn) return <FullPageLoading />;
+
+  // ---------- onboarding: connect -> choose accounts -> first import ----------
+  const anySelected = conn.accounts.some((a) => a.selected);
+  if (conn.status === "not_connected" && !anySelected) {
+    return <ConnectStep me={me} workspace={workspace} conn={conn} returned={returned} />;
+  }
+  if ((conn.status === "connected" || conn.status === "error") && !anySelected) {
+    return (
+      <AccountsStep
+        me={me}
+        workspace={workspace}
+        conn={conn}
+        onSaved={(c) => {
+          setConn(c);
+          navigate({ setup: "import", google_ads: null, google_ads_error: null });
+        }}
+      />
+    );
+  }
+  if (setup === "import") return <ImportStep me={me} workspace={workspace} />;
+
+  // ---------- the app ----------
+  const accounts = status?.accounts ?? [];
+  const importing = accounts.some((a) => a.state === "importing" || a.state === "waiting");
+  const needsAttention = conn.status === "needs_reconnect" || conn.status === "error" || accounts.some((a) => a.state === "attention");
+  const lastSync = accounts.map((a) => a.last_synced_at).filter(Boolean).sort().reverse()[0] ?? null;
+  const usesRange = tab === "dashboard" || tab === "campaigns" || tab === "reports";
+
+  const toolbar = usesRange ? (
+    <>
+      <span className="pill-btn pill-static" title={lastSync ? `Last import ${new Date(lastSync).toLocaleString()}` : "Not imported yet"}>
+        <span className={`live-dot ${needsAttention ? "stale" : importing ? "" : lastSync ? "" : "off"}`} />
+        {importing ? "Importing" : `Updated ${ago(lastSync)}`}
+      </span>
+      <AccountFilter
+        accounts={accounts.map((a) => ({ id: a.customer_id, name: a.name, currency: a.currency_code }))}
+        value={account}
+        onChange={setAccount}
+      />
+      <RangePicker value={range} onChange={setRange} />
+    </>
+  ) : null;
+  const title = TABS.find((t) => t.id === tab)!.label;
+  const head = (
+    <PageHead title={title} crumbs={workspace.name}>
+      {toolbar}
+    </PageHead>
+  );
+
+  const reconnectNote =
+    tab !== "data" && conn.status === "needs_reconnect" ? (
+      <div style={{ marginBottom: 16 }}>
+        <Note tone="bad" icon={<IconAlert />} title="Google Ads needs reconnecting" action={<a className="btn btn-primary btn-sm" href={api.googleAdsConnectUrl(workspace.id)}>Reconnect</a>}>
+          Data stopped refreshing{lastSync ? ` ${ago(lastSync)}` : ""}.
+        </Note>
+      </div>
+    ) : null;
+
+  const message = returned ? RETURN_MESSAGES[returned] : undefined;
+  const returnedNote = message ? (
+    <Note tone={message.error ? "bad" : "good"} icon={message.error ? <IconAlert /> : <IconCheckCircle />} title={message.error ? message.title : "Google Ads reconnected"}>
+      {message.error ? message.text : "Data refreshes on the next sync."}
+    </Note>
+  ) : null;
+
   return (
-    <Shell wide={tab !== "overview"}>
-      <header className="bar">
-        <div>
-          <a className="crumb" href="/app/">
-            ← Businesses
-          </a>
-          <h1>{workspace.name}</h1>
-        </div>
-      </header>
-      <nav className="tabs">
-        <a className={tab === "overview" ? "active" : ""} href={href("overview")}>
-          Overview
-        </a>
-        <a className={tab === "performance" ? "active" : ""} href={href("performance")}>
-          Performance
-        </a>
-        <a className={tab === "reports" ? "active" : ""} href={href("reports")}>
-          Reports
-        </a>
-      </nav>
-      {message && tab === "overview" && (
-        <p className={message.error ? "banner error" : "banner notice"}>{message.text}</p>
+    <AppShell me={me} workspace={workspace} tab={tab} attention={{ data: needsAttention }} wide={tab === "dashboard" || tab === "campaigns"}>
+      {reconnectNote}
+      {tab === "dashboard" && (
+        <Dashboard workspaceId={workspace.id} range={range} setRange={setRange} account={account} setAccount={setAccount} head={head} importing={importing} />
       )}
-      {tab === "overview" ? (
-        <>
-          <GoogleAdsCard workspaceId={workspace.id} onSaved={() => setRefreshKey((k) => k + 1)} />
-          <SyncCard workspaceId={workspace.id} refreshKey={refreshKey} />
-        </>
-      ) : tab === "performance" ? (
-        <PerformancePanel workspaceId={workspace.id} />
-      ) : (
-        <ReportsPanel workspaceId={workspace.id} />
+      {tab === "campaigns" && <CampaignsView workspaceId={workspace.id} range={range} account={account} head={head} />}
+      {tab === "reports" && <ReportsPanel workspaceId={workspace.id} range={range} account={account} accounts={accounts} head={head} />}
+      {tab === "data" && (
+        <DataSources workspaceId={workspace.id} conn={conn} status={status} setConn={setConn} reloadStatus={loadStatus} head={head} returnedNote={returnedNote} />
       )}
-    </Shell>
+      {tab === "ai" && <AiConnections head={head} />}
+    </AppShell>
   );
 }
 
 export default function Page() {
   return (
-    <Suspense fallback={<main><p className="muted">Loading…</p></main>}>
+    <Suspense fallback={<FullPageLoading />}>
       <WorkspacePage />
     </Suspense>
   );

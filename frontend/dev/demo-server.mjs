@@ -1,0 +1,485 @@
+// Demo server for the portal: serves the built portal (out/) with a fake API, so every
+// screen and the whole onboarding flow can be clicked through without WorkOS, Google or
+// Postgres. Numbers come from a fixed, seeded fixture that includes problems on purpose
+// (a campaign spending with no conversions, one with low ROAS).
+//
+//   npm run build && node dev/demo-server.mjs           # starts at onboarding (new user)
+//   DEMO=ready node dev/demo-server.mjs                  # starts with imported data
+//   open http://localhost:4000
+//
+// Development only. Nothing here is used by the real app.
+
+import { createServer } from "node:http";
+import { readFile, stat } from "node:fs/promises";
+import { extname, join, normalize } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = fileURLToPath(new URL("../out/", import.meta.url));
+const PORT = Number(process.env.PORT ?? 4000);
+const SCENARIO = process.env.DEMO ?? "new";
+const IMPORT_SECONDS = Number(process.env.IMPORT_SECONDS ?? 45);
+
+// ---------- fixture ----------
+
+let seed = 7;
+const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+const DAY = 86_400_000;
+const today = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00Z");
+const iso = (d) => d.toISOString().slice(0, 10);
+const addDays = (s, n) => iso(new Date(Date.parse(s + "T00:00:00Z") + n * DAY));
+
+const ACCOUNTS = [
+  { customer_id: "512-883-2001", name: "Northwind Agency (MCC)", is_manager: true, level: 0 },
+  { customer_id: "431-220-9184", name: "Northwind Outdoor US", level: 1 },
+  { customer_id: "431-220-7712", name: "Northwind Outdoor Canada", level: 1 },
+  { customer_id: "431-220-5530", name: "Northwind Outlet", level: 1 },
+  { customer_id: "690-114-0021", name: "Old test account", level: 1, is_test_account: true },
+];
+
+const CAMPAIGNS = [
+  ["431-220-9184", 101, "Search – Brand", "SEARCH", 140, 0.11, 7.5],
+  ["431-220-9184", 102, "Search – Hiking boots", "SEARCH", 260, 0.045, 4.1],
+  ["431-220-9184", 103, "PMax – All products", "PERFORMANCE_MAX", 420, 0.032, 3.6],
+  ["431-220-9184", 104, "Display – Prospecting", "DISPLAY", 120, 0, 0],
+  ["431-220-7712", 201, "Search – Brand CA", "SEARCH", 60, 0.1, 6.8],
+  ["431-220-7712", 202, "Shopping – Tents", "SHOPPING", 150, 0.03, 1.2],
+  ["431-220-5530", 301, "PMax – Clearance", "PERFORMANCE_MAX", 180, 0.04, 3.9],
+  ["431-220-5530", 302, "Search – Outlet deals", "SEARCH", 90, 0.05, 2.9],
+];
+
+const HISTORY_DAYS = 400;
+const FACTS = []; // { date, account, campaign_id, impressions, clicks, cost, conversions, conversions_value }
+for (let i = HISTORY_DAYS; i >= 1; i--) {
+  const date = addDays(iso(today), -i);
+  const dow = new Date(date + "T00:00:00Z").getUTCDay();
+  const weekly = [0.82, 1.05, 1.08, 1.04, 1.0, 0.94, 0.78][dow];
+  const growth = 0.7 + 0.3 * ((HISTORY_DAYS - i) / HISTORY_DAYS);
+  for (const [account, id, , , budget, cvr, aov] of CAMPAIGNS) {
+    const noise = 0.8 + rand() * 0.4;
+    const cost = budget * weekly * growth * noise;
+    const cpc = 0.9 + rand() * 0.6;
+    const clicks = Math.round(cost / cpc);
+    const impressions = Math.round(clicks / (0.025 + rand() * 0.03));
+    // Display spends with no conversions; Shopping – Tents converts poorly lately.
+    const late = i < 45 && id === 202 ? 0.5 : 1;
+    const conversions = Math.round(clicks * cvr * late * (0.85 + rand() * 0.3) * 100) / 100;
+    const value = Math.round(conversions * aov * cpc * 12 * (0.9 + rand() * 0.2) * 100) / 100;
+    FACTS.push({ date, account, campaign_id: id, impressions, clicks, cost: Math.round(cost * 100) / 100, conversions, conversions_value: value });
+  }
+}
+
+// ---------- state ----------
+
+const user = { id: "u1", email: "demo@example.com", first_name: "Sam", last_name: "Rivera" };
+const state = { orgs: [], workspaces: {}, conns: {}, imports: {} };
+
+function newConn() {
+  return {
+    status: "not_connected",
+    google_email: null,
+    connected_at: null,
+    accounts_refreshed_at: null,
+    last_error: null,
+    accounts: ACCOUNTS.map((a) => ({ ...a, selected: false, history_months: 6 })),
+  };
+}
+
+function createOrg(name) {
+  const org = { id: `org${state.orgs.length + 1}`, name, role: "owner", workspaces: [] };
+  state.orgs.push(org);
+  createWs(org, name);
+  return org;
+}
+function createWs(org, name) {
+  const ws = { id: `ws${Object.keys(state.workspaces).length + 1}`, organization_id: org.id, name };
+  org.workspaces.push(ws.id);
+  state.workspaces[ws.id] = ws;
+  state.conns[ws.id] = newConn();
+  return ws;
+}
+
+if (SCENARIO === "ready") {
+  const org = createOrg("Northwind Outdoor");
+  const ws = state.workspaces[org.workspaces[0]];
+  const c = state.conns[ws.id];
+  Object.assign(c, { status: "connected", google_email: "ads@northwind.example", connected_at: addDays(iso(today), -20) + "T09:12:00Z", accounts_refreshed_at: new Date(Date.now() - 3 * 3600e3).toISOString() });
+  for (const a of c.accounts) if (!a.is_manager && !a.is_test_account) Object.assign(a, { selected: true, history_months: 12 });
+  state.imports[ws.id] = Date.now() - IMPORT_SECONDS * 1000 * 10;
+  createWs(org, "Northwind EU");
+}
+
+// ---------- helpers ----------
+
+const progressOf = (wsId) => {
+  const started = state.imports[wsId];
+  if (!started) return 0;
+  return Math.min(100, ((Date.now() - started) / (IMPORT_SECONDS * 1000)) * 100);
+};
+
+function wsOut(id) {
+  const ws = state.workspaces[id];
+  return { ...ws, google_ads_status: state.conns[id].status };
+}
+
+function connOut(id) {
+  const c = state.conns[id];
+  return {
+    workspace_id: id,
+    configured: true,
+    missing_settings: [],
+    can_manage: true,
+    default_history_months: 6,
+    max_daily_history_months: 37,
+    max_history_months: 48,
+    ...c,
+    accounts: c.accounts.map((a) => ({
+      customer_id: a.customer_id,
+      name: a.name,
+      currency_code: a.is_manager ? null : "USD",
+      time_zone: "America/New_York",
+      is_manager: !!a.is_manager,
+      is_test_account: !!a.is_test_account,
+      google_status: "ENABLED",
+      manager_customer_id: a.level ? "512-883-2001" : null,
+      level: a.level,
+      accessible: true,
+      selectable: !a.is_manager,
+      selected: a.selected,
+      history_months: a.history_months,
+    })),
+  };
+}
+
+const REPORTS = [
+  ["campaign_daily", "Campaigns by day", "daily"],
+  ["ad_group_daily", "Ad groups by day", "daily"],
+  ["ad_daily", "Ads by day", "daily"],
+  ["keyword_daily", "Keywords by day", "daily"],
+  ["search_term_daily", "Search terms by day", "daily"],
+  ["device_daily", "Devices by day", "daily"],
+  ["country_daily", "Countries by day", "daily"],
+  ["hour_daily", "Hours by day", "daily"],
+  ["asset_group_daily", "Asset groups by day", "daily"],
+  ["product_daily", "Products by day", "daily"],
+  ["campaign_monthly", "Campaigns by month", "monthly"],
+  ["campaigns", "Campaigns", "entity"],
+  ["ad_groups", "Ad groups", "entity"],
+  ["ads", "Ads", "entity"],
+  ["keywords", "Keywords", "entity"],
+  ["conversion_actions", "Conversion actions", "entity"],
+  ["asset_groups", "Asset groups", "entity"],
+];
+
+function selected(wsId) {
+  return state.conns[wsId].accounts.filter((a) => a.selected);
+}
+
+function importedFrom(wsId, a) {
+  const p = progressOf(wsId) / 100;
+  const days = Math.round(a.history_months * 30.4);
+  return addDays(iso(today), -Math.max(3, Math.round(days * p)));
+}
+
+function syncOut(wsId) {
+  const p = progressOf(wsId);
+  const done = p >= 100;
+  return {
+    workspace_id: wsId,
+    can_manage: true,
+    operations_today: Math.round(19 * selected(wsId).length * Math.min(1, p / 100 + 0.2)),
+    operation_limit: 15000,
+    accounts: selected(wsId).map((a, i) => {
+      const ap = Math.min(100, p * (1 - i * 0.12) + (done ? 100 : 0));
+      const from = importedFrom(wsId, a);
+      const to = addDays(iso(today), -1);
+      return {
+        customer_id: a.customer_id,
+        name: a.name,
+        currency_code: "USD",
+        time_zone: "America/New_York",
+        history_months: a.history_months,
+        state: ap >= 100 ? "up_to_date" : p > 0 ? "importing" : "waiting",
+        progress: Math.round(ap),
+        target_from: addDays(iso(today), -Math.round(a.history_months * 30.4)),
+        data_from: p > 0 ? from : null,
+        data_to: p > 0 ? to : null,
+        last_synced_at: p > 0 ? new Date(Date.now() - (done ? 2 * 3600e3 : 60e3)).toISOString() : null,
+        queued: ap >= 100 ? 0 : 6,
+        running: ap >= 100 ? 0 : 1,
+        failed: 0,
+        errors: [],
+        reports: REPORTS.filter((r) => r[2] !== "entity").map(([report, title], ri) => ({
+          report,
+          title,
+          first_date: ap > ri * 9 ? from : null,
+          last_date: ap > ri * 9 ? to : null,
+          last_synced_at: ap > ri * 9 ? new Date().toISOString() : null,
+        })),
+      };
+    }),
+  };
+}
+
+// ---------- metrics ----------
+
+const sum = (rows) => rows.reduce((s, r) => ({ impressions: s.impressions + r.impressions, clicks: s.clicks + r.clicks, cost: s.cost + r.cost, conversions: s.conversions + r.conversions, conversions_value: s.conversions_value + r.conversions_value }), { impressions: 0, clicks: 0, cost: 0, conversions: 0, conversions_value: 0 });
+const r2 = (v) => (v === null ? null : Math.round(v * 100) / 100);
+const div = (a, b) => (b ? a / b : null);
+function derive(s) {
+  return {
+    impressions: s.impressions,
+    clicks: s.clicks,
+    cost: r2(s.cost),
+    conversions: r2(s.conversions),
+    conversions_value: r2(s.conversions_value),
+    ctr: div(s.clicks, s.impressions) === null ? null : Math.round(div(s.clicks, s.impressions) * 1e4) / 1e4,
+    avg_cpc: r2(div(s.cost, s.clicks)),
+    conversion_rate: div(s.conversions, s.clicks) === null ? null : Math.round(div(s.conversions, s.clicks) * 1e4) / 1e4,
+    cost_per_conversion: r2(div(s.cost, s.conversions)),
+    roas: r2(div(s.conversions_value, s.cost)),
+  };
+}
+
+function scope(wsId, q) {
+  const accounts = selected(wsId).filter((a) => !q.account || q.account === a.customer_id);
+  const ids = new Set(accounts.map((a) => a.customer_id));
+  const yesterday = addDays(iso(today), -1);
+  const start = q.start ?? addDays(yesterday, -29);
+  const end = q.end ?? yesterday;
+  const from = Object.fromEntries(accounts.map((a) => [a.customer_id, importedFrom(wsId, a)]));
+  const rows = (s, e) => FACTS.filter((f) => ids.has(f.account) && f.date >= s && f.date <= e && f.date >= from[f.account]);
+  return { accounts, start, end, rows };
+}
+
+function envelope(sc, results, totals, extra = {}) {
+  return {
+    period: { start: sc.start, end: sc.end },
+    accounts: sc.accounts.map((a) => ({ id: a.customer_id, name: a.name, currency: "USD", time_zone: "America/New_York" })),
+    currency: "USD",
+    results,
+    totals,
+    data_quality: { status: "complete", warnings: [], last_synced_at: new Date(Date.now() - 2 * 3600e3).toISOString() },
+    warnings: [],
+    ...extra,
+  };
+}
+
+const change = (a, b) => ({ current: a, previous: b, change: a !== null && b !== null ? r2(a - b) : null, change_pct: a !== null && b ? Math.round(((a - b) / b) * 1000) / 10 : null });
+const KEYS = ["impressions", "clicks", "cost", "conversions", "conversions_value", "ctr", "avg_cpc", "conversion_rate", "cost_per_conversion", "roas"];
+
+function summary(sc) {
+  const days = Math.round((Date.parse(sc.end) - Date.parse(sc.start)) / DAY) + 1;
+  const pEnd = addDays(sc.start, -1);
+  const pStart = addDays(pEnd, -(days - 1));
+  const cur = sc.rows(sc.start, sc.end);
+  const prev = sc.rows(pStart, pEnd);
+  const results = sc.accounts
+    .map((a) => {
+      const c = cur.filter((r) => r.account === a.customer_id);
+      if (!c.length) return null;
+      const dc = derive(sum(c));
+      const dp = derive(sum(prev.filter((r) => r.account === a.customer_id)));
+      return { account: a.customer_id, account_name: a.name, currency: "USD", ...Object.fromEntries(KEYS.map((k) => [k, change(dc[k], prev.length ? dp[k] : null)])) };
+    })
+    .filter(Boolean);
+  const totals = cur.length ? (() => { const dc = derive(sum(cur)); const dp = derive(sum(prev)); return Object.fromEntries(KEYS.map((k) => [k, change(dc[k], prev.length ? dp[k] : null)])); })() : null;
+  const lastAct = results.length ? null : FACTS.filter((f) => sc.accounts.some((a) => a.customer_id === f.account)).map((f) => f.date).sort().pop() ?? null;
+  return envelope(sc, results, totals, { previous_period: { start: pStart, end: pEnd }, last_activity: lastAct });
+}
+
+function bucket(date, g) {
+  if (g === "day") return date;
+  const d = new Date(date + "T00:00:00Z");
+  if (g === "month") return date.slice(0, 8) + "01";
+  return addDays(date, -((d.getUTCDay() + 6) % 7));
+}
+
+function trend(sc, g) {
+  const groups = new Map();
+  for (const r of sc.rows(sc.start, sc.end)) {
+    const k = `${bucket(r.date, g)}|${r.account}`;
+    (groups.get(k) ?? groups.set(k, []).get(k)).push(r);
+  }
+  const results = [...groups.entries()].map(([k, rows]) => {
+    const [period, account] = k.split("|");
+    return { period, account, currency: "USD", ...derive(sum(rows)) };
+  });
+  results.sort((a, b) => a.period.localeCompare(b.period));
+  return envelope(sc, results, null, { granularity: g });
+}
+
+const DEVICES = [["MOBILE", 0.6, 0.8], ["DESKTOP", 0.33, 1.45], ["TABLET", 0.07, 0.9]];
+const DOW = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const HOUR = Array.from({ length: 24 }, (_, h) => Math.max(0.15, Math.sin(((h - 5) / 24) * Math.PI * 1.6)) + (h === 20 || h === 21 ? 0.35 : 0));
+const HOUR_SUM = HOUR.reduce((a, b) => a + b, 0);
+
+function scaled(rows, share, convMul = 1) {
+  const s = sum(rows);
+  return { impressions: Math.round(s.impressions * share), clicks: Math.round(s.clicks * share), cost: s.cost * share, conversions: s.conversions * share * convMul, conversions_value: s.conversions_value * share * convMul };
+}
+
+function breakdown(sc, dim) {
+  const rows = sc.rows(sc.start, sc.end);
+  let results = [];
+  for (const a of sc.accounts) {
+    const ar = rows.filter((r) => r.account === a.customer_id);
+    if (!ar.length) continue;
+    const base = { account: a.customer_id, currency: "USD" };
+    if (dim === "device") {
+      const norm = DEVICES.reduce((s, d) => s + d[1] * d[2], 0);
+      for (const [seg, share, conv] of DEVICES) results.push({ segment: seg, ...base, ...derive(scaled(ar, share, conv / norm)) });
+    } else if (dim === "day_of_week") {
+      for (let i = 0; i < 7; i++) {
+        const dr = ar.filter((r) => (new Date(r.date + "T00:00:00Z").getUTCDay() + 6) % 7 === i);
+        if (dr.length) results.push({ segment: DOW[i], ...base, ...derive(sum(dr)) });
+      }
+    } else if (dim === "hour") {
+      HOUR.forEach((w, h) => results.push({ segment: h, ...base, ...derive(scaled(ar, w / HOUR_SUM, h >= 19 && h <= 22 ? 1.3 : 0.92)) }));
+    } else {
+      results.push({ segment: "2840", ...base, ...derive(scaled(ar, 0.9)) });
+    }
+  }
+  return envelope(sc, results, rows.length ? derive(sum(rows)) : null, { dimension: dim });
+}
+
+const CHILDREN = {
+  ad_groups: (c) => [[`${c[2].split("–")[1]?.trim() ?? c[2]} – Core`, 0.62], [`${c[2].split("–")[1]?.trim() ?? c[2]} – Broad`, 0.38]].map(([n, s]) => ({ ad_group: n, share: s })),
+  keywords: (c) => c[3] === "SEARCH" ? [["hiking boots", "EXACT", 0.4], ["waterproof hiking boots", "PHRASE", 0.35], ["boots for women", "BROAD", 0.25]].map(([k, m, s]) => ({ keyword: c[4] === 140 || c[4] === 60 ? `northwind ${k.split(" ")[0]}` : k, match_type: m, ad_group: "Core", share: s })) : [],
+  search_terms: (c) => c[3] === "SEARCH" ? [["northwind boots", 0.3], ["best hiking boots 2026", 0.22], ["hiking boots sale", 0.18], ["waterproof boots men", 0.14], ["trail runners vs boots", 0.08]].map(([t, s]) => ({ search_term: t, share: s })) : [],
+  products: (c) => c[3] === "SHOPPING" || c[3] === "PERFORMANCE_MAX" ? [["Summit 2P Tent", "Northwind", 0.28], ["Ridge GTX Boot", "Northwind", 0.24], ["Trail 30L Pack", "Northwind", 0.18], ["Alpine Down Jacket", "Northwind", 0.16], ["Camp Mug", "Northwind", 0.04]].map(([t, b, s]) => ({ product_title: t, product_brand: b, share: s })) : [],
+  asset_groups: (c) => c[3] === "PERFORMANCE_MAX" ? [["All products", 0.7], ["Bestsellers", 0.3]].map(([n, s]) => ({ asset_group: n, share: s })) : [],
+};
+
+function rank(sc, level, q) {
+  const rows = sc.rows(sc.start, sc.end);
+  let results = [];
+  for (const c of CAMPAIGNS) {
+    if (!sc.accounts.some((a) => a.customer_id === c[0])) continue;
+    const cr = rows.filter((r) => r.campaign_id === c[1]);
+    if (!cr.length) continue;
+    const base = { account: c[0], account_name: ACCOUNTS.find((a) => a.customer_id === c[0]).name, currency: "USD", campaign_id: c[1], campaign: c[2], channel: c[3] };
+    if (level === "campaigns") results.push({ ...base, status: "ENABLED", daily_budget: c[4], ...derive(sum(cr)) });
+    else for (const ch of CHILDREN[level]?.(c) ?? []) results.push({ ...base, ...ch, ...derive(scaled(cr, ch.share)) });
+  }
+  if (q.name_contains) {
+    const n = q.name_contains.toLowerCase();
+    results = results.filter((r) => String(r.campaign && level === "campaigns" ? r.campaign : r.search_term ?? r.product_title ?? "").toLowerCase().includes(n));
+  }
+  const total = results.length ? derive(sum(results.map((r) => ({ ...r, cost: r.cost ?? 0 })))) : null;
+  const by = q.sort_by ?? "cost";
+  const desc = q.order !== "asc";
+  results.sort((a, b) => ((a[by] ?? -Infinity) - (b[by] ?? -Infinity)) * (desc ? -1 : 1));
+  const warnings = level === "search_terms" ? ["Google hides low-volume search terms for privacy, so search-term totals are lower than campaign totals."] : [];
+  return { ...envelope(sc, results.slice(0, Number(q.limit ?? 25)), total), total_rows: results.length, warnings };
+}
+
+// ---------- routes ----------
+
+function json(res, body, status = 200) {
+  res.writeHead(status, { "Content-Type": "application/json" });
+  res.end(JSON.stringify(body));
+}
+function redirect(res, to) {
+  res.writeHead(302, { Location: to });
+  res.end();
+}
+async function body(req) {
+  let data = "";
+  for await (const chunk of req) data += chunk;
+  return data ? JSON.parse(data) : {};
+}
+
+async function api(req, res, url) {
+  const p = url.pathname;
+  const q = Object.fromEntries(url.searchParams);
+  let m;
+  if (p === "/api/me") {
+    return json(res, { ...user, organizations: state.orgs.map((o) => ({ ...o, workspaces: o.workspaces.map(wsOut) })) });
+  }
+  if (p === "/api/organizations" && req.method === "POST") {
+    const { name } = await body(req);
+    const org = createOrg(name);
+    return json(res, { ...org, workspaces: org.workspaces.map(wsOut) }, 201);
+  }
+  if ((m = p.match(/^\/api\/organizations\/([^/]+)\/workspaces$/))) {
+    const { name } = await body(req);
+    return json(res, wsOut(createWs(state.orgs.find((o) => o.id === m[1]), name).id), 201);
+  }
+  if (!(m = p.match(/^\/api\/workspaces\/([^/]+)(\/.*)?$/)) || !state.workspaces[m[1]]) return json(res, { detail: "Not found" }, 404);
+  const ws = m[1];
+  const rest = m[2] ?? "";
+  if (rest === "") return json(res, wsOut(ws));
+  if (rest === "/google-ads" && req.method === "DELETE") {
+    state.conns[ws].status = "disconnected";
+    return json(res, connOut(ws));
+  }
+  if (rest === "/google-ads") return json(res, connOut(ws));
+  if (rest === "/google-ads/refresh") {
+    state.conns[ws].accounts_refreshed_at = new Date().toISOString();
+    return json(res, connOut(ws));
+  }
+  if (rest === "/google-ads/accounts") {
+    const { accounts } = await body(req);
+    for (const choice of accounts) Object.assign(state.conns[ws].accounts.find((a) => a.customer_id === choice.customer_id) ?? {}, choice);
+    state.imports[ws] ??= Date.now();
+    return json(res, connOut(ws));
+  }
+  if (rest === "/sync") return json(res, syncOut(ws));
+  if (rest === "/reports") return json(res, REPORTS.map(([name, title, kind]) => ({ name, title, kind })));
+  if (rest.startsWith("/reports/")) {
+    res.writeHead(200, { "Content-Type": "text/csv", "Content-Disposition": "attachment; filename=demo.csv" });
+    return res.end("date,campaign,cost\n");
+  }
+  const sc = scope(ws, q);
+  if (rest === "/metrics/summary") return json(res, summary(sc));
+  if (rest === "/metrics/trend") return json(res, trend(sc, q.granularity ?? "day"));
+  if ((m = rest.match(/^\/metrics\/breakdown\/(\w+)$/))) return json(res, breakdown(sc, m[1]));
+  if ((m = rest.match(/^\/metrics\/rank\/(\w+)$/))) return json(res, rank(sc, m[1], q));
+  return json(res, { detail: "Not found" }, 404);
+}
+
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".txt": "text/plain", ".woff2": "font/woff2" };
+
+async function serveStatic(res, pathname) {
+  let file = normalize(join(ROOT, decodeURIComponent(pathname)));
+  if (!file.startsWith(ROOT)) return json(res, { detail: "Not found" }, 404);
+  try {
+    if ((await stat(file)).isDirectory()) file = join(file, "index.html");
+  } catch {
+    file = join(ROOT, "404.html");
+  }
+  try {
+    const data = await readFile(file);
+    res.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" });
+    res.end(data);
+  } catch {
+    res.writeHead(404);
+    res.end("Not found");
+  }
+}
+
+createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host}`);
+  try {
+    const signedOut = /(?:^|; )demo_signed_out=1/.test(req.headers.cookie ?? "");
+    if (url.pathname === "/auth/login") {
+      res.setHeader("Set-Cookie", "demo_signed_out=; Path=/; Max-Age=0");
+      return redirect(res, "/app/");
+    }
+    if (url.pathname === "/auth/logout") {
+      res.setHeader("Set-Cookie", "demo_signed_out=1; Path=/");
+      return redirect(res, "/");
+    }
+    if (signedOut && url.pathname.startsWith("/api/")) return json(res, { detail: "Not signed in" }, 401);
+    if (url.pathname === "/integrations/google-ads/connect") {
+      const ws = url.searchParams.get("workspace_id");
+      Object.assign(state.conns[ws], { status: "connected", google_email: "ads@northwind.example", connected_at: new Date().toISOString(), accounts_refreshed_at: new Date().toISOString() });
+      return redirect(res, `/app/workspace/?id=${ws}&google_ads=connected`);
+    }
+    if (url.pathname.startsWith("/api/")) return await api(req, res, url);
+    return await serveStatic(res, url.pathname);
+  } catch (err) {
+    console.error(err);
+    json(res, { detail: String(err) }, 500);
+  }
+}).listen(PORT, () => console.log(`getmatics demo (${SCENARIO}) on http://localhost:${PORT}`));

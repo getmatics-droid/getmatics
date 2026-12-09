@@ -507,8 +507,10 @@ async def compare(
             }
         )
     totals = None
-    if a["totals"] and b["totals"]:
-        totals = {k: _change(a["totals"].get(k), b["totals"].get(k)) for k in keys}
+    if a["totals"]:
+        # No earlier data (for example, history not imported yet) still shows this period.
+        prev_totals = b["totals"] or {}
+        totals = {k: _change(a["totals"].get(k), prev_totals.get(k)) for k in keys}
     q = await quality.assess(
         session,
         current.accounts,
@@ -520,7 +522,21 @@ async def compare(
         current, q, results, totals, warnings=[w for w in a["warnings"] if "currencies" in w]
     )
     out["previous_period"] = {"start": previous_start, "end": previous_end}
+    out["last_activity"] = None if results else await last_activity(session, current)
     return out
+
+
+async def last_activity(session: AsyncSession, scope: Scope) -> date | None:
+    """The latest day with any imported campaign activity, for an empty period."""
+    f = t.campaign_daily
+    return (
+        await session.execute(
+            select(func.max(f.c.date)).where(
+                f.c.workspace_id == scope.workspace_id,
+                f.c.ad_account_id.in_(scope.ids),
+            )
+        )
+    ).scalar_one_or_none()
 
 
 Dimension = Literal["device", "country", "hour", "day_of_week"]

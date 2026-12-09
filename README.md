@@ -147,6 +147,12 @@ For portal work with hot reload, also run `npm run dev` in `frontend/` and open
 http://localhost:3000; it proxies `/api` and `/auth` to port 8000. Sign-in still
 returns to port 8000, so then open port 3000 again.
 
+To click through every portal screen without WorkOS, Google or Postgres, run the demo
+server: `cd frontend && npm run demo` (starts at onboarding as a new user), or build once
+and run `DEMO=ready node dev/demo-server.mjs` (opens with imported sample data). It serves
+the built portal with a fake API on http://localhost:4000. The design rules the portal
+follows are noted at the top of `frontend/src/app/globals.css`.
+
 ## Tests
 
 The tests need an empty Postgres database owned by a role that is **not** a superuser
