@@ -177,8 +177,12 @@ def test_date_helpers():
     assert dates.daily_start(date(2026, 12, 8), 48) == date(2023, 11, 9)
     assert dates.monthly_range(date(2026, 12, 8), 37) is None
     assert dates.monthly_range(date(2026, 12, 8), 48) == (date(2022, 12, 1), date(2023, 10, 1))
+    assert dates.backfill_chunk(date(2026, 11, 25), date(2025, 1, 1)) == (
+        date(2026, 6, 1),
+        date(2026, 11, 24),
+    )
     assert dates.backfill_chunk(date(2026, 11, 25), date(2026, 6, 8)) == (
-        date(2026, 11, 1),
+        date(2026, 6, 8),
         date(2026, 11, 24),
     )
     assert dates.backfill_chunk(date(2026, 7, 1), date(2026, 6, 8)) == (
@@ -369,3 +373,20 @@ async def test_other_tenant_cannot_read_synced_data(client, google):
                 .where(table.c.workspace_id == uuid.UUID(ws_id))
             )
             assert n == 0, table.name
+
+
+async def test_skips_reports_the_account_cannot_have(client, google):
+    ws_id, account_id = await _setup(client, google)
+    await _drain(google)  # the account only has a Search campaign
+    google.report_queries.clear()
+    await planner.plan("daily", workspace_id=uuid.UUID(ws_id))
+    await _drain(google)
+    sources = {re.search(r"FROM (\w+)", q).group(1) for q in google.report_queries}
+    assert "asset_group" not in sources and "shopping_performance_view" not in sources
+    assert "keyword_view" in sources and "search_term_view" in sources
+
+    # Intraday refresh: one query (campaign performance, last 3 days).
+    google.report_queries.clear()
+    await planner.plan("intraday", workspace_id=uuid.UUID(ws_id))
+    await _drain(google)
+    assert len(google.report_queries) == 1 and "FROM campaign" in google.report_queries[0]

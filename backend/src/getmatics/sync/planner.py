@@ -1,14 +1,18 @@
-"""Decide which sync jobs to queue.
+"""Decide which sync jobs to queue, using as few Google Ads API operations as
+possible (one operation per query page).
 
-Modes (how far back each run re-fetches, to catch late conversions):
-  incremental  every 6 hours, last 14 days
-  nightly      every 24 hours, last 30 days
-  weekly       every 7 days, last 90 days
+Modes:
+  intraday  every 6 hours: campaign performance, last 3 days (fresh "today")
+  daily     every 24 hours: settings + every report, last 30 days
+            (Google keeps updating conversions for weeks after the click)
+  weekly    every 7 days: settings + every report, last 90 days
+  manual    "Sync now" or newly picked accounts: settings + every report, 14 days
 
-Each run also refreshes the entity reports (campaigns, ads, ...). Backfill runs one
-calendar month at a time per report, newest first, so recent data is usable
-first; the worker queues the next month when one finishes, which keeps coverage
-contiguous. Data older than 37 months is fetched once as monthly totals.
+Reports an account cannot have are skipped (no asset-group queries without
+Performance Max, no product queries without Shopping or Performance Max, ...).
+Backfill fetches 6 months per query, newest first; the worker queues the next
+chunk when one finishes, which keeps coverage contiguous. Data older than 37
+months is fetched once as monthly totals.
 """
 
 from __future__ import annotations
@@ -26,7 +30,13 @@ from getmatics.db import system_session
 from getmatics.integrations.models import AdAccount, Integration, IntegrationStatus
 from getmatics.sync import dates
 from getmatics.sync import tables as t
-from getmatics.sync.reports import DAILY_REPORTS, ENTITY_REPORTS, MONTHLY_REPORTS, Report
+from getmatics.sync.reports import (
+    CAMPAIGN_DAILY,
+    DAILY_REPORTS,
+    ENTITY_REPORTS,
+    MONTHLY_REPORTS,
+    Report,
+)
 
 log = logging.getLogger(__name__)
 
@@ -35,17 +45,20 @@ log = logging.getLogger(__name__)
 class Mode:
     name: str
     window_days: int
-    every: timedelta
+    every: timedelta | None  # None: only on request
+    full: bool  # settings + every report; otherwise campaign performance only
 
 
 MODES = {
     m.name: m
     for m in (
-        Mode("incremental", 14, timedelta(hours=6)),
-        Mode("nightly", 30, timedelta(hours=24)),
-        Mode("weekly", 90, timedelta(days=7)),
+        Mode("intraday", 3, timedelta(hours=6), full=False),
+        Mode("daily", 30, timedelta(hours=24), full=True),
+        Mode("weekly", 90, timedelta(days=7), full=True),
+        Mode("manual", 14, None, full=True),
     )
 }
+SCHEDULED = [name for name, m in MODES.items() if m.every is not None]
 
 # Monthly totals are one cheap query, so they come before the long daily backfill.
 PRIORITY = {"entities": 0, "recent": 1, "monthly": 2, "backfill": 3}
@@ -92,11 +105,23 @@ async def coverage_for(
     return {r.report: (r.first_date, r.last_date) for r in rows}
 
 
+async def account_channels(session: AsyncSession, account_id: uuid.UUID) -> set[str]:
+    """Channel types of the account's campaigns (removed ones included)."""
+    rows = await session.scalars(
+        select(t.campaigns.c.channel_type)
+        .where(t.campaigns.c.ad_account_id == account_id)
+        .distinct()
+    )
+    return {c for c in rows if c}
+
+
 async def enqueue_next_backfill(
     session: AsyncSession, account: AdAccount, report: Report, today: date
 ) -> bool:
     cov = (await coverage_for(session, account.id)).get(report.name)
     if cov is None:
+        return False
+    if not report.applies_to(await account_channels(session, account.id)):
         return False
     chunk = dates.backfill_chunk(cov[0], dates.daily_start(today, account.history_months))
     if chunk is None:
@@ -122,21 +147,32 @@ async def active_accounts(
 
 
 async def plan(
-    mode: str = "incremental",
+    mode: str = "manual",
     workspace_id: uuid.UUID | None = None,
     now: datetime | None = None,
+    only_new: bool = False,
 ) -> int:
-    """Queue jobs for every selected account (optionally one workspace's)."""
+    """Queue jobs for every selected account (optionally one workspace's).
+    ``only_new``: skip accounts that already have data (e.g. re-saving a selection)."""
     m = MODES[mode]
     queued = 0
     async with system_session() as session:
         for account in await active_accounts(session, workspace_id):
             today = dates.account_today(account.time_zone, now)
-            for report in ENTITY_REPORTS:
-                queued += await enqueue(session, account, report, "entities", today, today)
             cov = await coverage_for(session, account.id)
+            if only_new and "campaign_daily" in cov:
+                continue
+            channels = await account_channels(session, account.id)
+            if m.full:
+                for report in ENTITY_REPORTS:
+                    if report.applies_to(channels):
+                        queued += await enqueue(session, account, report, "entities", today, today)
             start_limit = dates.daily_start(today, account.history_months)
             for report in DAILY_REPORTS:
+                if not report.applies_to(channels):
+                    continue
+                if not m.full and report is not CAMPAIGN_DAILY:
+                    continue
                 recent_from = today - timedelta(days=m.window_days - 1)
                 existing = cov.get(report.name)
                 if existing and existing[1] < recent_from:

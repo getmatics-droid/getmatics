@@ -22,8 +22,8 @@ account, and connection states (connected, reconnect needed, needs attention,
 disconnected).
 
 Milestone 3 (sync engine) imports the selected accounts: a job queue in Postgres,
-backfill one month at a time (newest first), re-fetch of the last 14/30/90 days every
-6 hours / nightly / weekly for late conversions, coverage per report, retries,
+backfill 6 months per query (newest first), scheduled re-fetch for late conversions
+using as few API operations as possible, coverage per report, retries,
 Google Ads API quota tracking, a sync status view, and CSV export of every report.
 The `mcp` service only answers health checks until milestone 5.
 
@@ -98,10 +98,15 @@ months by default; up to 37 months daily; 4 years with monthly totals before tha
 The `sync` service (docker compose) imports data for the accounts ticked in the
 portal. It starts within seconds of saving a selection and then:
 
-- every 6 hours re-reads the last 14 days, nightly the last 30, weekly the last 90
-  (Google keeps updating conversions after the click), and refreshes campaign, ad
-  group, ad, keyword, conversion action and asset group settings;
-- backfills history one month at a time, newest first, until the requested depth
+- every 6 hours refreshes campaign performance for the last 3 days (one API
+  operation per account);
+- once a day refreshes settings (campaigns, ad groups, ads, keywords, conversion
+  actions, asset groups) and every report for the last 30 days, and once a week for
+  the last 90 days, because Google keeps updating conversions after the click;
+- skips reports an account cannot have (no asset-group queries without Performance
+  Max, no product queries without Shopping or Performance Max, no keyword or search
+  term queries without Search or Display);
+- backfills history 6 months per query, newest first, until the requested depth
   (6 months by default, up to 37 months daily; beyond that, monthly totals per
   campaign);
 - stops for the day at `GOOGLE_ADS_DAILY_OPERATION_LIMIT` requests (2,880 for Explorer

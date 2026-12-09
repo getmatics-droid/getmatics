@@ -156,7 +156,7 @@ async def callback(
     log.info("google ads connected", extra={"workspace_id": str(workspace_id)})
     outcome = await service.refresh_accounts(gateway, workspace_id)
     if outcome.status == "connected":
-        await planner.plan("incremental", workspace_id=workspace_id)  # e.g. after a reconnect
+        await planner.plan("manual", workspace_id=workspace_id)  # e.g. after a reconnect
     return done(google_ads="connected")
 
 
@@ -304,7 +304,7 @@ async def update_accounts(
     except service.InvalidSelection as exc:
         raise HTTPException(422, str(exc)) from exc
     # Start importing newly picked accounts right away (the sync worker picks it up).
-    await planner.plan("incremental", workspace_id=workspace_id)
+    await planner.plan("manual", workspace_id=workspace_id, only_new=True)
     return await _connection_out(user_id, workspace_id)
 
 

@@ -1,7 +1,7 @@
 """Run the sync engine.
 
 python -m getmatics.sync run [--max-minutes 50]
-    Plan whatever is due (incremental / nightly / weekly), then work through the
+    Plan whatever is due (intraday / daily / weekly), then work through the
     queue until it is empty or time runs out. For a Cloud Run job started hourly
     by Cloud Scheduler.
 
@@ -9,7 +9,7 @@ python -m getmatics.sync loop [--poll-seconds 30]
     Keep running: work the queue as jobs appear (e.g. right after a user picks
     accounts) and plan on schedule. For docker compose locally.
 
-python -m getmatics.sync plan [--mode incremental|nightly|weekly]
+python -m getmatics.sync plan [--mode manual|intraday|daily|weekly]
     Queue jobs now, without running them.
 """
 
@@ -68,7 +68,7 @@ def main() -> None:
     loop = sub.add_parser("loop")
     loop.add_argument("--poll-seconds", type=float, default=30)
     plan = sub.add_parser("plan")
-    plan.add_argument("--mode", choices=sorted(planner.MODES), default="incremental")
+    plan.add_argument("--mode", choices=sorted(planner.MODES), default="manual")
     args = parser.parse_args()
     if settings.google_ads_missing_settings:
         log.warning(

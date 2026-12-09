@@ -289,7 +289,7 @@ api_usage = Table(
     Column("operations", Integer, nullable=False, server_default="0"),
 )
 
-# When each planning mode last ran (incremental, nightly, weekly).
+# When each scheduled planning mode last ran (intraday, daily, weekly).
 sync_schedule = Table(
     "sync_schedule",
     md,

@@ -76,12 +76,42 @@ class Report:
     map_row: Callable[[dict[str, Any]], dict[str, Any] | None]
     # Extra equality filters that identify this report's rows in a shared table.
     scope: dict[str, Any] = field(default_factory=dict)
+    # Only fetched when the account has campaigns of one of these channel types
+    # (saves API operations, e.g. no asset-group queries without Performance Max).
+    # None: always fetched.
+    channels: frozenset[str] | None = None
+
+    def applies_to(self, account_channels: set[str]) -> bool:
+        """``account_channels`` empty means not known yet: fetch to find out."""
+        if self.channels is None or not account_channels:
+            return True
+        return bool(self.channels & account_channels)
 
     def gaql(self, start: date | None = None, end: date | None = None) -> str:
         if self.kind == "entity":
             return self.query
         return self.query.format(start=start.isoformat(), end=end.isoformat())
 
+
+PMAX = frozenset({"PERFORMANCE_MAX"})
+SEARCH_LIKE = frozenset({"SEARCH", "DISPLAY"})
+SHOPPING_LIKE = frozenset({"SHOPPING", "PERFORMANCE_MAX"})
+# Channels that have ad groups (Performance Max has asset groups instead).
+WITH_AD_GROUPS = frozenset(
+    {
+        "SEARCH",
+        "DISPLAY",
+        "SHOPPING",
+        "VIDEO",
+        "DEMAND_GEN",
+        "MULTI_CHANNEL",
+        "LOCAL",
+        "SMART",
+        "HOTEL",
+        "TRAVEL",
+        "DISCOVERY",
+    }
+)
 
 # --- entities -------------------------------------------------------------------
 
@@ -107,6 +137,7 @@ FROM campaign""",
 )
 
 AD_GROUPS = Report(
+    channels=WITH_AD_GROUPS,
     name="ad_groups",
     title="Ad groups",
     kind="entity",
@@ -123,6 +154,7 @@ FROM ad_group""",
 )
 
 ADS = Report(
+    channels=WITH_AD_GROUPS,
     name="ads",
     title="Ads",
     kind="entity",
@@ -147,6 +179,7 @@ FROM ad_group_ad""",
 )
 
 KEYWORDS = Report(
+    channels=SEARCH_LIKE,
     name="keywords",
     title="Keywords",
     kind="entity",
@@ -188,6 +221,7 @@ FROM conversion_action""",
 )
 
 ASSET_GROUPS = Report(
+    channels=PMAX,
     name="asset_groups",
     title="Asset groups",
     kind="entity",
@@ -231,6 +265,7 @@ FROM campaign
 )
 
 AD_GROUP_DAILY = Report(
+    channels=WITH_AD_GROUPS,
     name="ad_group_daily",
     title="Ad group performance",
     kind="daily",
@@ -244,6 +279,7 @@ FROM ad_group
 )
 
 AD_DAILY = Report(
+    channels=WITH_AD_GROUPS,
     name="ad_daily",
     title="Ad performance",
     kind="daily",
@@ -260,6 +296,7 @@ FROM ad_group_ad
 )
 
 KEYWORD_DAILY = Report(
+    channels=SEARCH_LIKE,
     name="keyword_daily",
     title="Keyword performance",
     kind="daily",
@@ -277,6 +314,7 @@ FROM keyword_view
 )
 
 SEARCH_TERM_DAILY = Report(
+    channels=SEARCH_LIKE,
     name="search_term_daily",
     title="Search terms",
     kind="daily",
@@ -350,6 +388,7 @@ FROM geographic_view
 )
 
 ASSET_GROUP_DAILY = Report(
+    channels=PMAX,
     name="asset_group_daily",
     title="Performance Max asset groups",
     kind="daily",
@@ -363,6 +402,7 @@ FROM asset_group
 )
 
 PRODUCT_DAILY = Report(
+    channels=SHOPPING_LIKE,
     name="product_daily",
     title="Products (Shopping and Performance Max)",
     kind="daily",

@@ -45,9 +45,13 @@ def monthly_range(today: date, history_months: int) -> tuple[date, date] | None:
     return (start, end) if start <= end else None
 
 
+BACKFILL_MONTHS = 6  # per query: fewer API operations than month by month
+
+
 def backfill_chunk(first_covered: date, target_start: date) -> tuple[date, date] | None:
-    """The next older chunk to fetch: the calendar month before ``first_covered``."""
+    """The next older chunk to fetch: up to 6 calendar months before ``first_covered``."""
     if first_covered <= target_start:
         return None
     end = first_covered - timedelta(days=1)
-    return max(target_start, month_start(end)), end
+    start = add_months(month_start(end), -(BACKFILL_MONTHS - 1))
+    return max(target_start, start), end

@@ -199,7 +199,7 @@ async def sync_now(workspace_id: uuid.UUID, user_id: UserId) -> SyncStatus:
             raise HTTPException(404, "Workspace not found") from exc
         except integrations.Forbidden as exc:
             raise HTTPException(403, str(exc)) from exc
-    await planner.plan("incremental", workspace_id=workspace_id)
+    await planner.plan("manual", workspace_id=workspace_id)
     return await build_status(user_id, workspace_id)
 
 

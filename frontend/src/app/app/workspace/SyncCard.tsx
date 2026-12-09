@@ -135,8 +135,9 @@ export function SyncCard({ workspaceId, refreshKey }: { workspaceId: string; ref
         <div>
           <h2>Data import</h2>
           <p className="muted small" style={{ margin: 0 }}>
-            Refreshed every 6 hours. Each refresh re-reads the last 14 days (30 nightly, 90
-            weekly), because Google keeps updating conversions after the click.
+            Campaign totals refresh every 6 hours. Everything else refreshes once a day (last
+            30 days) and once a week (last 90 days), because Google keeps updating conversions
+            after the click.
           </p>
         </div>
         {status.can_manage && status.accounts.length > 0 && (
