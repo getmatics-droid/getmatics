@@ -15,12 +15,13 @@ stable redirect URI.
 
 from __future__ import annotations
 
+import base64
 import logging
 import uuid
 from datetime import datetime
 from html import escape
 from typing import Annotated, Any
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import unquote, urlencode, urlsplit
 
 from fastapi import APIRouter, Cookie, Depends, Form, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -291,11 +292,23 @@ def _token_error(error: str, description: str, status: int = 400) -> JSONRespons
     )
 
 
+def _basic_client_id(request: Request) -> str | None:
+    """client_id from HTTP Basic auth (client_secret_basic clients send it there)."""
+    header = request.headers.get("authorization", "")
+    if not header.lower().startswith("basic "):
+        return None
+    try:
+        decoded = base64.b64decode(header[6:]).decode()
+    except ValueError:
+        return None
+    return unquote(decoded.split(":", 1)[0]) or None
+
+
 @router.post("/oauth/token", include_in_schema=False)
 async def token(request: Request):
     form = await request.form()
     grant_type = form.get("grant_type")
-    client_id = form.get("client_id")
+    client_id = form.get("client_id") or _basic_client_id(request)
     if not isinstance(client_id, str) or not client_id:
         return _token_error("invalid_client", "client_id is required.", 401)
     result: service.TokenPair | service.GrantError

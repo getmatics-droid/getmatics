@@ -236,11 +236,12 @@ async def test_cannot_grant_someone_elses_workspace(portal):
 async def test_registration_rejects_bad_redirects(portal):
     r = await portal.post("/oauth/register", json={"redirect_uris": ["http://evil.example/cb"]})
     assert r.status_code == 400 and r.json()["error"] == "invalid_redirect_uri"
+    # A client asking for a secret is registered as public all the same.
     r = await portal.post(
         "/oauth/register",
         json={"redirect_uris": [REDIRECT], "token_endpoint_auth_method": "client_secret_basic"},
     )
-    assert r.status_code == 400
+    assert r.status_code == 201 and r.json()["token_endpoint_auth_method"] == "none"
 
 
 # --- tokens --------------------------------------------------------------------------
@@ -314,7 +315,9 @@ async def test_cimd_client(portal, monkeypatch):
             "client_id": CHATGPT_ID,
             "client_name": "ChatGPT",
             "redirect_uris": [CHATGPT_REDIRECT],
-            "token_endpoint_auth_method": "none",
+            # What ChatGPT's document declares; we use PKCE without client auth.
+            "token_endpoint_auth_method": "private_key_jwt",
+            "jwks_uri": "https://chatgpt.com/oauth/jwks.json",
         }
 
     monkeypatch.setattr(clients, "fetch_metadata_document", fake_fetch)
@@ -452,3 +455,21 @@ async def test_tools_answer_from_the_metrics_layer(portal):
     assert set(devices) == {"MOBILE", "DESKTOP"}
     assert [r["name"] for r in found["structuredContent"]["results"]] == ["Brand Search"]
     assert bad["isError"] is True and "Not found" in bad["content"][0]["text"]
+
+
+async def test_client_id_in_basic_auth_header(portal):
+    ws = await new_user(portal)
+    client_id = await register(portal)
+    query, verifier = await authorize(portal, client_id, ws)
+    basic = base64.b64encode(f"{client_id}:unused-secret".encode()).decode()
+    r = await portal.post(
+        "/oauth/token",
+        data={
+            "grant_type": "authorization_code",
+            "code": query["code"],
+            "redirect_uri": REDIRECT,
+            "code_verifier": verifier,
+        },
+        headers={"Authorization": f"Basic {basic}"},
+    )
+    assert r.status_code == 200, r.text
