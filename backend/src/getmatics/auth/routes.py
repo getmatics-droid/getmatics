@@ -43,13 +43,25 @@ def _set_cookie(response: RedirectResponse, name: str, value: str, max_age: int)
     )
 
 
+def safe_next(value: str | None) -> str | None:
+    """A same-site path to return to after sign-in, or None (no open redirects)."""
+    if not value or not value.startswith("/") or value.startswith("//") or "\\" in value:
+        return None
+    if not value.startswith(("/app/", "/oauth/authorize")) or len(value) > 4000:
+        return None
+    return value
+
+
 @router.get("/login")
-async def login(idp: Annotated[IdentityProvider, Depends(get_identity_provider)]):
+async def login(
+    idp: Annotated[IdentityProvider, Depends(get_identity_provider)], next: str | None = None
+):
     nonce = secrets.token_urlsafe(24)
     response = RedirectResponse(idp.authorization_url(state=nonce), status_code=302)
-    _set_cookie(
-        response, STATE_COOKIE, tokens.sign({"n": nonce}, STATE_MAX_AGE, "state"), STATE_MAX_AGE
-    )
+    state: dict[str, str] = {"n": nonce}
+    if target := safe_next(next):
+        state["next"] = target
+    _set_cookie(response, STATE_COOKIE, tokens.sign(state, STATE_MAX_AGE, "state"), STATE_MAX_AGE)
     return response
 
 
@@ -135,7 +147,7 @@ async def callback(
     payload = {"uid": str(user_id)}
     if result.workos_session_id:
         payload["sid"] = result.workos_session_id
-    response = RedirectResponse("/app/", status_code=302)
+    response = RedirectResponse(safe_next(stored.get("next")) or "/app/", status_code=302)
     _set_cookie(
         response,
         SESSION_COOKIE,
@@ -161,6 +173,14 @@ async def logout(
     response = RedirectResponse(target, status_code=302)
     response.delete_cookie(SESSION_COOKIE, path="/")
     return response
+
+
+def session_user_id(gm_session: str | None) -> uuid.UUID | None:
+    payload = tokens.verify(gm_session, "session")
+    try:
+        return uuid.UUID(payload["uid"]) if payload else None
+    except (KeyError, ValueError):
+        return None
 
 
 def current_user_id(gm_session: Annotated[str | None, Cookie()] = None) -> uuid.UUID:

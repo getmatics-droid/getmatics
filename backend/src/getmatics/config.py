@@ -32,6 +32,17 @@ class Settings(BaseSettings):
     # Public address of the app service, e.g. http://localhost:8000 or the Cloud Run URL.
     app_base_url: str = "http://localhost:8000"
 
+    # Public address of the mcp service (the ChatGPT plugin's MCP server), without
+    # "/mcp". Locally http://localhost:8001; on Cloud Run the mcp service URL.
+    mcp_base_url: str = "http://localhost:8001"
+
+    # AI connections (OAuth for ChatGPT and other MCP clients).
+    oauth_access_token_seconds: int = Field(default=3600, ge=60)
+    oauth_refresh_token_days: int = Field(default=60, ge=1)
+    # Client ID Metadata Documents are fetched from the client's HTTPS URL. Hosts on
+    # private networks are refused (SSRF). Tests and local tools may turn that off.
+    oauth_cimd_allow_private_hosts: bool = False
+
     # Postgres. Neon gives postgresql://...; we switch the driver to psycopg 3.
     database_url: SecretStr = SecretStr("postgresql://getmatics:getmatics@localhost:5432/getmatics")
 
@@ -106,6 +117,16 @@ class Settings(BaseSettings):
     @property
     def auth_callback_url(self) -> str:
         return self.app_base_url.rstrip("/") + "/auth/callback"
+
+    @property
+    def oauth_issuer(self) -> str:
+        """The authorization server's issuer: the app service's base URL, exactly."""
+        return self.app_base_url.rstrip("/")
+
+    @property
+    def mcp_resource(self) -> str:
+        """The MCP server's canonical resource URL (RFC 8707 / 9728)."""
+        return self.mcp_base_url.rstrip("/") + "/mcp"
 
     @property
     def google_ads_callback_url(self) -> str:

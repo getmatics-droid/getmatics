@@ -13,6 +13,7 @@ dependencies = [
     "httpx>=0.28",
     "cryptography>=46",
     "tzdata>=2026.6",
+    "mcp>=2.3,<3",
 ]
 
 [dependency-groups]

@@ -59,6 +59,10 @@ def _m(impr, clicks, cost, conv, value):
 
 @pytest.fixture
 async def data(client):
+    return await seed_metrics(client)
+
+
+async def seed_metrics(client) -> uuid.UUID:
     """A workspace with a USD account (2 campaigns) and an EUR account (1 campaign)."""
     await sign_in(client, client.idp, f"user_{uuid.uuid4().hex}", "m@example.com")
     org = (await client.post("/api/organizations", json={"name": "Metrics shop"})).json()

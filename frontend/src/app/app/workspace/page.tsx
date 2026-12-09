@@ -188,7 +188,7 @@ function WorkspacePage() {
       {tab === "data" && (
         <DataSources workspaceId={workspace.id} conn={conn} status={status} setConn={setConn} reloadStatus={loadStatus} head={head} returnedNote={returnedNote} />
       )}
-      {tab === "ai" && <AiConnections head={head} />}
+      {tab === "ai" && <AiConnections workspaceId={workspace.id} head={head} />}
     </AppShell>
   );
 }

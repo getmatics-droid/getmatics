@@ -90,6 +90,9 @@ async def test_other_host_redirects_to_app_base_url(idp):
         assert r.status_code == 307
         assert r.headers["location"] == "http://testserver/auth/login?x=1"
         assert (await c.get("/healthz")).status_code == 200
+        # Behind a tunnel that rewrites Host, X-Forwarded-Host carries the public host.
+        r = await c.get("/auth/login", headers={"X-Forwarded-Host": "testserver"})
+        assert r.status_code == 302
 
 
 async def test_callback_rejects_missing_state_cookie(idp):

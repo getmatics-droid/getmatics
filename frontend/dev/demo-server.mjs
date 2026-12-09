@@ -373,6 +373,18 @@ function rank(sc, level, q) {
   return { ...envelope(sc, results.slice(0, Number(q.limit ?? 25)), total), total_rows: results.length, warnings };
 }
 
+// AI connections (one ChatGPT connection, used an hour ago).
+let aiConnections = [
+  {
+    id: "c1",
+    app_name: "ChatGPT",
+    client_host: "chatgpt.com",
+    scopes: ["analytics.read"],
+    created_at: new Date(Date.now() - 3 * 86400e3).toISOString(),
+    last_used_at: new Date(Date.now() - 3600e3).toISOString(),
+  },
+];
+
 // ---------- routes ----------
 
 function json(res, body, status = 200) {
@@ -405,10 +417,18 @@ async function api(req, res, url) {
     const { name } = await body(req);
     return json(res, wsOut(createWs(state.orgs.find((o) => o.id === m[1]), name).id), 201);
   }
+  if ((m = p.match(/^\/api\/ai-connections\/([^/]+)$/)) && req.method === "DELETE") {
+    aiConnections = aiConnections.filter((c) => c.id !== m[1]);
+    res.writeHead(204);
+    return res.end();
+  }
   if (!(m = p.match(/^\/api\/workspaces\/([^/]+)(\/.*)?$/)) || !state.workspaces[m[1]]) return json(res, { detail: "Not found" }, 404);
   const ws = m[1];
   const rest = m[2] ?? "";
   if (rest === "") return json(res, wsOut(ws));
+  if (rest === "/ai-connections") {
+    return json(res, { mcp_url: "http://localhost:8001/mcp", connections: aiConnections });
+  }
   if (rest === "/google-ads" && req.method === "DELETE") {
     state.conns[ws].status = "disconnected";
     return json(res, connOut(ws));
