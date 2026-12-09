@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import logging
 from html import escape
+from urllib.parse import urlsplit
 
-from fastapi import FastAPI
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
@@ -16,17 +17,48 @@ from getmatics.auth.routes import router as auth_router
 from getmatics.auth.workos import IdentityProvider, WorkOSAuthKit
 from getmatics.config import get_settings
 from getmatics.db import get_engine
+from getmatics.integrations.google_ads.gateway import GoogleAdsGateway, GoogleAdsRest
+from getmatics.integrations.routes import api_router as google_ads_api_router
+from getmatics.integrations.routes import oauth_router as google_ads_oauth_router
 from getmatics.logging_setup import configure_logging
+from getmatics.metrics.routes import router as metrics_router
+from getmatics.sync.routes import router as sync_router
 
 log = logging.getLogger(__name__)
 
 
-def create_app(identity_provider: IdentityProvider | None = None) -> FastAPI:
+def create_app(
+    identity_provider: IdentityProvider | None = None,
+    google_ads: GoogleAdsGateway | None = None,
+) -> FastAPI:
     settings = get_settings()
     configure_logging(settings.log_level)
 
     app = FastAPI(title="getmatics", version=__version__, docs_url="/api/docs", redoc_url=None)
     app.state.identity_provider = identity_provider or WorkOSAuthKit(settings)
+    app.state.google_ads = google_ads or GoogleAdsRest(settings)
+    if settings.google_ads_missing_settings:
+        log.warning(
+            "Google Ads connect is off until these settings are set",
+            extra={"missing": settings.google_ads_missing_settings},
+        )
+
+    # Cookies belong to one host. If someone opens http://127.0.0.1:8000 while
+    # APP_BASE_URL is http://localhost:8000, sign-in and Google connect would lose
+    # their cookies on the way back. Send page visits to the configured address.
+    base = urlsplit(settings.app_base_url)
+
+    @app.middleware("http")
+    async def canonical_host(request: Request, call_next):
+        path = request.url.path
+        if (
+            request.method == "GET"
+            and request.url.netloc != base.netloc
+            and not path.startswith(("/api/", "/healthz", "/readyz"))
+        ):
+            query = f"?{request.url.query}" if request.url.query else ""
+            return RedirectResponse(f"{base.scheme}://{base.netloc}{path}{query}", 307)
+        return await call_next(request)
 
     @app.get("/healthz", include_in_schema=False)
     async def healthz():
@@ -43,6 +75,10 @@ def create_app(identity_provider: IdentityProvider | None = None) -> FastAPI:
 
     app.include_router(auth_router)
     app.include_router(api_router)
+    app.include_router(google_ads_oauth_router)
+    app.include_router(google_ads_api_router)
+    app.include_router(sync_router)
+    app.include_router(metrics_router)
 
     portal = settings.portal_path
     if (portal / "index.html").is_file():

@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api, Me, NotSignedIn, Organization } from "@/lib/api";
+import { Pill, Shell } from "@/components/ui";
+import { CONNECTION_STATUS } from "./workspace/GoogleAdsCard";
 
 function NameForm({
   placeholder,
@@ -57,14 +59,24 @@ function OrganizationCard({ org, onChange }: { org: Organization; onChange: () =
       <h2>
         {org.name} <span className="tag">{org.role}</span>
       </h2>
-      <ul className="list">
-        {org.workspaces.map((ws) => (
-          <li key={ws.id}>
-            <span>{ws.name}</span>
-            <span className="muted">Google Ads: not connected</span>
-          </li>
-        ))}
-      </ul>
+      <div className="ws-grid">
+        {org.workspaces.map((ws) => {
+          const [label, tone] = CONNECTION_STATUS[ws.google_ads_status];
+          return (
+            <a
+              key={ws.id}
+              className="ws-card"
+              href={`/app/workspace/?id=${encodeURIComponent(ws.id)}`}
+            >
+              <strong>{ws.name}</strong>
+              <span>
+                <span className="muted small">Google Ads </span>
+                <Pill tone={tone}>{label}</Pill>
+              </span>
+            </a>
+          );
+        })}
+      </div>
       {canManage && (
         <NameForm
           placeholder="New workspace name"
@@ -99,19 +111,16 @@ export default function Dashboard() {
     void load();
   }, [load]);
 
-  if (error) return <main><p className="error">{error}</p></main>;
-  if (!me) return <main><p className="muted">Loading…</p></main>;
+  if (error) return <Shell><p className="error">{error}</p></Shell>;
+  if (!me) return <Shell><p className="muted">Loading…</p></Shell>;
 
   return (
-    <main>
+    <Shell>
       <header className="bar">
         <div>
           <h1>Your businesses</h1>
-          <span className="muted">{me.email}</span>
+          <span className="muted small">Signed in as {me.email}</span>
         </div>
-        <a className="link" href="/auth/logout">
-          Sign out
-        </a>
       </header>
 
       {me.organizations.length === 0 ? (
@@ -133,6 +142,6 @@ export default function Dashboard() {
       ) : (
         me.organizations.map((org) => <OrganizationCard key={org.id} org={org} onChange={load} />)
       )}
-    </main>
+    </Shell>
   );
 }

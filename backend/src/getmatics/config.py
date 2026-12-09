@@ -44,6 +44,22 @@ class Settings(BaseSettings):
     session_secret: SecretStr = SecretStr("")
     session_max_age_seconds: int = Field(default=7 * 24 * 3600, ge=300)
 
+    # Google OAuth client (Google Cloud console > APIs & Services > Credentials, type
+    # "Web application"). Its Cloud project's Google Ads API access level (Explorer,
+    # Basic, ...) applies to every call; no developer token is sent.
+    google_oauth_client_id: str = ""
+    google_oauth_client_secret: SecretStr = SecretStr("")
+    google_ads_api_version: str = "v26"
+    google_ads_api_base_url: str = "https://googleads.googleapis.com"
+    # Explorer access allows 2,880 operations a day per Cloud project. The sync worker
+    # stops for the day at this number (raise it after moving to Basic access).
+    google_ads_daily_operation_limit: int = Field(default=2880, ge=1)
+
+    # Fernet key(s) that encrypt Google refresh tokens at rest. Comma-separated: the
+    # first one encrypts, all of them decrypt (for key rotation). Generate with:
+    #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    credentials_encryption_key: SecretStr = SecretStr("")
+
     # Folder with the built Next.js portal (static export), served at "/".
     # A relative path is taken from the backend/ folder. The Docker image sets its own.
     portal_dir: str = "../frontend/out"
@@ -90,6 +106,27 @@ class Settings(BaseSettings):
     @property
     def auth_callback_url(self) -> str:
         return self.app_base_url.rstrip("/") + "/auth/callback"
+
+    @property
+    def google_ads_callback_url(self) -> str:
+        return self.app_base_url.rstrip("/") + "/integrations/google-ads/callback"
+
+    @property
+    def google_ads_missing_settings(self) -> list[str]:
+        """Names (never values) of the settings Google Ads still needs."""
+        return [
+            name
+            for name, value in (
+                ("GOOGLE_OAUTH_CLIENT_ID", self.google_oauth_client_id.strip()),
+                ("GOOGLE_OAUTH_CLIENT_SECRET", self.google_oauth_client_secret.get_secret_value()),
+                ("CREDENTIALS_ENCRYPTION_KEY", self.credentials_encryption_key.get_secret_value()),
+            )
+            if not value.strip()
+        ]
+
+    @property
+    def google_ads_configured(self) -> bool:
+        return not self.google_ads_missing_settings
 
 
 @lru_cache

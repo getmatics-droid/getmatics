@@ -1,9 +1,55 @@
 export type Role = "owner" | "admin" | "analyst";
 
+export type GoogleAdsStatus =
+  | "not_connected"
+  | "connected"
+  | "needs_reconnect"
+  | "error"
+  | "disconnected";
+
 export interface Workspace {
   id: string;
   organization_id: string;
   name: string;
+  google_ads_status: GoogleAdsStatus;
+}
+
+export interface AdAccount {
+  customer_id: string;
+  name: string | null;
+  currency_code: string | null;
+  time_zone: string | null;
+  is_manager: boolean;
+  is_test_account: boolean;
+  google_status: string | null;
+  manager_customer_id: string | null;
+  level: number;
+  accessible: boolean;
+  selectable: boolean;
+  selected: boolean;
+  history_months: number;
+}
+
+export interface GoogleAdsConnection {
+  workspace_id: string;
+  configured: boolean;
+  missing_settings: string[];
+  can_manage: boolean;
+  status: GoogleAdsStatus;
+  google_email: string | null;
+  connected_at: string | null;
+  accounts_refreshed_at: string | null;
+  last_error: string | null;
+  default_history_months: number;
+  max_daily_history_months: number;
+  max_history_months: number;
+  accounts: AdAccount[];
+}
+
+export interface AccountChoice {
+  customer_id: string;
+  selected: boolean;
+  history_months: number;
 }
 
 export interface Organization {
@@ -20,6 +66,90 @@ export interface Me {
   last_name: string | null;
   organizations: Organization[];
 }
+
+export type SyncState = "waiting" | "importing" | "up_to_date" | "attention";
+
+export interface ReportCoverage {
+  report: string;
+  title: string;
+  first_date: string | null;
+  last_date: string | null;
+  last_synced_at: string | null;
+}
+
+export interface AccountSync {
+  customer_id: string;
+  name: string | null;
+  currency_code: string | null;
+  time_zone: string | null;
+  history_months: number;
+  state: SyncState;
+  progress: number;
+  target_from: string;
+  data_from: string | null;
+  data_to: string | null;
+  last_synced_at: string | null;
+  queued: number;
+  running: number;
+  failed: number;
+  errors: string[];
+  reports: ReportCoverage[];
+}
+
+export interface SyncStatus {
+  workspace_id: string;
+  can_manage: boolean;
+  operations_today: number;
+  operation_limit: number;
+  accounts: AccountSync[];
+}
+
+export interface ReportInfo {
+  name: string;
+  title: string;
+  kind: "entity" | "daily" | "monthly";
+}
+
+export type Num = number | null;
+
+export interface Change {
+  current: Num;
+  previous: Num;
+  change: Num;
+  change_pct: Num;
+}
+
+export interface DataQuality {
+  status: "complete" | "partial" | "outdated" | "pending" | "unavailable";
+  warnings: string[];
+  last_synced_at: string | null;
+}
+
+export interface Envelope<R, T = unknown> {
+  period: { start: string; end: string };
+  currency: string | null;
+  results: R[];
+  totals: T | null;
+  data_quality: DataQuality;
+  warnings: string[];
+}
+
+export type MetricRow = Record<string, string | number | null> & {
+  account: string;
+  currency: string | null;
+};
+
+export interface SummaryRow {
+  account: string;
+  account_name: string | null;
+  currency: string | null;
+  [metric: string]: Change | string | null;
+}
+
+export type MetricQuery = { start: string; end: string; account?: string } & Record<
+  string,
+  string | undefined
+>;
 
 export class NotSignedIn extends Error {}
 
@@ -38,6 +168,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+function googleAds(workspaceId: string) {
+  return `/api/workspaces/${encodeURIComponent(workspaceId)}/google-ads`;
+}
+
 export const api = {
   me: () => request<Me>("/api/me"),
   createOrganization: (name: string) =>
@@ -50,4 +184,43 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ name }),
     }),
+  workspace: (workspaceId: string) =>
+    request<Workspace>(`/api/workspaces/${encodeURIComponent(workspaceId)}`),
+  googleAds: (workspaceId: string) => request<GoogleAdsConnection>(googleAds(workspaceId)),
+  refreshGoogleAds: (workspaceId: string) =>
+    request<GoogleAdsConnection>(`${googleAds(workspaceId)}/refresh`, { method: "POST" }),
+  saveGoogleAdsAccounts: (workspaceId: string, accounts: AccountChoice[]) =>
+    request<GoogleAdsConnection>(`${googleAds(workspaceId)}/accounts`, {
+      method: "PUT",
+      body: JSON.stringify({ accounts }),
+    }),
+  disconnectGoogleAds: (workspaceId: string) =>
+    request<GoogleAdsConnection>(googleAds(workspaceId), { method: "DELETE" }),
+  syncStatus: (workspaceId: string) =>
+    request<SyncStatus>(`/api/workspaces/${encodeURIComponent(workspaceId)}/sync`),
+  syncNow: (workspaceId: string) =>
+    request<SyncStatus>(`/api/workspaces/${encodeURIComponent(workspaceId)}/sync`, {
+      method: "POST",
+    }),
+  reports: (workspaceId: string) =>
+    request<ReportInfo[]>(`/api/workspaces/${encodeURIComponent(workspaceId)}/reports`),
+  exportUrl: (
+    workspaceId: string,
+    report: string,
+    params: { start?: string; end?: string; account?: string },
+  ) => {
+    const q = new URLSearchParams(
+      Object.entries(params).filter((e): e is [string, string] => Boolean(e[1])),
+    );
+    const qs = q.toString();
+    return `/api/workspaces/${encodeURIComponent(workspaceId)}/reports/${report}/export${qs ? `?${qs}` : ""}`;
+  },
+  metrics: <E>(workspaceId: string, path: string, params: MetricQuery) => {
+    const q = new URLSearchParams(
+      Object.entries(params).filter((e): e is [string, string] => Boolean(e[1])),
+    );
+    return request<E>(`/api/workspaces/${encodeURIComponent(workspaceId)}/metrics/${path}?${q}`);
+  },
+  googleAdsConnectUrl: (workspaceId: string) =>
+    `/integrations/google-ads/connect?workspace_id=${encodeURIComponent(workspaceId)}`,
 };

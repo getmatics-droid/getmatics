@@ -7,9 +7,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import select
 
 from getmatics.auth.routes import current_user_id
 from getmatics.db import tenant_session
+from getmatics.integrations.models import Integration
 from getmatics.tenancy import service
 from getmatics.tenancy.models import Role
 
@@ -38,6 +40,8 @@ class WorkspaceOut(BaseModel):
     id: uuid.UUID
     organization_id: uuid.UUID
     name: str
+    # not_connected | connected | needs_reconnect | error | disconnected
+    google_ads_status: str = "not_connected"
 
 
 class OrganizationOut(BaseModel):
@@ -55,8 +59,13 @@ class MeOut(BaseModel):
     organizations: list[OrganizationOut]
 
 
-def _ws(ws) -> WorkspaceOut:
-    return WorkspaceOut(id=ws.id, organization_id=ws.organization_id, name=ws.name)
+def _ws(ws, google_ads_status: str = "not_connected") -> WorkspaceOut:
+    return WorkspaceOut(
+        id=ws.id,
+        organization_id=ws.organization_id,
+        name=ws.name,
+        google_ads_status=google_ads_status,
+    )
 
 
 @router.get("/me", response_model=MeOut)
@@ -66,6 +75,16 @@ async def me(user_id: UserId) -> MeOut:
         if user is None:
             raise HTTPException(401, "Not signed in")
         orgs = await service.list_organizations(session, user_id)
+        statuses = {
+            ws_id: status.value
+            for ws_id, status in (
+                await session.execute(
+                    select(Integration.workspace_id, Integration.status).where(
+                        Integration.provider == "google_ads"
+                    )
+                )
+            ).all()
+        }
     return MeOut(
         id=user.id,
         email=user.email,
@@ -73,7 +92,10 @@ async def me(user_id: UserId) -> MeOut:
         last_name=user.last_name,
         organizations=[
             OrganizationOut(
-                id=o.id, name=o.name, role=o.role, workspaces=[_ws(w) for w in o.workspaces]
+                id=o.id,
+                name=o.name,
+                role=o.role,
+                workspaces=[_ws(w, statuses.get(w.id, "not_connected")) for w in o.workspaces],
             )
             for o in orgs
         ],
