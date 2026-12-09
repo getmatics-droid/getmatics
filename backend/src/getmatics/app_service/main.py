@@ -53,9 +53,12 @@ def create_app(
     @app.middleware("http")
     async def canonical_host(request: Request, call_next):
         path = request.url.path
+        # Behind a tunnel or proxy (VS Code dev tunnels, ngrok) the Host header can be
+        # rewritten to localhost; the public host then arrives as X-Forwarded-Host.
+        forwarded = request.headers.get("x-forwarded-host", "").split(",")[0].strip()
         if (
             request.method == "GET"
-            and request.url.netloc != base.netloc
+            and (forwarded or request.url.netloc) != base.netloc
             and not path.startswith(("/api/", "/healthz", "/readyz", "/.well-known/"))
         ):
             query = f"?{request.url.query}" if request.url.query else ""

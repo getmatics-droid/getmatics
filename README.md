@@ -204,8 +204,16 @@ registers itself, and opens the getmatics consent page; sign in, pick the worksp
 press Allow. Then open **Tools**, press **List Tools** and run any tool. The
 connection appears under AI connections in the portal, where Revoke ends it.
 
-ChatGPT itself needs a public HTTPS address, so it is tested after the first cloud
-deploy (milestone 6).
+### Try it from ChatGPT through a tunnel
+
+ChatGPT needs public HTTPS addresses. A VS Code dev tunnel (Ports panel) works for
+testing: forward ports 8000 and 8001 with visibility **Public**, then in `.env` set
+`APP_BASE_URL` to the 8000 tunnel address and `MCP_BASE_URL` to the 8001 one (no
+trailing slash), add `<APP_BASE_URL>/auth/callback` to WorkOS redirects and
+`<APP_BASE_URL>/integrations/google-ads/callback` to the Google OAuth client, and run
+`docker compose up -d --force-recreate`. In ChatGPT (Pro or Business plan) add a
+custom MCP server with `<MCP_BASE_URL>/mcp` and OAuth. If the tunnel address changes,
+repeat these steps and reconnect.
 
 ## Tests
 
