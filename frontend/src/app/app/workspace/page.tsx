@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { api, NotSignedIn, Workspace } from "@/lib/api";
 import { Shell } from "@/components/ui";
 import { GoogleAdsCard } from "./GoogleAdsCard";
+import { PerformancePanel } from "./PerformancePanel";
 import { ReportsPanel } from "./ReportsPanel";
 import { SyncCard } from "./SyncCard";
 
@@ -22,7 +23,8 @@ const RETURN_MESSAGES: Record<string, { text: string; error: boolean }> = {
 function WorkspacePage() {
   const params = useSearchParams();
   const id = params.get("id");
-  const tab = params.get("tab") === "reports" ? "reports" : "overview";
+  const requested = params.get("tab");
+  const tab = requested === "reports" || requested === "performance" ? requested : "overview";
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -49,7 +51,7 @@ function WorkspacePage() {
 
   const href = (t: string) => `/app/workspace/?id=${encodeURIComponent(workspace.id)}&tab=${t}`;
   return (
-    <Shell wide={tab === "reports"}>
+    <Shell wide={tab !== "overview"}>
       <header className="bar">
         <div>
           <a className="crumb" href="/app/">
@@ -61,6 +63,9 @@ function WorkspacePage() {
       <nav className="tabs">
         <a className={tab === "overview" ? "active" : ""} href={href("overview")}>
           Overview
+        </a>
+        <a className={tab === "performance" ? "active" : ""} href={href("performance")}>
+          Performance
         </a>
         <a className={tab === "reports" ? "active" : ""} href={href("reports")}>
           Reports
@@ -74,6 +79,8 @@ function WorkspacePage() {
           <GoogleAdsCard workspaceId={workspace.id} onSaved={() => setRefreshKey((k) => k + 1)} />
           <SyncCard workspaceId={workspace.id} refreshKey={refreshKey} />
         </>
+      ) : tab === "performance" ? (
+        <PerformancePanel workspaceId={workspace.id} />
       ) : (
         <ReportsPanel workspaceId={workspace.id} />
       )}

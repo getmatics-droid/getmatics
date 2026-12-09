@@ -110,6 +110,47 @@ export interface ReportInfo {
   kind: "entity" | "daily" | "monthly";
 }
 
+export type Num = number | null;
+
+export interface Change {
+  current: Num;
+  previous: Num;
+  change: Num;
+  change_pct: Num;
+}
+
+export interface DataQuality {
+  status: "complete" | "partial" | "outdated" | "pending" | "unavailable";
+  warnings: string[];
+  last_synced_at: string | null;
+}
+
+export interface Envelope<R, T = unknown> {
+  period: { start: string; end: string };
+  currency: string | null;
+  results: R[];
+  totals: T | null;
+  data_quality: DataQuality;
+  warnings: string[];
+}
+
+export type MetricRow = Record<string, string | number | null> & {
+  account: string;
+  currency: string | null;
+};
+
+export interface SummaryRow {
+  account: string;
+  account_name: string | null;
+  currency: string | null;
+  [metric: string]: Change | string | null;
+}
+
+export type MetricQuery = { start: string; end: string; account?: string } & Record<
+  string,
+  string | undefined
+>;
+
 export class NotSignedIn extends Error {}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -173,6 +214,12 @@ export const api = {
     );
     const qs = q.toString();
     return `/api/workspaces/${encodeURIComponent(workspaceId)}/reports/${report}/export${qs ? `?${qs}` : ""}`;
+  },
+  metrics: <E>(workspaceId: string, path: string, params: MetricQuery) => {
+    const q = new URLSearchParams(
+      Object.entries(params).filter((e): e is [string, string] => Boolean(e[1])),
+    );
+    return request<E>(`/api/workspaces/${encodeURIComponent(workspaceId)}/metrics/${path}?${q}`);
   },
   googleAdsConnectUrl: (workspaceId: string) =>
     `/integrations/google-ads/connect?workspace_id=${encodeURIComponent(workspaceId)}`,

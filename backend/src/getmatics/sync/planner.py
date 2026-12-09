@@ -198,9 +198,7 @@ async def due_modes(now: datetime | None = None) -> list[str]:
                 await session.execute(
                     select(t.sync_schedule.c.mode, t.sync_schedule.c.last_planned_at)
                 )
-            )
-            .tuples()
-            .all()
+            ).all()
         )
     return [
         name for name, m in MODES.items() if last.get(name) is None or now - last[name] >= m.every
