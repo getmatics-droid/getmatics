@@ -25,7 +25,15 @@ Milestone 3 (sync engine) imports the selected accounts: a job queue in Postgres
 backfill 6 months per query (newest first), scheduled re-fetch for late conversions
 using as few API operations as possible, coverage per report, retries,
 Google Ads API quota tracking, a sync status view, and CSV export of every report.
-The `mcp` service only answers health checks until milestone 5.
+
+Milestone 4 adds the metrics layer (`backend/src/getmatics/metrics`) that every
+answer uses, and the portal's Performance views.
+
+Milestone 5 adds the MCP server and AI connections: an OAuth 2.1 authorization server
+in the `app` service (consent screen that picks one workspace, PKCE, Client ID
+Metadata Documents for ChatGPT, dynamic registration for other clients, rotating
+refresh tokens), seven read-only MCP tools in the `mcp` service, and the portal's AI
+connections tab to see and revoke connections. See "ChatGPT and MCP" below.
 
 ## Layout
 
@@ -40,7 +48,9 @@ backend/                 Python 3.12, FastAPI, SQLAlchemy 2, Alembic (managed wi
     auth/                WorkOS AuthKit sign-in, signed session cookie
     sync/                job queue, planner, worker, report definitions, CSV export
     app_service/         app service: portal API + serves the built portal
-    mcp_service/         mcp service (tools arrive in milestone 5)
+    metrics/             metric definitions, data-quality tags, query services
+    oauth/               OAuth server for AI connections (clients, consent, tokens)
+    mcp_service/         mcp service: MCP server (Streamable HTTP at /mcp) and its tools
     seed.py              two test organizations
   alembic/               database migrations
   tests/                 unit, API and tenant-isolation tests
@@ -152,6 +162,50 @@ server: `cd frontend && npm run demo` (starts at onboarding as a new user), or b
 and run `DEMO=ready node dev/demo-server.mjs` (opens with imported sample data). It serves
 the built portal with a fake API on http://localhost:4000. The design rules the portal
 follows are noted at the top of `frontend/src/app/globals.css`.
+
+## ChatGPT and MCP
+
+The `mcp` service is a remote MCP server (official MCP Python SDK, Streamable HTTP,
+stateless) at `<MCP_BASE_URL>/mcp`. Every request needs a bearer token from the app
+service's OAuth server; without one it answers 401 with a pointer to
+`/.well-known/oauth-protected-resource`, which tells the client where to sign in.
+
+| Tool | Answers |
+| --- | --- |
+| `get_account_overview` | accounts, currency, time zone, today's date, dates with data, last sync |
+| `get_performance_summary` | totals per account and overall vs the previous period |
+| `get_performance_trend` | day / week / month series |
+| `get_performance_report` | ranked campaigns, ad groups, ads, keywords, search terms, asset groups, products |
+| `get_performance_breakdown` | device, country, hour, day of week |
+| `find_campaigns_and_ads` | ids of campaigns, ad groups, ads, keywords by name |
+| `get_metric_definitions` | how each metric is calculated |
+
+All tools are annotated read-only (`readOnlyHint` true, `destructiveHint` false,
+`openWorldHint` false) and declare an `oauth2` security scheme with scope
+`analytics.read`. The workspace comes from the consent screen, never from a tool
+argument, and queries run with the user's Row Level Security identity.
+
+OAuth endpoints (app service): `/.well-known/oauth-authorization-server`,
+`/oauth/authorize`, `/oauth/token`, `/oauth/register`, `/oauth/revoke`. Tokens are
+random strings stored as SHA-256 hashes; access tokens last 1 hour, refresh tokens 60
+days and rotate on every use. Revoking in the portal stops the next tool call.
+
+### Try it with MCP Inspector (Windows PowerShell)
+
+With `docker compose up` running and a workspace that has imported data:
+
+```powershell
+npx @modelcontextprotocol/inspector
+```
+
+In the Inspector page choose transport **Streamable HTTP**, URL
+`http://localhost:8001/mcp`, and press **Connect**. It discovers the OAuth server,
+registers itself, and opens the getmatics consent page; sign in, pick the workspace and
+press Allow. Then open **Tools**, press **List Tools** and run any tool. The
+connection appears under AI connections in the portal, where Revoke ends it.
+
+ChatGPT itself needs a public HTTPS address, so it is tested after the first cloud
+deploy (milestone 6).
 
 ## Tests
 

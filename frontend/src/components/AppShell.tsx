@@ -152,7 +152,7 @@ export function AppShell({
               <Link key={t.id} href={workspaceHref(workspace.id, t.id)} aria-current={tab === t.id ? "page" : undefined}>
                 <t.icon />
                 {t.label}
-                {t.id === "ai" ? <span className="chip">Soon</span> : attention?.[t.id] ? <span className="attn" title="Needs attention" /> : null}
+                {attention?.[t.id] ? <span className="attn" title="Needs attention" /> : null}
               </Link>
             ))}
           </nav>

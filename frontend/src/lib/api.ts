@@ -164,6 +164,20 @@ export type MetricQuery = {
   account?: string;
 } & Record<string, string | undefined>;
 
+export interface AiConnection {
+  id: string;
+  app_name: string;
+  client_host: string | null;
+  scopes: string[];
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export interface AiConnections {
+  mcp_url: string;
+  connections: AiConnection[];
+}
+
 export class NotSignedIn extends Error {}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -173,6 +187,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
   });
   if (res.status === 401) throw new NotSignedIn();
+  if (res.status === 204) return undefined as T;
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     const detail =
@@ -224,6 +239,14 @@ export const api = {
         method: "POST",
       },
     ),
+  aiConnections: (workspaceId: string) =>
+    request<AiConnections>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/ai-connections`,
+    ),
+  revokeAiConnection: (connectionId: string) =>
+    request<void>(`/api/ai-connections/${encodeURIComponent(connectionId)}`, {
+      method: "DELETE",
+    }),
   reports: (workspaceId: string) =>
     request<ReportInfo[]>(
       `/api/workspaces/${encodeURIComponent(workspaceId)}/reports`,

@@ -7,7 +7,7 @@ from html import escape
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
@@ -22,6 +22,8 @@ from getmatics.integrations.routes import api_router as google_ads_api_router
 from getmatics.integrations.routes import oauth_router as google_ads_oauth_router
 from getmatics.logging_setup import configure_logging
 from getmatics.metrics.routes import router as metrics_router
+from getmatics.oauth.routes import api_router as ai_connections_router
+from getmatics.oauth.routes import router as oauth_router
 from getmatics.sync.routes import router as sync_router
 
 log = logging.getLogger(__name__)
@@ -54,11 +56,31 @@ def create_app(
         if (
             request.method == "GET"
             and request.url.netloc != base.netloc
-            and not path.startswith(("/api/", "/healthz", "/readyz"))
+            and not path.startswith(("/api/", "/healthz", "/readyz", "/.well-known/"))
         ):
             query = f"?{request.url.query}" if request.url.query else ""
             return RedirectResponse(f"{base.scheme}://{base.netloc}{path}{query}", 307)
         return await call_next(request)
+
+    # MCP clients that run in a browser (MCP Inspector) call the OAuth metadata, token,
+    # registration and revocation endpoints cross-origin. No cookies are involved there.
+    cors_paths = ("/.well-known/", "/oauth/token", "/oauth/register", "/oauth/revoke")
+
+    @app.middleware("http")
+    async def oauth_cors(request: Request, call_next):
+        if not request.url.path.startswith(cors_paths):
+            return await call_next(request)
+        headers = {
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+            "Access-Control-Allow-Headers": "Content-Type, Authorization, MCP-Protocol-Version",
+            "Access-Control-Max-Age": "600",
+        }
+        if request.method == "OPTIONS":
+            return Response(status_code=204, headers=headers)
+        response = await call_next(request)
+        response.headers.update(headers)
+        return response
 
     @app.get("/healthz", include_in_schema=False)
     async def healthz():
@@ -79,6 +101,8 @@ def create_app(
     app.include_router(google_ads_api_router)
     app.include_router(sync_router)
     app.include_router(metrics_router)
+    app.include_router(oauth_router)
+    app.include_router(ai_connections_router)
 
     portal = settings.portal_path
     if (portal / "index.html").is_file():
