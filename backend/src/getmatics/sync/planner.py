@@ -200,8 +200,11 @@ async def due_modes(now: datetime | None = None) -> list[str]:
                 )
             ).all()
         )
+    # Only scheduled modes: "manual" has no interval and runs on request only.
     return [
-        name for name, m in MODES.items() if last.get(name) is None or now - last[name] >= m.every
+        name
+        for name in SCHEDULED
+        if last.get(name) is None or now - last[name] >= MODES[name].every
     ]
 
 

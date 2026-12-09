@@ -282,6 +282,23 @@ async def test_compare_trend_breakdown(client, data):
     assert device["totals"]["clicks"] == 10
 
 
+async def test_compare_without_earlier_data_or_activity(client, data):
+    uid = await _user_id(client)
+    async with tenant_session(uid) as s:
+        # Earlier period has no data: totals still show, with no previous values.
+        cur = await service.resolve(s, data, D0, D1, ["111-000-0011"])
+        cmp = await service.compare(s, cur, date(2026, 8, 1), date(2026, 8, 31))
+        # A period with no activity at all says where the latest activity is.
+        empty = await service.resolve(s, data, date(2026, 11, 1), date(2026, 11, 30), None)
+        none = await service.compare(s, empty, date(2026, 10, 1), date(2026, 10, 31))
+    assert cmp["totals"]["cost"]["current"] == Decimal("450.00")
+    assert cmp["totals"]["cost"]["previous"] is None
+    assert cmp["totals"]["cost"]["change_pct"] is None
+    assert cmp["last_activity"] is None
+    assert none["results"] == [] and none["totals"] is None
+    assert none["last_activity"] == D1
+
+
 async def test_data_quality_tags(client, data):
     uid = await _user_id(client)
     async with tenant_session(uid) as s:

@@ -390,3 +390,23 @@ async def test_skips_reports_the_account_cannot_have(client, google):
     await planner.plan("intraday", workspace_id=uuid.UUID(ws_id))
     await _drain(google)
     assert len(google.report_queries) == 1 and "FROM campaign" in google.report_queries[0]
+
+
+async def test_due_modes_ignores_manual_runs(client, google):
+    """A manual run is recorded in the schedule but has no interval; it must not
+    break planning of the scheduled modes (regression: TypeError on None)."""
+    from datetime import UTC, datetime
+
+    from sqlalchemy.dialects.postgresql import insert
+
+    now = datetime.now(UTC)
+    async with system_session() as session:
+        for mode, at in [("manual", now), ("intraday", now - timedelta(hours=7))]:
+            await session.execute(
+                insert(t.sync_schedule)
+                .values(mode=mode, last_planned_at=at)
+                .on_conflict_do_update(index_elements=["mode"], set_={"last_planned_at": at})
+            )
+    due = await planner.due_modes(now)
+    assert "manual" not in due
+    assert "intraday" in due

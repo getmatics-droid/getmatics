@@ -132,6 +132,8 @@ export interface Envelope<R, T = unknown> {
   totals: T | null;
   data_quality: DataQuality;
   warnings: string[];
+  /** Summary only: latest day with any activity, given when the period has none. */
+  last_activity?: string | null;
 }
 
 export type MetricRow = Record<string, string | number | null> & {
@@ -146,10 +148,11 @@ export interface SummaryRow {
   [metric: string]: Change | string | null;
 }
 
-export type MetricQuery = { start: string; end: string; account?: string } & Record<
-  string,
-  string | undefined
->;
+export type MetricQuery = {
+  start: string;
+  end: string;
+  account?: string;
+} & Record<string, string | undefined>;
 
 export class NotSignedIn extends Error {}
 
@@ -162,7 +165,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (res.status === 401) throw new NotSignedIn();
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    const detail = typeof body.detail === "string" ? body.detail : "Something went wrong.";
+    const detail =
+      typeof body.detail === "string" ? body.detail : "Something went wrong.";
     throw new Error(detail);
   }
   return res.json() as Promise<T>;
@@ -186,9 +190,12 @@ export const api = {
     }),
   workspace: (workspaceId: string) =>
     request<Workspace>(`/api/workspaces/${encodeURIComponent(workspaceId)}`),
-  googleAds: (workspaceId: string) => request<GoogleAdsConnection>(googleAds(workspaceId)),
+  googleAds: (workspaceId: string) =>
+    request<GoogleAdsConnection>(googleAds(workspaceId)),
   refreshGoogleAds: (workspaceId: string) =>
-    request<GoogleAdsConnection>(`${googleAds(workspaceId)}/refresh`, { method: "POST" }),
+    request<GoogleAdsConnection>(`${googleAds(workspaceId)}/refresh`, {
+      method: "POST",
+    }),
   saveGoogleAdsAccounts: (workspaceId: string, accounts: AccountChoice[]) =>
     request<GoogleAdsConnection>(`${googleAds(workspaceId)}/accounts`, {
       method: "PUT",
@@ -197,29 +204,42 @@ export const api = {
   disconnectGoogleAds: (workspaceId: string) =>
     request<GoogleAdsConnection>(googleAds(workspaceId), { method: "DELETE" }),
   syncStatus: (workspaceId: string) =>
-    request<SyncStatus>(`/api/workspaces/${encodeURIComponent(workspaceId)}/sync`),
+    request<SyncStatus>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/sync`,
+    ),
   syncNow: (workspaceId: string) =>
-    request<SyncStatus>(`/api/workspaces/${encodeURIComponent(workspaceId)}/sync`, {
-      method: "POST",
-    }),
+    request<SyncStatus>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/sync`,
+      {
+        method: "POST",
+      },
+    ),
   reports: (workspaceId: string) =>
-    request<ReportInfo[]>(`/api/workspaces/${encodeURIComponent(workspaceId)}/reports`),
+    request<ReportInfo[]>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/reports`,
+    ),
   exportUrl: (
     workspaceId: string,
     report: string,
     params: { start?: string; end?: string; account?: string },
   ) => {
     const q = new URLSearchParams(
-      Object.entries(params).filter((e): e is [string, string] => Boolean(e[1])),
+      Object.entries(params).filter((e): e is [string, string] =>
+        Boolean(e[1]),
+      ),
     );
     const qs = q.toString();
     return `/api/workspaces/${encodeURIComponent(workspaceId)}/reports/${report}/export${qs ? `?${qs}` : ""}`;
   },
   metrics: <E>(workspaceId: string, path: string, params: MetricQuery) => {
     const q = new URLSearchParams(
-      Object.entries(params).filter((e): e is [string, string] => Boolean(e[1])),
+      Object.entries(params).filter((e): e is [string, string] =>
+        Boolean(e[1]),
+      ),
     );
-    return request<E>(`/api/workspaces/${encodeURIComponent(workspaceId)}/metrics/${path}?${q}`);
+    return request<E>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/metrics/${path}?${q}`,
+    );
   },
   googleAdsConnectUrl: (workspaceId: string) =>
     `/integrations/google-ads/connect?workspace_id=${encodeURIComponent(workspaceId)}`,

@@ -13,13 +13,22 @@ import {
 } from "@/lib/api";
 import { formatDate, formatDateTime, Pill, Tone } from "@/components/ui";
 
-type Preset = "yesterday" | "last7" | "last30" | "this_month" | "last_month";
+type Preset =
+  | "yesterday"
+  | "last7"
+  | "last30"
+  | "last90"
+  | "last365"
+  | "this_month"
+  | "last_month";
 const PRESETS: { value: Preset; label: string }[] = [
   { value: "yesterday", label: "Yesterday" },
   { value: "last7", label: "Last 7 days" },
   { value: "last30", label: "Last 30 days" },
   { value: "this_month", label: "This month" },
   { value: "last_month", label: "Last month" },
+  { value: "last90", label: "Last 90 days" },
+  { value: "last365", label: "Last 12 months" },
 ];
 
 function iso(d: Date): string {
@@ -29,7 +38,8 @@ function iso(d: Date): string {
 
 function period(preset: Preset): { start: string; end: string } {
   const t = new Date();
-  const day = (n: number) => new Date(t.getFullYear(), t.getMonth(), t.getDate() - n);
+  const day = (n: number) =>
+    new Date(t.getFullYear(), t.getMonth(), t.getDate() - n);
   switch (preset) {
     case "yesterday":
       return { start: iso(day(1)), end: iso(day(1)) };
@@ -37,8 +47,15 @@ function period(preset: Preset): { start: string; end: string } {
       return { start: iso(day(7)), end: iso(day(1)) };
     case "last30":
       return { start: iso(day(30)), end: iso(day(1)) };
+    case "last90":
+      return { start: iso(day(90)), end: iso(day(1)) };
+    case "last365":
+      return { start: iso(day(365)), end: iso(day(1)) };
     case "this_month":
-      return { start: iso(new Date(t.getFullYear(), t.getMonth(), 1)), end: iso(t) };
+      return {
+        start: iso(new Date(t.getFullYear(), t.getMonth(), 1)),
+        end: iso(t),
+      };
     case "last_month":
       return {
         start: iso(new Date(t.getFullYear(), t.getMonth() - 1, 1)),
@@ -72,15 +89,32 @@ const num = (v: unknown, digits = 0) =>
   v === null || v === undefined
     ? "—"
     : Number(v).toLocaleString(undefined, { maximumFractionDigits: digits });
-const pct = (v: unknown) => (v === null || v === undefined ? "—" : `${(Number(v) * 100).toFixed(2)}%`);
-const times = (v: unknown) => (v === null || v === undefined ? "—" : `${Number(v).toFixed(2)}x`);
+const pct = (v: unknown) =>
+  v === null || v === undefined ? "—" : `${(Number(v) * 100).toFixed(2)}%`;
+const times = (v: unknown) =>
+  v === null || v === undefined ? "—" : `${Number(v).toFixed(2)}x`;
 
-const TILES: { key: string; label: string; fmt: (v: unknown, c: string | null) => string; goodUp: boolean }[] = [
+const TILES: {
+  key: string;
+  label: string;
+  fmt: (v: unknown, c: string | null) => string;
+  goodUp: boolean;
+}[] = [
   { key: "cost", label: "Spend", fmt: money, goodUp: false },
   { key: "clicks", label: "Clicks", fmt: (v) => num(v), goodUp: true },
-  { key: "conversions", label: "Conversions", fmt: (v) => num(v, 2), goodUp: true },
+  {
+    key: "conversions",
+    label: "Conversions",
+    fmt: (v) => num(v, 2),
+    goodUp: true,
+  },
   { key: "conversions_value", label: "Conv. value", fmt: money, goodUp: true },
-  { key: "cost_per_conversion", label: "Cost / conv.", fmt: money, goodUp: false },
+  {
+    key: "cost_per_conversion",
+    label: "Cost / conv.",
+    fmt: money,
+    goodUp: false,
+  },
   { key: "roas", label: "ROAS", fmt: (v) => times(v), goodUp: true },
   { key: "ctr", label: "CTR", fmt: (v) => pct(v), goodUp: true },
   { key: "avg_cpc", label: "Avg. CPC", fmt: money, goodUp: false },
@@ -94,13 +128,22 @@ function Delta({ c, goodUp }: { c: Change; goodUp: boolean }) {
   const flat = Number(c.change_pct) === 0;
   const good = flat ? null : up === goodUp;
   return (
-    <span className={`small ${good === null ? "muted" : good ? "delta-good" : "delta-bad"}`}>
-      {up ? "▲" : flat ? "■" : "▼"} {Math.abs(Number(c.change_pct)).toFixed(1)}% vs previous
+    <span
+      className={`small ${good === null ? "muted" : good ? "delta-good" : "delta-bad"}`}
+    >
+      {up ? "▲" : flat ? "■" : "▼"} {Math.abs(Number(c.change_pct)).toFixed(1)}%
+      vs previous
     </span>
   );
 }
 
-function Tiles({ row, currency }: { row: Record<string, Change>; currency: string | null }) {
+function Tiles({
+  row,
+  currency,
+}: {
+  row: Record<string, Change>;
+  currency: string | null;
+}) {
   return (
     <div className="tiles">
       {TILES.map((t) => (
@@ -118,21 +161,34 @@ export function PerformancePanel({ workspaceId }: { workspaceId: string }) {
   const [preset, setPreset] = useState<Preset>("last30");
   const [account, setAccount] = useState("");
   const [accounts, setAccounts] = useState<SyncStatus["accounts"]>([]);
-  const [summary, setSummary] = useState<Envelope<SummaryRow, Record<string, Change>> | null>(null);
+  const [summary, setSummary] = useState<Envelope<
+    SummaryRow,
+    Record<string, Change>
+  > | null>(null);
   const [campaigns, setCampaigns] = useState<Envelope<MetricRow> | null>(null);
   const [devices, setDevices] = useState<Envelope<MetricRow> | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    api.syncStatus(workspaceId).then((s) => setAccounts(s.accounts)).catch(() => undefined);
+    api
+      .syncStatus(workspaceId)
+      .then((s) => setAccounts(s.accounts))
+      .catch(() => undefined);
   }, [workspaceId]);
 
   useEffect(() => {
     const p = { ...period(preset), account: account || undefined };
     setError(null);
     Promise.all([
-      api.metrics<Envelope<SummaryRow, Record<string, Change>>>(workspaceId, "summary", p),
-      api.metrics<Envelope<MetricRow>>(workspaceId, "rank/campaigns", { ...p, limit: "10" }),
+      api.metrics<Envelope<SummaryRow, Record<string, Change>>>(
+        workspaceId,
+        "summary",
+        p,
+      ),
+      api.metrics<Envelope<MetricRow>>(workspaceId, "rank/campaigns", {
+        ...p,
+        limit: "10",
+      }),
       api.metrics<Envelope<MetricRow>>(workspaceId, "breakdown/device", p),
     ])
       .then(([s, c, d]) => {
@@ -145,7 +201,9 @@ export function PerformancePanel({ workspaceId }: { workspaceId: string }) {
           window.location.href = "/auth/login";
           return;
         }
-        setError(err instanceof Error ? err.message : "Could not load performance.");
+        setError(
+          err instanceof Error ? err.message : "Could not load performance.",
+        );
       });
   }, [workspaceId, preset, account]);
 
@@ -157,7 +215,10 @@ export function PerformancePanel({ workspaceId }: { workspaceId: string }) {
           <div className="filters">
             <label className="field">
               Period
-              <select value={preset} onChange={(e) => setPreset(e.target.value as Preset)}>
+              <select
+                value={preset}
+                onChange={(e) => setPreset(e.target.value as Preset)}
+              >
                 {PRESETS.map((p) => (
                   <option key={p.value} value={p.value}>
                     {p.label}
@@ -167,7 +228,10 @@ export function PerformancePanel({ workspaceId }: { workspaceId: string }) {
             </label>
             <label className="field">
               Account
-              <select value={account} onChange={(e) => setAccount(e.target.value)}>
+              <select
+                value={account}
+                onChange={(e) => setAccount(e.target.value)}
+              >
                 <option value="">All selected accounts</option>
                 {accounts.map((a) => (
                   <option key={a.customer_id} value={a.customer_id}>
@@ -179,7 +243,9 @@ export function PerformancePanel({ workspaceId }: { workspaceId: string }) {
           </div>
           {q && (
             <div style={{ textAlign: "right" }}>
-              <Pill tone={QUALITY[q.status][1]}>Data: {QUALITY[q.status][0]}</Pill>
+              <Pill tone={QUALITY[q.status][1]}>
+                Data: {QUALITY[q.status][0]}
+              </Pill>
               <div className="muted small" style={{ marginTop: 4 }}>
                 Synced {formatDateTime(q.last_synced_at)}
               </div>
@@ -188,8 +254,9 @@ export function PerformancePanel({ workspaceId }: { workspaceId: string }) {
         </div>
         {summary && (
           <p className="muted small">
-            {formatDate(summary.period.start)} to {formatDate(summary.period.end)}, compared with
-            the same number of days before. Figures are Google-reported, in each account&apos;s
+            {formatDate(summary.period.start)} to{" "}
+            {formatDate(summary.period.end)}, compared with the same number of
+            days before. Figures are Google-reported, in each account&apos;s
             currency and time zone.
           </p>
         )}
@@ -203,6 +270,21 @@ export function PerformancePanel({ workspaceId }: { workspaceId: string }) {
         {error && <p className="error">{error}</p>}
       </section>
 
+      {summary && !summary.totals && summary.results.length === 0 && (
+        <section className="card">
+          <h2>No ad activity in this period</h2>
+          <p className="muted">
+            {summary.last_activity
+              ? `The imported data shows no impressions or spend between ${formatDate(
+                  summary.period.start,
+                )} and ${formatDate(summary.period.end)}. The latest day with activity is ${formatDate(
+                  summary.last_activity,
+                )}. Pick a period that includes it, or wait for older history to finish importing.`
+              : "No campaign activity has been imported for these accounts yet. If the import is still running, check the Data import card on the Overview tab; otherwise the accounts may have had no impressions or spend in the imported history."}
+          </p>
+        </section>
+      )}
+
       {summary &&
         (summary.totals ? (
           <section className="card">
@@ -213,9 +295,13 @@ export function PerformancePanel({ workspaceId }: { workspaceId: string }) {
           summary.results.map((r) => (
             <section className="card" key={r.account}>
               <h2>
-                {r.account_name ?? r.account} <span className="muted small">{r.currency}</span>
+                {r.account_name ?? r.account}{" "}
+                <span className="muted small">{r.currency}</span>
               </h2>
-              <Tiles row={r as unknown as Record<string, Change>} currency={r.currency} />
+              <Tiles
+                row={r as unknown as Record<string, Change>}
+                currency={r.currency}
+              />
             </section>
           ))
         ))}
@@ -240,11 +326,17 @@ export function PerformancePanel({ workspaceId }: { workspaceId: string }) {
                 {campaigns.results.map((c) => (
                   <tr key={`${c.account}-${c.campaign_id}`}>
                     <td>{c.campaign ?? c.campaign_id}</td>
-                    <td className="muted">{String(c.channel ?? "").replaceAll("_", " ").toLowerCase()}</td>
+                    <td className="muted">
+                      {String(c.channel ?? "")
+                        .replaceAll("_", " ")
+                        .toLowerCase()}
+                    </td>
                     <td className="num">{money(c.cost, c.currency)}</td>
                     <td className="num">{num(c.clicks)}</td>
                     <td className="num">{num(c.conversions, 2)}</td>
-                    <td className="num">{money(c.cost_per_conversion, c.currency)}</td>
+                    <td className="num">
+                      {money(c.cost_per_conversion, c.currency)}
+                    </td>
                     <td className="num">{times(c.roas)}</td>
                   </tr>
                 ))}
@@ -274,7 +366,9 @@ export function PerformancePanel({ workspaceId }: { workspaceId: string }) {
                   <td className="num">{money(d.cost, d.currency)}</td>
                   <td className="num">{num(d.clicks)}</td>
                   <td className="num">{pct(d.conversion_rate)}</td>
-                  <td className="num">{money(d.cost_per_conversion, d.currency)}</td>
+                  <td className="num">
+                    {money(d.cost_per_conversion, d.currency)}
+                  </td>
                 </tr>
               ))}
             </tbody>
