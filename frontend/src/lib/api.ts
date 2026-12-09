@@ -125,8 +125,18 @@ export interface DataQuality {
   last_synced_at: string | null;
 }
 
+export interface EnvelopeAccount {
+  id: string;
+  name: string | null;
+  currency: string | null;
+  time_zone: string | null;
+}
+
 export interface Envelope<R, T = unknown> {
   period: { start: string; end: string };
+  previous_period?: { start: string; end: string };
+  accounts?: EnvelopeAccount[];
+  totals_by_currency?: Record<string, unknown>[] | null;
   currency: string | null;
   results: R[];
   totals: T | null;

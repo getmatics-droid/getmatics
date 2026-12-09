@@ -1,147 +1,138 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { api, Me, NotSignedIn, Organization } from "@/lib/api";
-import { Pill, Shell } from "@/components/ui";
-import { CONNECTION_STATUS } from "./workspace/GoogleAdsCard";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { api, Organization } from "@/lib/api";
+import { CONNECTION } from "@/lib/status";
+import { allWorkspaces, handleError, useMe } from "@/lib/session";
+import { AppShell, FullPageLoading, PageHead, workspaceHref } from "@/components/AppShell";
+import { IconPlus } from "@/components/icons";
+import { Chip, initials, Note } from "@/components/ui";
 
-function NameForm({
-  placeholder,
-  submitLabel,
-  onSubmit,
-}: {
-  placeholder: string;
-  submitLabel: string;
-  onSubmit: (name: string) => Promise<void>;
-}) {
+function AddWorkspace({ org, onAdded }: { org: Organization; onAdded: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
+  if (!open) {
+    return (
+      <button className="ws-tile add" onClick={() => setOpen(true)}>
+        <IconPlus />
+        <span className="small">Add workspace</span>
+      </button>
+    );
+  }
   return (
     <form
-      className="inline"
+      className="ws-tile"
       onSubmit={async (e) => {
         e.preventDefault();
         if (!name.trim()) return;
         setBusy(true);
-        setError(null);
         try {
-          await onSubmit(name.trim());
-          setName("");
+          const ws = await api.createWorkspace(org.id, name.trim());
+          onAdded(ws.id);
         } catch (err) {
-          setError(err instanceof Error ? err.message : "Something went wrong.");
-        } finally {
+          setError(handleError(err));
           setBusy(false);
         }
       }}
     >
-      <input
-        type="text"
-        value={name}
-        maxLength={120}
-        placeholder={placeholder}
-        onChange={(e) => setName(e.target.value)}
-        aria-label={placeholder}
-      />
-      <button className="button" type="submit" disabled={busy || !name.trim()}>
-        {submitLabel}
-      </button>
-      {error && <p className="error">{error}</p>}
+      <div className="field">
+        <label htmlFor={`ws-${org.id}`}>Workspace name</label>
+        <input id={`ws-${org.id}`} className="input" autoFocus value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder="e.g. EU store" />
+      </div>
+      {error && <span className="error-text">{error}</span>}
+      <div className="row">
+        <button className="btn btn-primary btn-sm" disabled={busy || !name.trim()}>
+          Create
+        </button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(false)}>
+          Cancel
+        </button>
+      </div>
     </form>
   );
 }
 
-function OrganizationCard({ org, onChange }: { org: Organization; onChange: () => Promise<void> }) {
-  const canManage = org.role === "owner" || org.role === "admin";
-  return (
-    <section className="card">
-      <h2>
-        {org.name} <span className="tag">{org.role}</span>
-      </h2>
-      <div className="ws-grid">
-        {org.workspaces.map((ws) => {
-          const [label, tone] = CONNECTION_STATUS[ws.google_ads_status];
-          return (
-            <a
-              key={ws.id}
-              className="ws-card"
-              href={`/app/workspace/?id=${encodeURIComponent(ws.id)}`}
-            >
-              <strong>{ws.name}</strong>
-              <span>
-                <span className="muted small">Google Ads </span>
-                <Pill tone={tone}>{label}</Pill>
-              </span>
-            </a>
-          );
-        })}
-      </div>
-      {canManage && (
-        <NameForm
-          placeholder="New workspace name"
-          submitLabel="Add workspace"
-          onSubmit={async (name) => {
-            await api.createWorkspace(org.id, name);
-            await onChange();
-          }}
-        />
-      )}
-    </section>
-  );
-}
+export default function Home() {
+  const { me, error } = useMe();
+  const [showAll, setShowAll] = useState(false);
 
-export default function Dashboard() {
-  const [me, setMe] = useState<Me | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    try {
-      setMe(await api.me());
-    } catch (err) {
-      if (err instanceof NotSignedIn) {
-        window.location.href = "/auth/login";
-        return;
-      }
-      setError(err instanceof Error ? err.message : "Could not load your account.");
-    }
+  useEffect(() => {
+    setShowAll(new URLSearchParams(window.location.search).has("all"));
   }, []);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!me) return;
+    if (me.organizations.length === 0) {
+      window.location.replace("/app/onboarding/");
+      return;
+    }
+    const all = allWorkspaces(me);
+    if (all.length === 1 && !new URLSearchParams(window.location.search).has("all")) {
+      window.location.replace(workspaceHref(all[0].id));
+    }
+  }, [me]);
 
-  if (error) return <Shell><p className="error">{error}</p></Shell>;
-  if (!me) return <Shell><p className="muted">Loading…</p></Shell>;
+  if (error) {
+    return (
+      <div style={{ padding: 40 }}>
+        <Note tone="bad" title="Could not load your account">
+          {error}
+        </Note>
+      </div>
+    );
+  }
+  if (!me || me.organizations.length === 0 || (!showAll && allWorkspaces(me).length === 1)) return <FullPageLoading />;
 
   return (
-    <Shell>
-      <header className="bar">
-        <div>
-          <h1>Your businesses</h1>
-          <span className="muted small">Signed in as {me.email}</span>
-        </div>
-      </header>
-
-      {me.organizations.length === 0 ? (
-        <section className="card">
-          <h2>Create your business</h2>
-          <p className="muted">
-            A business holds one or more workspaces. Each workspace gets its own Google Ads
-            connection in the next step.
-          </p>
-          <NameForm
-            placeholder="Business name"
-            submitLabel="Create"
-            onSubmit={async (name) => {
-              await api.createOrganization(name);
-              await load();
-            }}
-          />
-        </section>
-      ) : (
-        me.organizations.map((org) => <OrganizationCard key={org.id} org={org} onChange={load} />)
-      )}
-    </Shell>
+    <AppShell me={me}>
+      <PageHead title="Workspaces">
+        <Link className="btn btn-secondary" href="/app/onboarding/">
+          <IconPlus /> New business
+        </Link>
+      </PageHead>
+      <div className="stack" style={{ gap: 28 }}>
+        {me.organizations.map((org) => {
+          const canManage = org.role === "owner" || org.role === "admin";
+          return (
+            <section key={org.id} className="stack" style={{ gap: 12 }}>
+              <div className="row">
+                <h2>{org.name}</h2>
+                <Chip>{org.role}</Chip>
+              </div>
+              <div className="ws-grid">
+                {org.workspaces.map((ws) => {
+                  const [label, tone] = CONNECTION[ws.google_ads_status];
+                  return (
+                    <Link key={ws.id} className="ws-tile" href={workspaceHref(ws.id)}>
+                      <div className="row">
+                        <span className="avatar lg">{initials(ws.name)}</span>
+                        <div className="grow">
+                          <div className="truncate" style={{ fontWeight: 500, fontSize: 15 }}>
+                            {ws.name}
+                          </div>
+                          <div className="xsmall muted">Google Ads</div>
+                        </div>
+                      </div>
+                      <div className="spread">
+                        <Chip tone={tone} dot>
+                          {label}
+                        </Chip>
+                        <span className="small" style={{ color: "var(--accent)" }}>
+                          Open →
+                        </span>
+                      </div>
+                    </Link>
+                  );
+                })}
+                {canManage && <AddWorkspace org={org} onAdded={(id) => (window.location.href = workspaceHref(id))} />}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+    </AppShell>
   );
 }
