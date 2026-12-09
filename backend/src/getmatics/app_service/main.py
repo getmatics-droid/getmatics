@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import logging
 from html import escape
+from urllib.parse import urlsplit
 
-from fastapi import FastAPI
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
@@ -40,6 +41,23 @@ def create_app(
             "Google Ads connect is off until these settings are set",
             extra={"missing": settings.google_ads_missing_settings},
         )
+
+    # Cookies belong to one host. If someone opens http://127.0.0.1:8000 while
+    # APP_BASE_URL is http://localhost:8000, sign-in and Google connect would lose
+    # their cookies on the way back. Send page visits to the configured address.
+    base = urlsplit(settings.app_base_url)
+
+    @app.middleware("http")
+    async def canonical_host(request: Request, call_next):
+        path = request.url.path
+        if (
+            request.method == "GET"
+            and request.url.netloc != base.netloc
+            and not path.startswith(("/api/", "/healthz", "/readyz"))
+        ):
+            query = f"?{request.url.query}" if request.url.query else ""
+            return RedirectResponse(f"{base.scheme}://{base.netloc}{path}{query}", 307)
+        return await call_next(request)
 
     @app.get("/healthz", include_in_schema=False)
     async def healthz():
