@@ -12,6 +12,7 @@ import { AccountFilter, Note } from "@/components/ui";
 import { AiConnections } from "./AiConnections";
 import { CampaignsView } from "./CampaignsView";
 import { Dashboard } from "./Dashboard";
+import { InsightsView } from "./Insights";
 import { DataSources } from "./DataSources";
 import { ReportsPanel } from "./ReportsPanel";
 import { AccountsStep, ConnectStep, ImportStep, RETURN_MESSAGES } from "./Setup";
@@ -138,7 +139,7 @@ function WorkspacePage() {
   const importing = accounts.some((a) => a.state === "importing" || a.state === "waiting");
   const needsAttention = conn.status === "needs_reconnect" || conn.status === "error" || accounts.some((a) => a.state === "attention");
   const lastSync = accounts.map((a) => a.last_synced_at).filter(Boolean).sort().reverse()[0] ?? null;
-  const usesRange = tab === "dashboard" || tab === "campaigns" || tab === "reports";
+  const usesRange = tab === "dashboard" || tab === "insights" || tab === "campaigns" || tab === "reports";
 
   const toolbar = usesRange ? (
     <>
@@ -178,10 +179,13 @@ function WorkspacePage() {
   ) : null;
 
   return (
-    <AppShell me={me} workspace={workspace} tab={tab} attention={{ data: needsAttention }} wide={tab === "dashboard" || tab === "campaigns"}>
+    <AppShell me={me} workspace={workspace} tab={tab} attention={{ data: needsAttention }} wide={tab === "dashboard" || tab === "insights" || tab === "campaigns"}>
       {reconnectNote}
       {tab === "dashboard" && (
         <Dashboard workspaceId={workspace.id} range={range} setRange={setRange} account={account} setAccount={setAccount} head={head} importing={importing} />
+      )}
+      {tab === "insights" && (
+        <InsightsView workspaceId={workspace.id} range={range} setRange={setRange} account={account} setAccount={setAccount} head={head} importing={importing} />
       )}
       {tab === "campaigns" && <CampaignsView workspaceId={workspace.id} range={range} account={account} head={head} />}
       {tab === "reports" && <ReportsPanel workspaceId={workspace.id} range={range} account={account} accounts={accounts} head={head} />}

@@ -5,6 +5,7 @@ import { ReactNode, useEffect, useState } from "react";
 import type { Me, Workspace } from "@/lib/api";
 import {
   IconBuilding,
+  IconBulb,
   IconCampaigns,
   IconCheck,
   IconChat,
@@ -21,10 +22,11 @@ import {
 import { Popover } from "./Popover";
 import { initials } from "./ui";
 
-export type Tab = "dashboard" | "campaigns" | "reports" | "data" | "ai";
+export type Tab = "dashboard" | "insights" | "campaigns" | "reports" | "data" | "ai";
 
 export const TABS: { id: Tab; label: string; icon: (p: { size?: number }) => ReactNode }[] = [
   { id: "dashboard", label: "Dashboard", icon: IconDashboard },
+  { id: "insights", label: "Insights", icon: IconBulb },
   { id: "campaigns", label: "Campaigns", icon: IconCampaigns },
   { id: "reports", label: "Reports", icon: IconReports },
   { id: "data", label: "Data sources", icon: IconDatabase },

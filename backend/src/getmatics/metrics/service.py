@@ -16,7 +16,7 @@ from sqlalchemy import String, and_, case, cast, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from getmatics.integrations.models import AdAccount
-from getmatics.metrics import quality
+from getmatics.metrics import geo, quality
 from getmatics.metrics.dictionary import BASE, SORTABLE, derive
 from getmatics.sync import tables as t
 from getmatics.tenancy.models import Workspace
@@ -579,9 +579,14 @@ async def breakdown(
             seg = _DOW[int(seg) - 1]
         elif dimension == "hour":
             seg = int(seg)
+        names: dict[str, Any] = {}
+        if dimension == "country":
+            code, name = geo.country(seg)
+            names = {"country_code": code, "country_name": name}
         rows.append(
             {
                 "segment": seg,
+                **names,
                 "account": a.customer_id,
                 "currency": a.currency,
                 "_raw": {m: d.get(m) for m in BASE},
@@ -601,10 +606,7 @@ async def breakdown(
         )
     )
     if dimension == "country":
-        warnings.append(
-            "Countries are Google geo target ids (2840 = United States). "
-            "Counted where people were, not where they showed interest."
-        )
+        warnings.append("Countries are where people were, not where they showed interest.")
     q = await quality.assess(session, scope.accounts, report, scope.start, scope.end)
     return envelope(scope, q, rows, totals, per_currency, warnings, dimension=dimension)
 

@@ -277,3 +277,97 @@ export const api = {
   googleAdsConnectUrl: (workspaceId: string) =>
     `/integrations/google-ads/connect?workspace_id=${encodeURIComponent(workspaceId)}`,
 };
+
+// ---------- insights (rule-based; see backend getmatics/metrics/insights.py) ----------
+
+export type Severity = "critical" | "warning" | "opportunity" | "info" | "good" | "none";
+
+export interface InsightAlert {
+  id: string;
+  severity: Severity;
+  title: string;
+  detail: string;
+  metrics: string[];
+  action: string | null;
+}
+
+export interface InsightCampaign {
+  account: string;
+  account_name: string | null;
+  campaign_id: number | null;
+  campaign: string;
+  channel: string | null;
+  cost: number;
+  conversions: number;
+  conversions_value: number;
+  roas: number | null;
+  cost_per_conversion: number | null;
+  share_of_spend: number;
+  search_budget_lost_impression_share: number | null;
+  verdict: "top" | "wasting" | "ok" | "unknown";
+  severity: Severity;
+  budget_limited: boolean;
+  wasted: number;
+  reasons: string[];
+}
+
+export interface Recommendation {
+  id: string;
+  severity: Severity;
+  title: string;
+  why: string;
+  action: string;
+  impact: { kind: "save" | "grow"; amount: number } | null;
+  items: { label: string; detail: string }[];
+}
+
+export interface QuestionDetail {
+  label: string;
+  value: string;
+  sub?: string;
+  change?: number | null;
+  severity?: Severity;
+}
+
+export interface InsightQuestion {
+  id: string;
+  section: string;
+  question: string;
+  status: "answered" | "partial" | "unavailable";
+  priority: Severity;
+  answer: string | null;
+  details: QuestionDetail[];
+  missing: string[];
+  hint: string | null;
+  note: string | null;
+}
+
+export interface Insights {
+  status: "ok" | "no_data" | "mixed_currency";
+  accounts: { id: string; name: string | null; currency: string | null }[];
+  currency: string | null;
+  period: { start: string; end: string };
+  previous_period: { start: string; end: string };
+  last_activity?: string | null;
+  headline: {
+    cost: number;
+    conversions: number;
+    conversions_value: number;
+    roas: number | null;
+    cost_per_conversion: number | null;
+    value_tracking: boolean;
+    changes: Record<string, number | null>;
+    wasted: number;
+    wasted_share: number | null;
+    summary: string;
+  } | null;
+  alerts: InsightAlert[];
+  metric_flags: Record<string, { severity: Severity; reason: string; alert: string }>;
+  campaigns: { top: InsightCampaign[]; wasting: InsightCampaign[]; count: number };
+  recommendations: Recommendation[];
+  questions: InsightQuestion[];
+  sources: { id: string; name: string; connected: boolean; hint: string }[];
+  rules: string[];
+  data_quality: DataQuality;
+  warnings: string[];
+}
