@@ -57,6 +57,7 @@ ACTIONS = {
     "google_ads.connected",
     "google_ads.accounts_updated",
     "google_ads.disconnected",
+    "google_ads.data_deleted",
     "sync.requested",
     "sync.retried",
     "sync.history_paused",

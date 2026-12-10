@@ -218,6 +218,7 @@ export interface AccountSync {
   data_from: string | null;
   data_to: string | null;
   last_synced_at: string | null;
+  last_attempt_at?: string | null;
   queued: number;
   running: number;
   failed: number;
@@ -232,6 +233,7 @@ export interface SyncStatus {
   summary: { state: SyncState | "none"; importing: boolean; message: string };
   operations_today: number;
   operation_limit: number;
+  next_run_at?: string | null;
   accounts: AccountSync[];
 }
 
@@ -411,6 +413,11 @@ export const api = {
     }),
   disconnectGoogleLogin: (workspaceId: string, loginId: string) =>
     request<GoogleAdsConnection>(`${googleAds(workspaceId)}/logins/${encodeURIComponent(loginId)}`, { method: "DELETE" }),
+  deleteAccountData: (workspaceId: string, customerId: string, confirm: string) =>
+    request<GoogleAdsConnection>(`${googleAds(workspaceId)}/accounts/${encodeURIComponent(customerId)}/delete-data`, {
+      method: "POST",
+      body: JSON.stringify({ confirm }),
+    }),
   keepAccountHere: (workspaceId: string, customerId: string) =>
     request<GoogleAdsConnection>(`${googleAds(workspaceId)}/accounts/${encodeURIComponent(customerId)}/keep-here`, { method: "POST" }),
   syncStatus: (workspaceId: string) =>

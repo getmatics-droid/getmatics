@@ -98,3 +98,42 @@ async def test_archive_hides_pauses_sync_and_restore_brings_back():
         assert r.status_code == 200 and r.json()["archived_at"] is None
         overview = (await c.get(f"/api/organizations/{org}/overview")).json()
         assert ws in {r["id"] for r in overview["clients"]}
+
+
+async def test_delete_imported_data_needs_confirmation_and_keeps_the_account():
+    from sqlalchemy import func, select
+
+    from getmatics.integrations.models import AdAccount
+    from getmatics.sync import tables as t
+
+    async with user_client() as c, user_client() as other:
+        ws = await _workspace(c)
+        org = await _org(c, ws)
+        url = f"/api/workspaces/{ws}/google-ads/accounts/777-000-0077/delete-data"
+        assert (await c.post(url, json={"confirm": "123"})).status_code == 422
+
+        await sign_in(other, other.idp, f"user_{uuid.uuid4().hex}", "x@example.com")
+        await other.post("/api/organizations", json={"name": "Other"})
+        assert (await other.post(url, json={"confirm": "7770000077"})).status_code == 404
+
+        r = await c.post(url, json={"confirm": "777-000-0077"})
+        assert r.status_code == 200, r.text
+        async with system_session() as s:
+            acc = await s.scalar(select(AdAccount).where(AdAccount.workspace_id == uuid.UUID(ws)))
+            assert acc is not None and acc.selected is False
+            left = await s.scalar(
+                select(func.count())
+                .select_from(t.campaign_daily)
+                .where(t.campaign_daily.c.ad_account_id == acc.id)
+            )
+            assert left == 0
+        events = (await c.get(f"/api/organizations/{org}/audit-events")).json()
+        assert "google_ads.data_deleted" in {e["action"] for e in events}
+
+
+async def test_sync_status_reports_last_attempt_and_next_run():
+    async with user_client() as c:
+        ws = await _workspace(c)
+        body = (await c.get(f"/api/workspaces/{ws}/sync")).json()
+        assert "next_run_at" in body
+        assert "last_attempt_at" in body["accounts"][0]

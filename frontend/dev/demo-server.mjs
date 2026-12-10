@@ -332,6 +332,7 @@ function syncOut(wsId) {
       data_from: p > 0 ? from : null,
       data_to: p > 0 ? to : null,
       last_synced_at: p > 0 ? new Date(Date.now() - (done ? (STALE ? 72 : 2) * 3600e3 : 60e3)).toISOString() : null,
+      last_attempt_at: failed_jobs.length ? new Date(Date.now() - 25 * 60e3).toISOString() : null,
       queued: ap >= 100 ? 0 : 6,
       running: ap >= 100 ? 0 : 1,
       failed: failed_jobs.length,
@@ -352,6 +353,7 @@ function syncOut(wsId) {
     summary: { state: worst, importing: accounts.some((a) => a.state === "importing" || a.state === "waiting"), message },
     operations_today: Math.round(19 * selected(wsId).length * Math.min(1, p / 100 + 0.2)),
     operation_limit: 15000,
+    next_run_at: new Date(Date.now() + 3.4 * 3600e3).toISOString(),
     accounts,
   };
 }
@@ -795,6 +797,12 @@ async function api(req, res, url) {
       state.conns[w].status = "disconnected";
       for (const a of state.conns[w].accounts) a.selected = false;
     }
+    return json(res, connOut(ws));
+  }
+  const del = rest.match(/^\/google-ads\/accounts\/([^/]+)\/delete-data$/);
+  if (del) {
+    const a = state.conns[ws].accounts.find((x) => x.customer_id === del[1]);
+    if (a) a.selected = false;
     return json(res, connOut(ws));
   }
   const keep = rest.match(/^\/google-ads\/accounts\/([^/]+)\/keep-here$/);

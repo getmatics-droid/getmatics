@@ -12,7 +12,7 @@ import type { Capability, Workspace } from "./api";
 
 export type Tab = "dashboard" | "insights" | "campaigns" | "reports" | "data" | "ai" | "settings";
 export type ModuleGroup = "analyse" | "connect" | "manage";
-export type SourceId = "google_ads" | "shopify" | "meta_ads" | "ga4" | "crm";
+export type SourceId = "google_ads" | "meta_ads" | "tiktok_ads" | "shopify" | "woocommerce" | "ga4" | "search_console" | "crm" | "finance";
 
 export const GROUP_LABEL: Record<ModuleGroup, string> = {
   analyse: "Analyse",
@@ -52,17 +52,31 @@ export function moduleById(id: Tab | undefined): ModuleDef | undefined {
 }
 
 /** Data sources, available or planned. Planned ones carry no action anywhere. */
+export type SourceCategory = "ads" | "commerce" | "analytics" | "crm";
+
+export const CATEGORY_LABEL: Record<SourceCategory, string> = {
+  ads: "Advertising",
+  commerce: "Commerce",
+  analytics: "Analytics and SEO",
+  crm: "CRM and finance",
+};
+
 export interface SourceDef {
   id: SourceId;
   name: string;
+  category: SourceCategory;
   status: "available" | "planned";
   provides: string;
 }
 
 export const SOURCES: SourceDef[] = [
-  { id: "google_ads", name: "Google Ads", status: "available", provides: "Spend, clicks, conversions and Google-reported conversion value." },
-  { id: "shopify", name: "Shopify", status: "planned", provides: "Verified sales, orders, refunds and customers. Needed for revenue and profit." },
-  { id: "meta_ads", name: "Meta Ads", status: "planned", provides: "Facebook and Instagram ad spend and results." },
-  { id: "ga4", name: "Google Analytics 4", status: "planned", provides: "Website traffic and on-site behaviour." },
-  { id: "crm", name: "CRM or manual outcomes", status: "planned", provides: "Qualified leads, meetings and closed deals." },
+  { id: "google_ads", name: "Google Ads", category: "ads", status: "available", provides: "Spend, clicks, conversions and Google-reported conversion value." },
+  { id: "meta_ads", name: "Meta Ads", category: "ads", status: "planned", provides: "Facebook and Instagram ad spend and results." },
+  { id: "tiktok_ads", name: "TikTok Ads", category: "ads", status: "planned", provides: "TikTok ad spend and results." },
+  { id: "shopify", name: "Shopify", category: "commerce", status: "planned", provides: "Verified sales, orders, refunds and customers. Needed for revenue and profit." },
+  { id: "woocommerce", name: "WooCommerce", category: "commerce", status: "planned", provides: "Orders and refunds from WooCommerce stores." },
+  { id: "ga4", name: "Google Analytics 4", category: "analytics", status: "planned", provides: "Website traffic and on-site behaviour." },
+  { id: "search_console", name: "Search Console", category: "analytics", status: "planned", provides: "Organic search clicks, impressions and queries." },
+  { id: "crm", name: "CRM or manual outcomes", category: "crm", status: "planned", provides: "Qualified leads, meetings and closed deals." },
+  { id: "finance", name: "Accounting", category: "crm", status: "planned", provides: "Costs and margins for profit reporting." },
 ];

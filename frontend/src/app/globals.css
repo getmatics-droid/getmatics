@@ -873,3 +873,5 @@ table.data thead th { z-index: 1; }
   .agency-summary { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
   .agency-summary > .grow { grid-column: 1 / -1; }
 }
+.catalog-groups { display: grid; gap: var(--space-4); padding-bottom: var(--space-1); }
+.catalog-cat { padding: 0 var(--space-5) var(--space-2); font-weight: 500; }

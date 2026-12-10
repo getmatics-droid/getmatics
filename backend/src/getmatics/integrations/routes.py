@@ -403,6 +403,40 @@ async def keep_here(workspace_id: uuid.UUID, customer_id: str, user_id: UserId) 
     return await _connection_out(user_id, workspace_id)
 
 
+class DeleteData(BaseModel):
+    # The account id typed back by the person, as a guard against a slip.
+    confirm: str
+
+
+@api_router.post("/accounts/{customer_id}/delete-data", response_model=ConnectionOut)
+async def delete_data(
+    workspace_id: uuid.UUID, customer_id: str, body: DeleteData, user_id: UserId
+) -> ConnectionOut:
+    """Owners and admins: permanently delete one account's imported data here."""
+    cid = parse_customer_id(customer_id)
+    typed = body.confirm.replace("-", "").strip()
+    if not typed.isdigit() or int(typed) != cid:
+        raise HTTPException(422, "Type the account ID to confirm")
+    try:
+        async with tenant_session(user_id) as session:
+            name, rows = await service.delete_account_data(session, user_id, workspace_id, cid)
+            await audit.record(
+                session,
+                "google_ads.data_deleted",
+                actor=user_id,
+                workspace_id=workspace_id,
+                target=name,
+                details={"account": format_customer_id(cid), "rows": rows},
+            )
+    except service.NotFound as exc:
+        raise HTTPException(404, "Account not found in this workspace") from exc
+    except service.Forbidden as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except service.ImportRunning as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return await _connection_out(user_id, workspace_id)
+
+
 @api_router.delete("/logins/{integration_id}", response_model=ConnectionOut)
 async def disconnect(
     workspace_id: uuid.UUID, integration_id: uuid.UUID, user_id: UserId, gateway: Gateway

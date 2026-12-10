@@ -242,7 +242,7 @@ function WorkspacePage() {
       {tab === "campaigns" && <CampaignsView workspaceId={workspace.id} range={range} account={account} head={head} />}
       {tab === "reports" && <ReportsPanel workspaceId={workspace.id} range={range} account={account} accounts={accounts} head={head} />}
       {tab === "data" && (
-        <DataSources workspaceId={workspace.id} conn={conn} status={status} setConn={setConn} reloadStatus={loadStatus} head={head} returnedNote={returnedNote} />
+        <DataSources workspaceId={workspace.id} conn={conn} status={status} setConn={setConn} reloadStatus={loadStatus} head={head} returnedNote={returnedNote} isAdmin={workspace.role === "owner" || workspace.role === "admin"} />
       )}
       {tab === "ai" && <AiConnections workspaceId={workspace.id} head={head} />}
       {tab === "settings" && <SettingsView me={me} workspace={workspace} accounts={accounts} head={head} />}
