@@ -75,50 +75,83 @@ const BASIS_LABEL: Record<Basis, string> = {
   observed: "observed",
 };
 
-/** Confidence, basis, impact, evidence and limits of one insight. */
-function Evidence({ r }: { r: InsightRecord }) {
-  const [open, setOpen] = useState(false);
-  const more = r.evidence.length > 0 || r.limitations.length > 0;
+/** What sits behind one insight, shown only when the row is opened. */
+function Details({ r }: { r: InsightRecord }) {
   return (
-    <div className="evidence">
-      <div className="row wrap" style={{ gap: 6 }}>
-        <Chip tone={r.confidence === "low" ? "warn" : "neutral"} title="How much data supports this">
-          {CONFIDENCE_LABEL[r.confidence]}
-        </Chip>
-        <Chip tone="neutral" title={r.target ? `${r.target.label}: ${r.target.value}` : undefined}>
-          {BASIS_LABEL[r.basis]}
-        </Chip>
-        {more && (
-          <button type="button" className="btn-link xsmall" onClick={() => setOpen(!open)} aria-expanded={open}>
-            {open ? "Hide" : "Evidence and limits"}
-            <IconChevronDown size={12} style={{ transform: open ? "rotate(180deg)" : undefined }} />
-          </button>
-        )}
-      </div>
-      {r.impact?.text && <div className="xsmall ink-2">{r.impact.text}</div>}
-      {open && (
-        <div className="xsmall muted stack" style={{ gap: 4, marginTop: 4 }}>
-          {r.evidence.length > 0 && (
-            <ul className="rec-items">
-              {r.evidence.map((e, i) => (
-                <li key={i}>
-                  <span className="truncate">
-                    {e.label}
-                    {e.status && e.status !== "ENABLED" ? ` (${titleCase(e.status)})` : ""}
-                  </span>
-                  <span className="tabular">{e.value}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {r.limitations.map((l, i) => (
-            <div key={i}>• {l}</div>
-          ))}
-          <div>
-            Source: {r.source}. Period {fmtDay(r.period.start, true)} – {fmtDay(r.period.end, true)}.
-          </div>
+    <div className="irow-body">
+      {r.action && (
+        <div className="small">
+          <span className="muted">What to review: </span>
+          {r.action}
         </div>
       )}
+      {r.impact?.text && <div className="small ink-2">{r.impact.text}</div>}
+      {r.items.length > 0 && (
+        <ul className="rec-items">
+          {r.items.map((it, i) => (
+            <li key={i}>
+              <span className="truncate">{it.label}</span>
+              <span className="xsmall muted tabular">{it.detail}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {r.evidence.length > 0 && (
+        <ul className="rec-items">
+          {r.evidence.map((e, i) => (
+            <li key={i}>
+              <span className="truncate">
+                {e.label}
+                {e.status && e.status !== "ENABLED" ? ` (${titleCase(e.status)})` : ""}
+              </span>
+              <span className="tabular">{e.value}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="irow-meta xsmall muted">
+        <span title="How much data supports this" className={r.confidence === "low" ? "warn-ink" : undefined}>
+          {CONFIDENCE_LABEL[r.confidence]}
+        </span>
+        <span title={r.target ? `${r.target.label}: ${r.target.value}` : undefined}>{BASIS_LABEL[r.basis]}</span>
+        <span>Source: {r.source}</span>
+      </div>
+      {r.limitations.length > 0 && (
+        <ul className="irow-limits xsmall muted">
+          {r.limitations.map((l, i) => (
+            <li key={i}>{l}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** One alert or recommendation: a single scannable line, details on click. */
+function InsightRow({ r, n, cur, defaultOpen = false }: { r: InsightRecord; n?: number; cur: string | null; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const amount = r.impact && r.impact.amount !== null ? r.impact : null;
+  return (
+    <div className={`irow sev-${r.severity} ${open ? "open" : ""}`}>
+      <button className="irow-head" onClick={() => setOpen(!open)} aria-expanded={open}>
+        {n !== undefined ? <span className="rec-n">{n}</span> : <span className="irow-dot" />}
+        <span className="grow">
+          <span className="irow-title">{r.title}</span>
+          <span className="irow-why">{r.why || r.detail}</span>
+        </span>
+        {amount && (
+          <span className="rec-impact hide-sm" title={amount.text}>
+            {amount.kind === "estimated_excess" ? "≈ " : ""}
+            {money(amount.amount, cur)}
+            <span className="xsmall muted"> {amount.kind === "observed_spend" ? "no conv." : "est. excess"}</span>
+          </span>
+        )}
+        <span className="hide-sm">
+          <SevChip s={r.severity} />
+        </span>
+        <IconChevronDown size={16} className="qa-chev" />
+      </button>
+      {open && <Details r={r} />}
     </div>
   );
 }
@@ -201,54 +234,6 @@ function CampaignTable({ rows, kind, cur, valueTracking }: { rows: InsightCampai
   );
 }
 
-function RecommendationCard({ r, n, cur }: { r: InsightRecord; n: number; cur: string | null }) {
-  const [open, setOpen] = useState(r.severity === "critical" && r.items.length > 0);
-  return (
-    <div className={`rec sev-${r.severity}`}>
-      <span className="rec-n">{n}</span>
-      <div className="grow stack" style={{ gap: 6 }}>
-        <div className="spread" style={{ alignItems: "flex-start" }}>
-          <div className="row wrap" style={{ gap: 8 }}>
-            <strong>{r.title}</strong>
-            <SevChip s={r.severity} />
-          </div>
-          {r.impact && r.impact.amount !== null && (
-            <span className="rec-impact" title={r.impact.text}>
-              {r.impact.kind === "estimated_excess" ? "≈ " : ""}
-              {money(r.impact.amount, cur)}
-              <span className="xsmall muted"> {r.impact.kind === "observed_spend" ? "spent, no conv." : "est. above target"}</span>
-            </span>
-          )}
-        </div>
-        <div className="small ink-2">{r.why}</div>
-        <div className="small">
-          <span className="muted">What to review: </span>
-          {r.action}
-        </div>
-        <Evidence r={r} />
-        {r.items.length > 0 && (
-          <div>
-            <button className="btn-link small" onClick={() => setOpen(!open)} aria-expanded={open}>
-              {open ? "Hide" : "Show"} {r.items.length} item{r.items.length === 1 ? "" : "s"}
-              <IconChevronDown size={14} style={{ transform: open ? "rotate(180deg)" : undefined }} />
-            </button>
-            {open && (
-              <ul className="rec-items">
-                {r.items.map((it, i) => (
-                  <li key={i}>
-                    <span className="truncate">{it.label}</span>
-                    <span className="xsmall muted tabular">{it.detail}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
 function QuestionItem({ q, sources, open, onToggle }: { q: InsightQuestion; sources: Insights["sources"]; open: boolean; onToggle: () => void }) {
   const unavailable = q.status === "unavailable";
   const names = q.missing.map((m) => sources.find((s) => s.id === m)?.name ?? m);
@@ -266,13 +251,6 @@ function QuestionItem({ q, sources, open, onToggle }: { q: InsightQuestion; sour
             </Chip>
           ) : (
             <>
-              {q.status === "partial" && (
-                <span className="hide-sm">
-                  <Chip tone="neutral" title={q.note ?? undefined}>
-                    Google Ads only
-                  </Chip>
-                </span>
-              )}
               <SevChip s={q.priority === "info" ? "none" : q.priority} />
             </>
           )}
@@ -322,6 +300,7 @@ function QuestionItem({ q, sources, open, onToggle }: { q: InsightQuestion; sour
 }
 
 type QFilter = "all" | "answered" | "unavailable";
+type View = "summary" | "review" | "questions" | "method";
 
 export function InsightsView({
   workspaceId,
@@ -343,6 +322,7 @@ export function InsightsView({
   const [reload, setReload] = useState(0);
   const { data, loading, error } = useInsights(workspaceId, range, account, reload);
   const [qf, setQf] = useState<QFilter>("answered");
+  const [view, setView] = useState<View>("summary");
   const [openQs, setOpenQs] = useState<Set<string>>(new Set());
   const toggleQ = (id: string) =>
     setOpenQs((prev) => {
@@ -441,8 +421,8 @@ export function InsightsView({
   const h = data.headline;
   const cur = data.currency;
   const urgent = data.alerts.filter((a) => a.severity === "critical" || a.severity === "warning");
-  const other = data.alerts.filter((a) => a.severity !== "critical" && a.severity !== "warning");
   const answerable = data.questions.filter((q) => q.status !== "unavailable").length;
+  const recs = data.recommendations;
   const ch = h.changes;
 
   return (
@@ -456,35 +436,20 @@ export function InsightsView({
         )}
 
         <section className="card insight-hero">
-          <div className="insight-summary">
-            <div className="xsmall muted">
+          <div className="insight-meta">
+            <span className="xsmall muted">
               {fmtDay(data.period.start, true)} – {fmtDay(data.period.end, true)}
-            </div>
-            <p>{h.summary}</p>
-            <div className="row wrap" style={{ gap: 10 }}>
-              {data.judged_against === "target" && data.target_used ? (
-                <Chip tone="good">
-                  Judged against your target: {data.target_used.name === "target_roas" ? METRICS.roas.fmt(data.target_used.value, cur) : money(data.target_used.value, cur)}
-                  {data.target_used.name === "target_roas" ? " ROAS" : " per conversion"}
-                </Chip>
-              ) : (
-                <Link className="small" href={workspaceHref(workspaceId, "settings")}>
-                  <Chip tone="neutral">Judged against the account average · Set business goals</Chip>
-                </Link>
-              )}
-              {urgent.length === 0 ? (
-                <Chip tone="good" dot>
-                  Nothing urgent
-                </Chip>
-              ) : (
-                <Chip tone={urgent.some((x) => x.severity === "critical") ? "bad" : "warn"} dot>
-                  {urgent.length} need{urgent.length === 1 ? "s" : ""} attention
-                </Chip>
-              )}
-              <a className="small" href="#questions">
-                {answerable} of {data.questions.length} questions answered →
-              </a>
-            </div>
+            </span>
+            {data.judged_against === "target" && data.target_used ? (
+              <span className="xsmall muted">
+                · Judged against your target of{" "}
+                {data.target_used.name === "target_roas" ? `${METRICS.roas.fmt(data.target_used.value, cur)} ROAS` : `${money(data.target_used.value, cur)} per conversion`}
+              </span>
+            ) : (
+              <span className="xsmall muted">
+                · Judged against the account average. <Link href={workspaceHref(workspaceId, "settings")}>Set business goals</Link>
+              </span>
+            )}
           </div>
           <div className="insight-stats">
             <div>
@@ -506,10 +471,11 @@ export function InsightsView({
               <span className="xsmall muted">Spend without conv.</span>
               <strong>{money(h.spend_without_conversions, cur)}</strong>
               <span className="xsmall muted">
-                {h.spend_without_conversions_share ? `${Math.round(h.spend_without_conversions_share * 100)}% of spend` : "no campaign over thresholds"}
+                {h.spend_without_conversions_share ? `${Math.round(h.spend_without_conversions_share * 100)}% of spend` : "none over thresholds"}
               </span>
             </div>
           </div>
+          <p className="insight-summary">{h.summary}</p>
         </section>
 
         {data.sample && !data.sample.enough && (
@@ -518,151 +484,165 @@ export function InsightsView({
           </Note>
         )}
 
-        {data.alerts.length > 0 && (
-          <Section title={<>Needs your attention <Chip tone={urgent.some((a) => a.severity === "critical") ? "bad" : "warn"}>{urgent.length}</Chip></>}>
-            <div className="stack" style={{ gap: 10 }}>
-              {urgent.map((a) => (
-                <div key={a.id} className={`alert-row sev-${a.severity}`}>
-                  <span className={`icon-sq ${SEVERITY_TONE[a.severity]}`}>
-                    <IconAlert />
-                  </span>
-                  <div className="grow">
-                    <div className="row wrap" style={{ gap: 8 }}>
-                      <strong>{a.title}</strong>
-                      <SevChip s={a.severity} />
-                    </div>
-                    <div className="small ink-2">{a.detail}</div>
-                    {a.action && <div className="xsmall muted" style={{ marginTop: 2 }}>{a.action}</div>}
-                    <Evidence r={a} />
-                  </div>
+        <div className="insight-tabs">
+          <Segmented<View>
+            label="Insights view"
+            value={view}
+            onChange={setView}
+            options={[
+              { value: "summary", label: urgent.length ? `Summary · ${urgent.length} to check` : "Summary" },
+              { value: "review", label: `What to review · ${recs.length}` },
+              { value: "questions", label: `Questions · ${answerable}/${data.questions.length}` },
+              { value: "method", label: "How it works" },
+            ]}
+          />
+        </div>
+
+        {view === "summary" && (
+          <>
+            <Section
+              title="Needs your attention"
+              extra={<span className="xsmall muted">{urgent.length ? "Click a row for evidence and limits" : "Nothing urgent in this period"}</span>}
+            >
+              {data.alerts.length ? (
+                <div className="irow-list">
+                  {data.alerts.map((a) => (
+                    <InsightRow key={a.id} r={a} cur={cur} />
+                  ))}
                 </div>
-              ))}
-              {other.map((a) => (
-                <div key={a.id} className={`alert-row sev-${a.severity}`}>
-                  <span className={`icon-sq ${a.severity === "opportunity" ? "accent" : ""}`}>
-                    <IconCheckCircle />
-                  </span>
-                  <div className="grow">
-                    <div className="row wrap" style={{ gap: 8 }}>
-                      <strong>{a.title}</strong>
-                      <SevChip s={a.severity} />
-                    </div>
-                    <div className="small ink-2">{a.detail}</div>
-                    {a.action && <div className="xsmall muted" style={{ marginTop: 2 }}>{a.action}</div>}
-                    <Evidence r={a} />
-                  </div>
+              ) : (
+                <p className="small muted">Nothing stands out: performance is within the normal ranges.</p>
+              )}
+            </Section>
+
+            <div className="grid-12">
+              <div className="span-6">
+                <Section
+                  title={data.judged_against === "target" ? "Below target" : "Below average"}
+                  extra={<span className="xsmall muted">{data.campaigns.wasting.length} of {data.campaigns.count} campaigns</span>}
+                >
+                  {data.campaigns.wasting.length ? (
+                    <CampaignTable rows={data.campaigns.wasting} kind="wasting" cur={cur} valueTracking={h.value_tracking} />
+                  ) : (
+                    <p className="small muted">{h.threshold_note}</p>
+                  )}
+                  {data.campaigns.history.length > 0 && (
+                    <p className="xsmall muted" style={{ marginTop: 10 }}>
+                      Plus {data.campaigns.history.length} paused or removed campaign{data.campaigns.history.length === 1 ? "" : "s"} with spend, shown as history only.
+                    </p>
+                  )}
+                </Section>
+              </div>
+              <div className="span-6">
+                <Section
+                  title={data.judged_against === "target" ? "Meeting your target" : "Best performers"}
+                  extra={<span className="xsmall muted">{data.judged_against === "target" ? "Against your target" : "vs account average"}</span>}
+                >
+                  {data.campaigns.top.length ? (
+                    <CampaignTable rows={data.campaigns.top} kind="top" cur={cur} valueTracking={h.value_tracking} />
+                  ) : (
+                    <p className="small muted">
+                      {data.judged_against === "target"
+                        ? "No campaign meets the target on a real share of spend."
+                        : "No campaign beats the account average by 20% or more on a real share of spend."}
+                    </p>
+                  )}
+                </Section>
+              </div>
+            </div>
+
+            {recs.length > 0 && (
+              <Section
+                title="Top things to review"
+                extra={
+                  <button className="btn-link small" onClick={() => setView("review")}>
+                    See all {recs.length} <IconArrowRight size={14} />
+                  </button>
+                }
+              >
+                <div className="irow-list">
+                  {recs.slice(0, 3).map((r, i) => (
+                    <InsightRow key={r.id} r={r} n={i + 1} cur={cur} />
+                  ))}
                 </div>
+              </Section>
+            )}
+          </>
+        )}
+
+        {view === "review" && (
+          <Section title="What to review" extra={<span className="xsmall muted">Enabled campaigns, most urgent first. Nothing is changed in your account.</span>}>
+            {recs.length ? (
+              <div className="irow-list">
+                {recs.map((r, i) => (
+                  <InsightRow key={r.id} r={r} n={i + 1} cur={cur} defaultOpen={i === 0} />
+                ))}
+              </div>
+            ) : (
+              <p className="small muted">Nothing stands out: performance is within the normal ranges.</p>
+            )}
+          </Section>
+        )}
+
+        {view === "questions" && (
+          <Section
+            title="Your questions"
+            extra={
+              <Segmented<QFilter>
+                label="Show questions"
+                value={qf}
+                onChange={setQf}
+                options={[
+                  { value: "answered", label: `Answered ${answerable}` },
+                  { value: "unavailable", label: `Needs data ${data.questions.length - answerable}` },
+                  { value: "all", label: `All ${data.questions.length}` },
+                ]}
+              />
+            }
+          >
+            <div className="spread" style={{ marginBottom: 10 }}>
+              <p className="xsmall muted">Most important first. Answers use Google Ads data until more sources are connected.</p>
+              <button className="btn-link xsmall" onClick={() => setOpenQs(openQs.size ? new Set() : new Set(questions.map((q) => q.id)))}>
+                {openQs.size ? "Collapse all" : "Expand all"}
+              </button>
+            </div>
+            <div className="qa-list">
+              {questions.map((q) => (
+                <QuestionItem key={q.id} q={q} sources={data.sources} open={openQs.has(q.id)} onToggle={() => toggleQ(q.id)} />
               ))}
             </div>
           </Section>
         )}
 
-        <div className="grid-12">
-          <div className="span-6">
-            <Section
-              title={data.judged_against === "target" ? "No conversions or below target" : "No conversions or well below average"}
-              extra={<span className="xsmall muted">{data.campaigns.wasting.length} of {data.campaigns.count} campaigns</span>}
-            >
-              {data.campaigns.wasting.length ? (
-                <CampaignTable rows={data.campaigns.wasting} kind="wasting" cur={cur} valueTracking={h.value_tracking} />
-              ) : (
-                <p className="small muted">{h.threshold_note}</p>
-              )}
-              {data.campaigns.history.length > 0 && (
+        {view === "method" && (
+          <div className="grid-12">
+            <div className="span-6">
+              <Section title="Connected data">
+                <div className="row wrap" style={{ gap: 6 }}>
+                  {data.sources.map((s) => (
+                    <Chip key={s.id} tone={s.connected ? "good" : "neutral"} title={s.connected ? "Connected" : s.hint}>
+                      {s.connected ? <IconCheckCircle size={12} /> : <IconLock size={12} />} {s.name}
+                    </Chip>
+                  ))}
+                </div>
                 <p className="xsmall muted" style={{ marginTop: 10 }}>
-                  {data.campaigns.history.length} paused or removed campaign{data.campaigns.history.length === 1 ? "" : "s"} had spend in this period (
-                  {data.campaigns.history.map((c) => c.campaign).join(", ")}). They are shown as history and get no recommendations.
+                  Google Ads is connected in <Link href={workspaceHref(workspaceId, "data")}>Integrations</Link>. Shopify, Meta Ads, Google Analytics and Search Console are coming; their questions answer themselves once connected.
                 </p>
-              )}
-            </Section>
-          </div>
-          <div className="span-6">
-            <Section
-              title={data.judged_against === "target" ? "Meeting your target" : "Best relative performers"}
-              extra={<span className="xsmall muted">{data.judged_against === "target" ? "Against your target" : "Relative to the account average"}</span>}
-            >
-              {data.campaigns.top.length ? (
-                <CampaignTable rows={data.campaigns.top} kind="top" cur={cur} valueTracking={h.value_tracking} />
-              ) : (
-                <p className="small muted">
-                  {data.judged_against === "target"
-                    ? "No campaign meets the target on a real share of spend."
-                    : "No campaign beats the account average by 20% or more on a real share of spend."}
-                </p>
-              )}
-            </Section>
-          </div>
-        </div>
-
-        <Section title="What to review" extra={<span className="xsmall muted">Enabled campaigns, most urgent first. Nothing is changed in your account.</span>}>
-          {data.recommendations.length ? (
-            <div className="stack" style={{ gap: 10 }}>
-              {data.recommendations.map((r, i) => (
-                <RecommendationCard key={r.id} r={r} n={i + 1} cur={cur} />
-              ))}
+              </Section>
             </div>
-          ) : (
-            <p className="small muted">Nothing stands out: performance is within the normal ranges.</p>
-          )}
-        </Section>
-
-        <Section
-          id="questions"
-          title="Your questions"
-          extra={
-            <Segmented<QFilter>
-              label="Show questions"
-              value={qf}
-              onChange={setQf}
-              options={[
-                { value: "all", label: `All ${data.questions.length}` },
-                { value: "answered", label: `Answered ${answerable}` },
-                { value: "unavailable", label: `Needs data ${data.questions.length - answerable}` },
-              ]}
-            />
-          }
-        >
-          <div className="spread" style={{ marginBottom: 10 }}>
-            <p className="xsmall muted">Ordered by priority. Click a question for the answer. Locked ones light up when their data is connected.</p>
-            <button className="btn-link xsmall" onClick={() => setOpenQs(openQs.size ? new Set() : new Set(questions.map((q) => q.id)))}>
-              {openQs.size ? "Collapse all" : "Expand all"}
-            </button>
+            <div className="span-6">
+              <Section title="How insights are worked out">
+                <ul className="rules">
+                  {data.rules.map((r, i) => (
+                    <li key={i} className="small ink-2">
+                      {r}
+                    </li>
+                  ))}
+                </ul>
+              </Section>
+            </div>
           </div>
-          <div className="qa-list">
-            {questions.map((q) => (
-              <QuestionItem key={q.id} q={q} sources={data.sources} open={openQs.has(q.id)} onToggle={() => toggleQ(q.id)} />
-            ))}
-          </div>
-        </Section>
-
-
-        <div className="grid-12">
-          <div className="span-6">
-            <Section title="Connected data">
-              <div className="row wrap" style={{ gap: 6 }}>
-                {data.sources.map((s) => (
-                  <Chip key={s.id} tone={s.connected ? "good" : "neutral"} title={s.connected ? "Connected" : s.hint}>
-                    {s.connected ? <IconCheckCircle size={12} /> : <IconLock size={12} />} {s.name}
-                  </Chip>
-                ))}
-              </div>
-              <p className="xsmall muted" style={{ marginTop: 10 }}>
-                Google Ads is connected in <Link href={workspaceHref(workspaceId, "data")}>Integrations</Link>. Shopify, Meta Ads, Google Analytics and Search Console are coming; their questions answer themselves once connected.
-              </p>
-            </Section>
-          </div>
-          <div className="span-6">
-            <Section title="How insights are worked out">
-              <ul className="rules">
-                {data.rules.map((r, i) => (
-                  <li key={i} className="small ink-2">
-                    {r}
-                  </li>
-                ))}
-              </ul>
-            </Section>
-          </div>
-        </div>
+        )}
       </div>
     </>
   );
