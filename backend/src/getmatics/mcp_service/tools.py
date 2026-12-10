@@ -265,12 +265,15 @@ def register(mcp: MCPServer) -> None:
     @mcp.tool(
         name="get_insights",
         description=(
-            "Rule-based diagnosis of a period: which campaigns perform well, which waste "
-            "budget (with estimated waste), alerts that need attention, prioritised "
-            "recommendations (negative keywords, products, budgets, devices, countries, "
-            "schedule), and answers to common business questions with which data sources "
-            "each needs. Use for 'how am I doing', 'what should I fix', 'where am I wasting "
-            "money', weekly reports and what-changed questions. Thresholds are in 'rules'."
+            "Rule-based diagnosis of a period: best performers (against the workspace's "
+            "targets when set, otherwise relative to the account average), spend without "
+            "conversions, alerts, prioritised recommendations for enabled campaigns, and "
+            "answers to common business questions with which data sources each needs. Every "
+            "insight has evidence, confidence, basis (target or account average), "
+            "limitations and the target used. When 'sample.enough' is false, say there is "
+            "too little data for firm conclusions. Spend without conversions is past spend, "
+            "not a guaranteed saving. Use for 'how am I doing', 'what should I fix', weekly "
+            "reports and what-changed questions. Thresholds are in 'rules'."
         ),
         annotations=_read_only("Get insights and recommendations"),
         meta=SECURITY,

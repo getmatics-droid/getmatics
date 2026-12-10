@@ -39,23 +39,32 @@ async def test_flags_wasting_and_top_campaigns(client, ws):  # noqa: F811
     assert out["status"] == "ok" and out["currency"] == "USD"
     h = out["headline"]
     assert h["cost"] == 450 and h["conversions"] == 30 and h["value_tracking"]
-    assert h["wasted"] == 300 and round(h["wasted_share"], 3) == 0.667
-    assert "$300" in h["summary"]
+    assert h["spend_without_conversions"] == 300
+    assert round(h["spend_without_conversions_share"], 3) == 0.667
+    assert h["estimated_excess"] == 0 and "$300" in h["summary"]
+    # 30 conversions >= the default minimum of 15; no targets, so judged on average.
+    assert out["sample"]["enough"] and out["judged_against"] == "account_average"
 
     wasting = out["campaigns"]["wasting"]
     assert [c["campaign"] for c in wasting] == ["PMax All"]
-    assert wasting[0]["severity"] == "critical" and "no conversions" in wasting[0]["reasons"][0]
+    assert wasting[0]["issue"] == "no_conversions" and "no conversions" in wasting[0]["reasons"][0]
     top = out["campaigns"]["top"]
     assert [c["campaign"] for c in top] == ["Brand Search"] and top[0]["budget_limited"]
+    assert top[0]["label"] == "Best relative performer"
 
     ids = [a["id"] for a in out["alerts"]]
-    assert ids[0] == "wasted_spend" and "budget_limited" in ids
-    assert out["alerts"][0]["severity"] == "critical"
-    assert out["metric_flags"]["cost"]["severity"] == "critical"
+    assert "spend_without_conversions" in ids and "budget_limited" in ids
+    a = next(a for a in out["alerts"] if a["id"] == "spend_without_conversions")
+    assert a["impact"]["kind"] == "observed_spend"
+    assert "Not a guaranteed saving" in a["impact"]["text"]
+    assert out["metric_flags"]["cost"]["severity"] == a["severity"]
 
-    recs = out["recommendations"]
-    assert recs[0]["title"] == "Fix or pause “PMax All”" and recs[0]["impact"]["amount"] == 300
-    assert any(r["id"] == "raise_budgets" for r in recs)
+    recs = {r["id"]: r for r in out["recommendations"]}
+    fix = next(r for r in out["recommendations"] if r["entity"]["type"] == "campaign")
+    assert fix["entity"]["name"] == "PMax All" and fix["impact"]["amount"] == 300
+    # Without a target, more budget is only a suggestion relative to the average.
+    assert recs["raise_budgets"]["severity"] == "info"
+    assert recs["raise_budgets"]["basis"] == "account_average"
 
 
 async def test_questions_follow_connected_sources_and_priority(client, ws):  # noqa: F811
@@ -69,7 +78,8 @@ async def test_questions_follow_connected_sources_and_priority(client, ws):  # n
     assert qs["profit"]["note"] == "Needs Shopify and Product costs."
     assert qs["gads_spend_last_month"]["status"] == "answered"
     assert "$450" in qs["gads_spend_last_month"]["answer"]
-    assert qs["cac"]["status"] == "partial" and qs["cac"]["hint"].startswith("Connect Shopify")
+    # CAC needs real customers: cost per Google-reported conversion is not CAC.
+    assert qs["cac"]["status"] == "unavailable" and qs["cac"]["hint"].startswith("Connect Shopify")
     assert qs["wasting_campaigns"]["priority"] == "critical"
     assert qs["top_conversion_campaigns"]["answer"].startswith("“Brand Search”")
     assert qs["mobile_sales"]["status"] == "partial"
@@ -85,7 +95,9 @@ async def test_questions_follow_connected_sources_and_priority(client, ws):  # n
     _, inputs = await _insights(client, ws)
     inputs["connected"] = ["google_ads", "shopify"]
     more = {q["id"]: q for q in insights.build(inputs)["questions"]}
-    assert more["cac"]["status"] == "answered"
+    # Shopify isn't read yet, so its questions stay unanswered instead of empty.
+    assert more["cac"]["status"] == "unavailable" and more["cac"]["answer"] is None
+    assert more["mobile_sales"]["status"] == "answered"
     assert more["profit"]["missing"] == ["product_costs"]
 
 
@@ -156,3 +168,64 @@ def test_country_names():
     assert geo.country("2840") == ("US", "United States")
     assert geo.country(2586) == ("PK", "Pakistan")
     assert geo.country("9999999") == (None, "Location 9999999")
+
+
+# Words that describe store, CRM or accounting data. Google Ads only reports
+# conversions and conversion value, so text built from Google Ads data must not use them
+# as if they were the same thing (P0-D terminology).
+BUSINESS_WORDS = (
+    "sale",
+    "sold",
+    "sell",
+    "revenue",
+    "profit",
+    "customer",
+    "order value",
+    "cac",
+    "pay back",
+    "paying back",
+)
+
+
+def _uses_business_words(text: str) -> bool:
+    t = text.lower()
+    return any(w in t for w in BUSINESS_WORDS)
+
+
+def test_google_ads_only_questions_use_platform_terms():
+    for q in insights.QUESTIONS:
+        if q["requires"] == ["google_ads"]:
+            assert not _uses_business_words(q["question"]), q["question"]
+
+
+def test_rule_text_and_dictionary_do_not_equate_conversions_with_sales():
+    from getmatics.metrics.dictionary import METRICS
+
+    for line in insights.RULE_TEXT:
+        if _uses_business_words(line):
+            assert "not" in line.lower(), line
+    assert "not" in METRICS["roas"].definition.lower()
+    assert "CAC" in METRICS["cost_per_conversion"].definition
+    assert "AOV" in METRICS["value_per_conversion"].definition
+    for m in METRICS.values():
+        assert "sales" not in m.label.lower() and "revenue" not in m.label.lower()
+
+
+async def test_answers_from_google_ads_use_platform_terms(client, ws):  # noqa: F811
+    out, _ = await _insights(client, ws)
+    texts = [str(out["headline"]["summary"])]
+    for q in out["questions"]:
+        if q["answer"]:
+            texts.append(q["answer"])
+            texts += [str(d.get("label", "")) + " " + str(d.get("value", "")) for d in q["details"]]
+    for item in out.get("alerts", []) + out.get("recommendations", []):
+        texts += [str(item.get(k, "")) for k in ("title", "detail", "action")]
+    for t in texts:
+        assert not _uses_business_words(t), t
+
+
+def test_mcp_instructions_forbid_business_terms():
+    from getmatics.mcp_service.main import INSTRUCTIONS
+
+    for term in ('"sales"', '"revenue"', '"CAC"', '"AOV"', '"profit"', "Shopify"):
+        assert term in INSTRUCTIONS

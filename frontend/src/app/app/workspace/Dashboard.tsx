@@ -1,7 +1,7 @@
 "use client";
 
 /*
- * Dashboard: "Is my Google Ads spend turning into sales, and which campaign needs me?"
+ * Dashboard: "Is my Google Ads spend turning into conversions, and which campaign needs me?"
  * Layout: Classic strip (dashboard-design skill). Selected KPI tile drives the main chart
  * and the day / hour bars. What needs attention (flagged tiles, the attention strip and
  * flagged campaigns) comes from the insights engine (GET /metrics/insights), the same
@@ -178,8 +178,8 @@ function AttentionStrip({ workspaceId, insights }: { workspaceId: string; insigh
         <div className="grow">
           <div style={{ fontWeight: 600 }}>
             {urgent.length ? `${urgent.length} thing${urgent.length === 1 ? " needs" : "s need"} your attention` : "Nothing urgent in this period"}
-            {insights.headline && insights.headline.wasted > 0 && !urgent.some((a) => a.id === "wasted_spend") && (
-              <span style={{ color: "var(--down)", fontWeight: 500 }}> · {METRICS.cost.fmt(insights.headline.wasted, insights.currency)} likely wasted</span>
+            {insights.headline && insights.headline.spend_without_conversions > 0 && !urgent.some((a) => a.id === "spend_without_conversions") && (
+              <span style={{ color: "var(--down)", fontWeight: 500 }}> · {METRICS.cost.fmt(insights.headline.spend_without_conversions, insights.currency)} spent without conversions</span>
             )}
           </div>
           {urgent.length ? (

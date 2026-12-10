@@ -282,6 +282,13 @@ export const api = {
       `/api/workspaces/${encodeURIComponent(workspaceId)}/metrics/${path}?${q}`,
     );
   },
+  targets: (workspaceId: string) =>
+    request<Targets>(`/api/workspaces/${encodeURIComponent(workspaceId)}/targets`),
+  saveTargets: (workspaceId: string, body: TargetsIn) =>
+    request<Targets>(`/api/workspaces/${encodeURIComponent(workspaceId)}/targets`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
   googleAdsConnectUrl: (workspaceId: string) =>
     `/integrations/google-ads/connect?workspace_id=${encodeURIComponent(workspaceId)}`,
 };
@@ -290,14 +297,40 @@ export const api = {
 
 export type Severity = "critical" | "warning" | "opportunity" | "info" | "good" | "none";
 
-export interface InsightAlert {
+export type Confidence = "high" | "medium" | "low";
+export type Basis = "target" | "account_average" | "previous_period" | "threshold" | "observed";
+
+export interface InsightImpact {
+  kind: "observed_spend" | "estimated_excess" | "opportunity";
+  amount: number | null;
+  text: string;
+}
+
+/** One alert or recommendation, with the evidence fields the guidelines require. */
+export interface InsightRecord {
   id: string;
   severity: Severity;
   title: string;
   detail: string;
-  metrics: string[];
+  why: string;
+  explanation: string;
   action: string | null;
+  metrics: string[];
+  evidence: { label: string; value: string; status?: string }[];
+  entity: { type: string; id?: number | string | null; name: string; account?: string; status?: string | null; bidding_strategy?: string | null };
+  period: { start: string; end: string };
+  impact: InsightImpact | null;
+  source: string;
+  confidence: Confidence;
+  basis: Basis;
+  target: { name: string; label: string; value: number } | null;
+  limitations: string[];
+  link: { tab: string; [k: string]: unknown } | null;
+  items: { label: string; detail: string }[];
 }
+
+export type InsightAlert = InsightRecord;
+export type Recommendation = InsightRecord;
 
 export interface InsightCampaign {
   account: string;
@@ -305,7 +338,11 @@ export interface InsightCampaign {
   campaign_id: number | null;
   campaign: string;
   channel: string | null;
+  status: string;
+  active: boolean;
+  bidding_strategy: string | null;
   cost: number;
+  clicks: number;
   conversions: number;
   conversions_value: number;
   roas: number | null;
@@ -313,20 +350,31 @@ export interface InsightCampaign {
   share_of_spend: number;
   search_budget_lost_impression_share: number | null;
   verdict: "top" | "wasting" | "ok" | "unknown";
+  issue: "no_conversions" | "below_target" | "below_average" | null;
+  label: string | null;
+  confidence: Confidence;
   severity: Severity;
   budget_limited: boolean;
   wasted: number;
   reasons: string[];
 }
 
-export interface Recommendation {
-  id: string;
-  severity: Severity;
-  title: string;
-  why: string;
-  action: string;
-  impact: { kind: "save" | "grow"; amount: number } | null;
-  items: { label: string; detail: string }[];
+export type Objective = "not_set" | "sales" | "leads" | "traffic" | "awareness";
+
+export interface TargetsIn {
+  objective: Objective;
+  currency: string | null;
+  target_roas: number | null;
+  target_cpa: number | null;
+  monthly_budget: number | null;
+  min_conversions: number;
+}
+
+export interface Targets extends TargetsIn {
+  is_set: boolean;
+  updated_at: string | null;
+  can_edit: boolean;
+  objectives: Record<Objective, string>;
 }
 
 export interface QuestionDetail {
@@ -365,13 +413,24 @@ export interface Insights {
     cost_per_conversion: number | null;
     value_tracking: boolean;
     changes: Record<string, number | null>;
-    wasted: number;
-    wasted_share: number | null;
+    spend_without_conversions: number;
+    spend_without_conversions_share: number | null;
+    estimated_excess: number;
+    threshold_note: string | null;
     summary: string;
   } | null;
+  sample: { conversions: number; minimum: number; enough: boolean; note: string; lag_days: number } | null;
+  judged_against?: "target" | "account_average";
+  target_used?: { name: string; label: string; value: number } | null;
+  suggested_period?: { start: string; end: string } | null;
   alerts: InsightAlert[];
   metric_flags: Record<string, { severity: Severity; reason: string; alert: string }>;
-  campaigns: { top: InsightCampaign[]; wasting: InsightCampaign[]; count: number };
+  campaigns: {
+    top: InsightCampaign[];
+    wasting: InsightCampaign[];
+    history: { campaign: string; campaign_id: number | null; account: string; status: string; cost: number; conversions: number }[];
+    count: number;
+  };
   recommendations: Recommendation[];
   questions: InsightQuestion[];
   sources: { id: string; name: string; connected: boolean; hint: string }[];

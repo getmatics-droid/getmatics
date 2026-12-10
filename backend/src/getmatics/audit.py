@@ -49,6 +49,7 @@ ACTIONS = {
     "google_ads.disconnected",
     "sync.requested",
     "report.exported",
+    "targets.updated",
     "ai_connection.granted",
     "ai_connection.revoked",
 }

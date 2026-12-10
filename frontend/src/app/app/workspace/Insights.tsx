@@ -8,7 +8,7 @@
 
 import Link from "next/link";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { api, InsightCampaign, InsightQuestion, Insights, Recommendation, Severity } from "@/lib/api";
+import { api, Basis, Confidence, InsightCampaign, InsightQuestion, InsightRecord, Insights, Severity } from "@/lib/api";
 import { addDays, fmtDay, iso, parseDay, titleCase } from "@/lib/format";
 import { METRICS } from "@/lib/metrics";
 import { handleError } from "@/lib/session";
@@ -16,6 +16,7 @@ import { IconAlert, IconArrowRight, IconCalendar, IconCheckCircle, IconChevronDo
 import { Range } from "@/components/RangePicker";
 import { Chip, Note, Segmented, Skeleton, Tone } from "@/components/ui";
 import { workspaceHref } from "@/components/AppShell";
+import { TargetsCard } from "./Targets";
 
 export const SEVERITY_TONE: Record<Severity, Tone> = {
   critical: "bad",
@@ -35,12 +36,12 @@ export const SEVERITY_LABEL: Record<Severity, string> = {
   none: "",
 };
 
-export function useInsights(workspaceId: string, range: Range, account: string) {
+export function useInsights(workspaceId: string, range: Range, account: string, reload = 0) {
   const [data, setData] = useState<Insights | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const latest = useRef("");
-  const key = `${range.start}|${range.end}|${account}`;
+  const key = `${range.start}|${range.end}|${account}|${reload}`;
   useEffect(() => {
     latest.current = key;
     setLoading(true);
@@ -63,6 +64,63 @@ function SevChip({ s, short = false }: { s: Severity; short?: boolean }) {
     <Chip tone={SEVERITY_TONE[s]} dot={s === "critical"}>
       {short && s === "critical" ? "Critical" : SEVERITY_LABEL[s]}
     </Chip>
+  );
+}
+
+const CONFIDENCE_LABEL: Record<Confidence, string> = { high: "High confidence", medium: "Medium confidence", low: "Low confidence" };
+const BASIS_LABEL: Record<Basis, string> = {
+  target: "vs your target",
+  account_average: "vs account average",
+  previous_period: "vs previous period",
+  threshold: "fixed threshold",
+  observed: "observed",
+};
+
+/** Confidence, basis, impact, evidence and limits of one insight. */
+function Evidence({ r }: { r: InsightRecord }) {
+  const [open, setOpen] = useState(false);
+  const more = r.evidence.length > 0 || r.limitations.length > 0;
+  return (
+    <div className="evidence">
+      <div className="row wrap" style={{ gap: 6 }}>
+        <Chip tone={r.confidence === "low" ? "warn" : "neutral"} title="How much data supports this">
+          {CONFIDENCE_LABEL[r.confidence]}
+        </Chip>
+        <Chip tone="neutral" title={r.target ? `${r.target.label}: ${r.target.value}` : undefined}>
+          {BASIS_LABEL[r.basis]}
+        </Chip>
+        {more && (
+          <button type="button" className="btn-link xsmall" onClick={() => setOpen(!open)} aria-expanded={open}>
+            {open ? "Hide" : "Evidence and limits"}
+            <IconChevronDown size={12} style={{ transform: open ? "rotate(180deg)" : undefined }} />
+          </button>
+        )}
+      </div>
+      {r.impact?.text && <div className="xsmall ink-2">{r.impact.text}</div>}
+      {open && (
+        <div className="xsmall muted stack" style={{ gap: 4, marginTop: 4 }}>
+          {r.evidence.length > 0 && (
+            <ul className="rec-items">
+              {r.evidence.map((e, i) => (
+                <li key={i}>
+                  <span className="truncate">
+                    {e.label}
+                    {e.status && e.status !== "ENABLED" ? ` (${titleCase(e.status)})` : ""}
+                  </span>
+                  <span className="tabular">{e.value}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {r.limitations.map((l, i) => (
+            <div key={i}>• {l}</div>
+          ))}
+          <div>
+            Source: {r.source}. Period {fmtDay(r.period.start, true)} – {fmtDay(r.period.end, true)}.
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -108,7 +166,7 @@ function CampaignTable({ rows, kind, cur, valueTracking }: { rows: InsightCampai
             <th className="num">Spend</th>
             <th className="num hide-sm">Conv.</th>
             <th className="num">{valueTracking ? "ROAS" : "Cost / conv."}</th>
-            {kind === "wasting" && <th className="num">Est. waste</th>}
+            {kind === "wasting" && <th className="num" title="Spend without conversions, or the estimated spend above the target or average">At issue</th>}
           </tr>
         </thead>
         <tbody>
@@ -117,6 +175,8 @@ function CampaignTable({ rows, kind, cur, valueTracking }: { rows: InsightCampai
               <td className="name">
                 <span className="row" style={{ gap: 8 }}>
                   <span className="truncate">{c.campaign}</span>
+                  {!c.active && <Chip tone="neutral">{titleCase(c.status)}</Chip>}
+                  {c.confidence === "low" && <Chip tone="warn" title="Too few conversions or clicks for a firm conclusion">Low confidence</Chip>}
                   {kind === "top" && c.budget_limited && (
                     <Chip tone="busy" title={`Loses ${Math.round((c.search_budget_lost_impression_share ?? 0) * 100)}% of Search impressions to budget`}>
                       Budget-limited
@@ -128,7 +188,12 @@ function CampaignTable({ rows, kind, cur, valueTracking }: { rows: InsightCampai
               <td className="num">{money(c.cost, cur)}</td>
               <td className="num hide-sm">{METRICS.conversions.short(c.conversions, cur)}</td>
               <td className="num">{effOf(c, valueTracking, cur)}</td>
-              {kind === "wasting" && <td className="num" style={{ color: "var(--down)", fontWeight: 500 }}>{money(c.wasted, cur)}</td>}
+              {kind === "wasting" && (
+                <td className="num" style={{ color: "var(--down)", fontWeight: 500 }}>
+                  {money(c.wasted, cur)}
+                  <span className="cell-sub">{c.issue === "no_conversions" ? "no conversions" : "estimate"}</span>
+                </td>
+              )}
             </tr>
           ))}
         </tbody>
@@ -137,7 +202,7 @@ function CampaignTable({ rows, kind, cur, valueTracking }: { rows: InsightCampai
   );
 }
 
-function RecommendationCard({ r, n, cur }: { r: Recommendation; n: number; cur: string | null }) {
+function RecommendationCard({ r, n, cur }: { r: InsightRecord; n: number; cur: string | null }) {
   const [open, setOpen] = useState(r.severity === "critical" && r.items.length > 0);
   return (
     <div className={`rec sev-${r.severity}`}>
@@ -148,19 +213,20 @@ function RecommendationCard({ r, n, cur }: { r: Recommendation; n: number; cur: 
             <strong>{r.title}</strong>
             <SevChip s={r.severity} />
           </div>
-          {r.impact && (
-            <span className="rec-impact" title={r.impact.kind === "save" ? "Spend that brought no or little return in this period" : "Possible extra return"}>
-              {r.impact.kind === "save" ? "Up to " : "+"}
+          {r.impact && r.impact.amount !== null && (
+            <span className="rec-impact" title={r.impact.text}>
+              {r.impact.kind === "estimated_excess" ? "≈ " : ""}
               {money(r.impact.amount, cur)}
-              <span className="xsmall muted"> {r.impact.kind === "save" ? "to save" : "to gain"}</span>
+              <span className="xsmall muted"> {r.impact.kind === "observed_spend" ? "spent, no conv." : "est. above target"}</span>
             </span>
           )}
         </div>
         <div className="small ink-2">{r.why}</div>
         <div className="small">
-          <span className="muted">What to do: </span>
+          <span className="muted">What to review: </span>
           {r.action}
         </div>
+        <Evidence r={r} />
         {r.items.length > 0 && (
           <div>
             <button className="btn-link small" onClick={() => setOpen(!open)} aria-expanded={open}>
@@ -275,7 +341,8 @@ export function InsightsView({
   head: ReactNode;
   importing: boolean;
 }) {
-  const { data, loading, error } = useInsights(workspaceId, range, account);
+  const [reload, setReload] = useState(0);
+  const { data, loading, error } = useInsights(workspaceId, range, account, reload);
   const [qf, setQf] = useState<QFilter>("answered");
   const [openQs, setOpenQs] = useState<Set<string>>(new Set());
   const toggleQ = (id: string) =>
@@ -345,10 +412,25 @@ export function InsightsView({
               <IconCalendar size={20} />
             </span>
             <h2>No ad activity in this period</h2>
-            <p>{importing ? "History is still importing. Insights appear as soon as the first days are in." : "Insights need spend in the selected period."}</p>
+            <p>
+              {importing
+                ? "History is still importing. Insights appear as soon as the first days are in."
+                : data.last_activity
+                  ? `The last day with spend was ${fmtDay(data.last_activity, true)}, so your campaigns look paused or out of budget since then. Nothing here means zero results: there was simply no activity to judge.`
+                  : "Insights need spend in the selected period."}
+            </p>
             {data.last_activity && (
-              <button className="btn btn-primary" onClick={() => setRange({ preset: "custom", start: iso(addDays(parseDay(data.last_activity!), -29)), end: data.last_activity! })}>
-                Show the 30 days up to {fmtDay(data.last_activity)} <IconArrowRight />
+              <button
+                className="btn btn-primary"
+                onClick={() =>
+                  setRange({
+                    preset: "custom",
+                    start: data.suggested_period?.start ?? iso(addDays(parseDay(data.last_activity!), -29)),
+                    end: data.suggested_period?.end ?? data.last_activity!,
+                  })
+                }
+              >
+                Show the last active 30 days (to {fmtDay(data.last_activity)}) <IconArrowRight />
               </button>
             )}
           </div>
@@ -381,6 +463,16 @@ export function InsightsView({
             </div>
             <p>{h.summary}</p>
             <div className="row wrap" style={{ gap: 10 }}>
+              {data.judged_against === "target" && data.target_used ? (
+                <Chip tone="good">
+                  Judged against your target: {data.target_used.name === "target_roas" ? METRICS.roas.fmt(data.target_used.value, cur) : money(data.target_used.value, cur)}
+                  {data.target_used.name === "target_roas" ? " ROAS" : " per conversion"}
+                </Chip>
+              ) : (
+                <a className="small" href="#targets">
+                  <Chip tone="neutral">Judged against the account average · Set targets</Chip>
+                </a>
+              )}
               {urgent.length === 0 ? (
                 <Chip tone="good" dot>
                   Nothing urgent
@@ -411,15 +503,23 @@ export function InsightsView({
               <strong>{effOf(h, h.value_tracking, cur)}</strong>
               <Pct p={h.value_tracking ? ch.roas : ch.cost_per_conversion} direction={h.value_tracking ? "up" : "down"} />
             </div>
-            <div className={h.wasted > 0 ? "waste" : ""}>
-              <span className="xsmall muted">Est. wasted</span>
-              <strong>{money(h.wasted, cur)}</strong>
-              <span className="xsmall muted">{h.wasted_share ? `${Math.round(h.wasted_share * 100)}% of spend` : "under thresholds"}</span>
+            <div className={h.spend_without_conversions > 0 ? "waste" : ""} title="Spend in this period on flagged campaigns that recorded no conversions. Past spend, not a guaranteed saving.">
+              <span className="xsmall muted">Spend without conv.</span>
+              <strong>{money(h.spend_without_conversions, cur)}</strong>
+              <span className="xsmall muted">
+                {h.spend_without_conversions_share ? `${Math.round(h.spend_without_conversions_share * 100)}% of spend` : "no campaign over thresholds"}
+              </span>
             </div>
           </div>
         </section>
 
-        {urgent.length > 0 && (
+        {data.sample && !data.sample.enough && (
+          <Note tone="warn" icon={<IconInfo />} title="Too little data for firm conclusions">
+            {data.sample.note} Insights below are labelled low confidence; none of them shows a loss.
+          </Note>
+        )}
+
+        {data.alerts.length > 0 && (
           <Section title={<>Needs your attention <Chip tone={urgent.some((a) => a.severity === "critical") ? "bad" : "warn"}>{urgent.length}</Chip></>}>
             <div className="stack" style={{ gap: 10 }}>
               {urgent.map((a) => (
@@ -434,6 +534,7 @@ export function InsightsView({
                     </div>
                     <div className="small ink-2">{a.detail}</div>
                     {a.action && <div className="xsmall muted" style={{ marginTop: 2 }}>{a.action}</div>}
+                    <Evidence r={a} />
                   </div>
                 </div>
               ))}
@@ -448,6 +549,8 @@ export function InsightsView({
                       <SevChip s={a.severity} />
                     </div>
                     <div className="small ink-2">{a.detail}</div>
+                    {a.action && <div className="xsmall muted" style={{ marginTop: 2 }}>{a.action}</div>}
+                    <Evidence r={a} />
                   </div>
                 </div>
               ))}
@@ -457,26 +560,42 @@ export function InsightsView({
 
         <div className="grid-12">
           <div className="span-6">
-            <Section title="Wasting budget" extra={<span className="xsmall muted">{data.campaigns.wasting.length} of {data.campaigns.count} campaigns</span>}>
+            <Section
+              title={data.judged_against === "target" ? "No conversions or below target" : "No conversions or well below average"}
+              extra={<span className="xsmall muted">{data.campaigns.wasting.length} of {data.campaigns.count} campaigns</span>}
+            >
               {data.campaigns.wasting.length ? (
                 <CampaignTable rows={data.campaigns.wasting} kind="wasting" cur={cur} valueTracking={h.value_tracking} />
               ) : (
-                <p className="small muted">No campaign crosses the waste thresholds in this period.</p>
+                <p className="small muted">{h.threshold_note}</p>
+              )}
+              {data.campaigns.history.length > 0 && (
+                <p className="xsmall muted" style={{ marginTop: 10 }}>
+                  {data.campaigns.history.length} paused or removed campaign{data.campaigns.history.length === 1 ? "" : "s"} had spend in this period (
+                  {data.campaigns.history.map((c) => c.campaign).join(", ")}). They are shown as history and get no recommendations.
+                </p>
               )}
             </Section>
           </div>
           <div className="span-6">
-            <Section title="Performing well" extra={<span className="xsmall muted">Best {h.value_tracking ? "ROAS" : "cost per conversion"}</span>}>
+            <Section
+              title={data.judged_against === "target" ? "Meeting your target" : "Best relative performers"}
+              extra={<span className="xsmall muted">{data.judged_against === "target" ? "Against your target" : "Relative to the account average"}</span>}
+            >
               {data.campaigns.top.length ? (
                 <CampaignTable rows={data.campaigns.top} kind="top" cur={cur} valueTracking={h.value_tracking} />
               ) : (
-                <p className="small muted">No campaign beats the account average by 20% or more on a real share of spend.</p>
+                <p className="small muted">
+                  {data.judged_against === "target"
+                    ? "No campaign meets the target on a real share of spend."
+                    : "No campaign beats the account average by 20% or more on a real share of spend."}
+                </p>
               )}
             </Section>
           </div>
         </div>
 
-        <Section title="How to improve" extra={<span className="xsmall muted">Most urgent first</span>}>
+        <Section title="What to review" extra={<span className="xsmall muted">Enabled campaigns, most urgent first. Nothing is changed in your account.</span>}>
           {data.recommendations.length ? (
             <div className="stack" style={{ gap: 10 }}>
               {data.recommendations.map((r, i) => (
@@ -515,6 +634,10 @@ export function InsightsView({
               <QuestionItem key={q.id} q={q} sources={data.sources} open={openQs.has(q.id)} onToggle={() => toggleQ(q.id)} />
             ))}
           </div>
+        </Section>
+
+        <Section id="targets" title="Targets" extra={<span className="xsmall muted">What insights judge against</span>}>
+          <TargetsCard workspaceId={workspaceId} currency={cur} onSaved={() => setReload((n) => n + 1)} />
         </Section>
 
         <div className="grid-12">

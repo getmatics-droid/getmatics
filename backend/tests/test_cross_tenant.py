@@ -77,6 +77,7 @@ TENANT_GETS = [
     "/api/workspaces/{ws}/reports/campaign_daily/export",
     "/api/workspaces/{ws}/google-ads",
     "/api/workspaces/{ws}/ai-connections",
+    "/api/workspaces/{ws}/targets",
 ]
 
 
@@ -136,6 +137,11 @@ async def test_analyst_limited_to_own_workspace_inside_one_organization():
         # In their own workspace an analyst may read but not manage.
         assert (await analyst.get(f"/api/workspaces/{ws_two}/sync")).status_code == 200
         assert (await analyst.post(f"/api/workspaces/{ws_two}/sync")).status_code == 403
+        assert (await analyst.get(f"/api/workspaces/{ws_two}/targets")).status_code == 200
+        r = await analyst.put(f"/api/workspaces/{ws_two}/targets", json={"target_roas": 3})
+        assert r.status_code == 403
+        r = await analyst.put(f"/api/workspaces/{ws_data}/targets", json={"target_roas": 3})
+        assert r.status_code == 404
         r = await analyst.post(f"/api/organizations/{org}/workspaces", json={"name": "mine"})
         assert r.status_code == 403
 
