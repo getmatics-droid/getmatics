@@ -78,6 +78,7 @@ def _merge(report: Report, rows: Iterable[dict[str, Any]]) -> list[dict[str, Any
     """Combine rows that share a primary key: sum metrics for facts, keep the last
     entity row. Google can split one key across rows (e.g. by hidden segments)."""
     keys = [c.name for c in report.table.primary_key.columns if c.name != "ad_account_id"]
+    metrics = [c for c in _METRIC_COLUMNS if c in report.table.c]
     merged: dict[tuple, dict[str, Any]] = {}
     for row in rows:
         key = tuple(row.get(k) for k in keys)
@@ -87,7 +88,7 @@ def _merge(report: Report, rows: Iterable[dict[str, Any]]) -> list[dict[str, Any
         if current is None or report.kind == "entity":
             merged[key] = dict(row)
             continue
-        for col in _METRIC_COLUMNS:
+        for col in metrics:
             current[col] = (current.get(col) or Decimal(0)) + (row.get(col) or Decimal(0))
     return list(merged.values())
 

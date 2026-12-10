@@ -73,6 +73,25 @@ class FakeAds(FakeGoogle):
                     "campaignBudget": {"amountMicros": "50000000"},
                 }
             ]
+        if source == "conversion_action":
+            return [
+                {
+                    "conversionAction": {
+                        "id": "77",
+                        "name": "Contact form",
+                        "category": "SUBMIT_LEAD_FORM",
+                        "status": "ENABLED",
+                        "primaryForGoal": True,
+                        "includeInConversionsMetric": True,
+                        "countingType": "ONE_PER_CLICK",
+                        "attributionModelSettings": {
+                            "attributionModel": "GOOGLE_SEARCH_ATTRIBUTION_DATA_DRIVEN"
+                        },
+                        "clickThroughLookbackWindowDays": "30",
+                        "viewThroughLookbackWindowDays": "1",
+                    }
+                }
+            ]
         if source == "ad_group" and "segments.date" not in query:
             return [{**base, "adGroup": {"id": "22", "name": "Shoes", "status": "ENABLED"}}]
         if "segments.month" in query:
@@ -92,6 +111,21 @@ class FakeAds(FakeGoogle):
         rows = []
         for d in _days(start, end):
             row = {**base, "segments": {"date": d.isoformat()}, "metrics": _metrics()}
+            if source == "campaign" and "segments.conversion_action" in query:
+                conv = {"conversions": 0.5, "conversionsValue": 10.0}
+                prefix = f"customers/{CLIENT_A}"
+                for action in ("77", "78"):
+                    rows.append(
+                        {
+                            **base,
+                            "segments": {
+                                "date": d.isoformat(),
+                                "conversionAction": f"{prefix}/conversionActions/{action}",
+                            },
+                            "metrics": conv,
+                        }
+                    )
+                continue
             if source == "campaign" and "segments.device" in query:
                 row["segments"]["device"] = "MOBILE"
             elif source == "campaign" and "segments.hour" in query:
@@ -410,3 +444,50 @@ async def test_due_modes_ignores_manual_runs(client, google):
     due = await planner.due_modes(now)
     assert "manual" not in due
     assert "intraday" in due
+
+
+async def test_conversions_by_action_and_settings(client, google):
+    """Conversion actions keep their counting and attribution settings, and
+    conversions are stored per campaign and action (fractions kept), without the
+    clicks or cost Google does not allow with that segment."""
+    ws_id, account_id = await _setup(client, google, history_months=1)
+    await _drain(google)
+
+    query = next(q for q in google.report_queries if "segments.conversion_action" in q)
+    assert "metrics.clicks" not in query and "metrics.cost_micros" not in query
+
+    today = dates.account_today(TZ)
+    days = (today - dates.daily_start(today, 1)).days + 1
+    assert await _count(t.conversion_action_daily, account_id) == 2 * days
+    async with system_session() as s:
+        action = (
+            (
+                await s.execute(
+                    select(t.conversion_actions).where(
+                        t.conversion_actions.c.ad_account_id == account_id
+                    )
+                )
+            )
+            .mappings()
+            .one()
+        )
+        total = await s.scalar(
+            select(func.sum(t.conversion_action_daily.c.conversions)).where(
+                t.conversion_action_daily.c.ad_account_id == account_id,
+                t.conversion_action_daily.c.conversion_action_id == 77,
+            )
+        )
+    assert action["include_in_conversions_metric"] is True
+    assert action["counting_type"] == "ONE_PER_CLICK"
+    assert action["attribution_model"] == "GOOGLE_SEARCH_ATTRIBUTION_DATA_DRIVEN"
+    assert action["click_through_lookback_window_days"] == 30
+    assert total == pytest.approx(0.5 * days)
+
+    r = await client.get(
+        f"/api/workspaces/{ws_id}/reports/conversion_action_daily/export",
+        params={"start": today.isoformat(), "end": today.isoformat()},
+    )
+    assert r.status_code == 200, r.text
+    rows = list(csv.DictReader(io.StringIO(r.text)))
+    assert {row["conversion_action"] for row in rows} == {"Contact form", ""}
+    assert "ctr" not in rows[0] and rows[0]["conversions"] == "0.50"

@@ -98,6 +98,12 @@ def _build(report: Report):
             )
         elif name == "asset_group_id":
             lookup(t.asset_groups, ["asset_group_id"], {"asset_group": "name"})
+        elif name == "conversion_action_id":
+            lookup(
+                t.conversion_actions,
+                ["conversion_action_id"],
+                {"conversion_action": "name", "conversion_category": "category"},
+            )
     columns += [f.c[m] for m in _METRICS if m in f.c]
     columns += late
     return f, select(*columns).select_from(joins)
@@ -116,7 +122,7 @@ def _format_row(row: dict[str, Any], is_fact: bool) -> dict[str, Any]:
             out[key] = " | ".join(str(v) for v in value)
         else:
             out[key] = value
-    if is_fact:
+    if is_fact and "clicks" in row:  # conversion-action rows carry no clicks or cost
         cost = out.get("cost")
         out["ctr"] = _ratio(row.get("clicks"), row.get("impressions"))
         out["avg_cpc"] = _ratio(cost, row.get("clicks"), "0.01")

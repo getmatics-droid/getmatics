@@ -132,9 +132,37 @@ portal. It starts within seconds of saving a selection and then:
   access) and continues after midnight UTC.
 
 Reports synced: campaign, ad group, ad, keyword and search term performance per day;
-device, country (Google geo target id) and hour-of-day breakdowns per campaign;
-Performance Max asset groups; products (Shopping and Performance Max); monthly
-campaign totals. Each can be downloaded as CSV from the workspace's Reports tab.
+conversions per campaign and conversion action (so leads, calls and purchases can be
+told apart; Google allows only conversion metrics with that segment); device, country
+(Google geo target id) and hour-of-day breakdowns per campaign; Performance Max asset
+groups; products (Shopping and Performance Max); monthly campaign totals. Conversion
+actions are stored with their counting type, attribution model and lookback windows.
+Each report can be downloaded as CSV from the workspace's Reports tab.
+
+## Checking imported data against Google Ads
+
+`python -m getmatics.reconcile` re-runs each report's query live for a period and
+compares Google's totals with the database, per report row (campaign, keyword, device
+and so on) and for the account total from Google's `customer` resource. Impressions,
+clicks and cost must match exactly. Conversion differences are listed and labelled as
+possible late conversions when the period is within Google's 90-day window. It uses
+up to 12 API operations per account and period (more for reports over 10,000 rows),
+counted like the sync's.
+
+With docker compose (Windows PowerShell works the same):
+
+```powershell
+docker compose exec sync python -m getmatics.reconcile --out /tmp/reconcile.csv
+docker compose cp sync:/tmp/reconcile.csv .
+```
+
+Default periods are `last_7_days`, `last_month` and `last_6_months` (each ends
+yesterday in the account's time zone). Choose others with `--preset` (repeatable) or
+`--start 2026-11-01 --end 2026-11-30`, and narrow with `--account 123-456-7890`,
+`--workspace <id>` or `--report search_term_daily`. It prints a summary per account,
+period and report, writes every difference to the CSV, and exits with status 1 when
+impressions, clicks or cost differ. It reads the database without tenant limits, so it
+is an operator tool only.
 
 Without Docker: `uv run python -m getmatics.sync loop`. On Cloud Run the same image
 runs as a job, `python -m getmatics.sync run`, started hourly by Cloud Scheduler.
