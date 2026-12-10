@@ -16,7 +16,6 @@ import { IconAlert, IconArrowRight, IconCalendar, IconCheckCircle, IconChevronDo
 import { Range } from "@/components/RangePicker";
 import { Chip, Note, Segmented, Skeleton, Tone } from "@/components/ui";
 import { workspaceHref } from "@/components/AppShell";
-import { TargetsCard } from "./Targets";
 
 export const SEVERITY_TONE: Record<Severity, Tone> = {
   critical: "bad",
@@ -469,9 +468,9 @@ export function InsightsView({
                   {data.target_used.name === "target_roas" ? " ROAS" : " per conversion"}
                 </Chip>
               ) : (
-                <a className="small" href="#targets">
-                  <Chip tone="neutral">Judged against the account average · Set targets</Chip>
-                </a>
+                <Link className="small" href={workspaceHref(workspaceId, "settings")}>
+                  <Chip tone="neutral">Judged against the account average · Set business goals</Chip>
+                </Link>
               )}
               {urgent.length === 0 ? (
                 <Chip tone="good" dot>
@@ -636,13 +635,10 @@ export function InsightsView({
           </div>
         </Section>
 
-        <Section id="targets" title="Targets" extra={<span className="xsmall muted">What insights judge against</span>}>
-          <TargetsCard workspaceId={workspaceId} currency={cur} onSaved={() => setReload((n) => n + 1)} />
-        </Section>
 
         <div className="grid-12">
           <div className="span-6">
-            <Section title="Data sources">
+            <Section title="Connected data">
               <div className="row wrap" style={{ gap: 6 }}>
                 {data.sources.map((s) => (
                   <Chip key={s.id} tone={s.connected ? "good" : "neutral"} title={s.connected ? "Connected" : s.hint}>
@@ -651,7 +647,7 @@ export function InsightsView({
                 ))}
               </div>
               <p className="xsmall muted" style={{ marginTop: 10 }}>
-                Google Ads is connected in <Link href={workspaceHref(workspaceId, "data")}>Data sources</Link>. Shopify, Meta Ads, Google Analytics and Search Console are coming; their questions answer themselves once connected.
+                Google Ads is connected in <Link href={workspaceHref(workspaceId, "data")}>Integrations</Link>. Shopify, Meta Ads, Google Analytics and Search Console are coming; their questions answer themselves once connected.
               </p>
             </Section>
           </div>
