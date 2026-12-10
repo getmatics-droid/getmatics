@@ -10,6 +10,9 @@ service functions directly).
   GET /api/workspaces/{id}/metrics/status           data coverage and freshness
   GET /api/workspaces/{id}/targets                  objective and targets for insights
   PUT /api/workspaces/{id}/targets                  (owners and admins)
+  GET /api/workspaces/{id}/goals/progress           month-to-date results vs targets
+  GET /api/workspaces/{id}/conversion-outcomes      conversion actions and their outcome
+  PUT /api/workspaces/{id}/conversion-outcomes      (owners, admins and managers)
   GET /api/metrics/dictionary                       metric definitions
 """
 
@@ -27,8 +30,8 @@ from getmatics import audit
 from getmatics.auth.routes import current_user_id
 from getmatics.db import tenant_session
 from getmatics.integrations import service as integrations
+from getmatics.metrics import goals, service, targets
 from getmatics.metrics import insights as insights_service
-from getmatics.metrics import service, targets
 from getmatics.metrics.dictionary import METRICS
 
 router = APIRouter(prefix="/api", tags=["metrics"])
@@ -232,12 +235,22 @@ class TargetsIn(BaseModel):
     target_cpa: Decimal | None = Field(default=None, gt=0, le=10_000_000)
     monthly_budget: Decimal | None = Field(default=None, gt=0, le=1_000_000_000)
     min_conversions: int = Field(default=targets.DEFAULT_MIN_CONVERSIONS, ge=1, le=1000)
+    primary_outcome: targets.PrimaryOutcome | None = None
+    target_cpl: Decimal | None = Field(default=None, gt=0, le=10_000_000)
+    monthly_leads: int | None = Field(default=None, gt=0, le=10_000_000)
+    monthly_conversions: int | None = Field(default=None, gt=0, le=100_000_000)
+    monthly_conversion_value: Decimal | None = Field(default=None, gt=0, le=100_000_000_000)
+    monthly_revenue: Decimal | None = Field(default=None, gt=0, le=100_000_000_000)
+    growth_pct: Decimal | None = Field(default=None, ge=-100, le=1000)
+    monthly_clicks: int | None = Field(default=None, gt=0, le=1_000_000_000)
+    target_cpc: Decimal | None = Field(default=None, gt=0, le=100_000)
 
 
 async def _targets_out(s, workspace_id: uuid.UUID) -> dict[str, Any]:
     out = await targets.get(s, workspace_id)
     out["can_edit"] = await integrations.can_manage(s, workspace_id)
     out["objectives"] = targets.OBJECTIVES
+    out["primary_outcomes"] = targets.PRIMARY_OUTCOMES
     return out
 
 
@@ -251,8 +264,8 @@ async def get_targets(workspace_id: uuid.UUID, user_id: UserId) -> dict[str, Any
 
 @router.put("/workspaces/{workspace_id}/targets")
 async def put_targets(workspace_id: uuid.UUID, body: TargetsIn, user_id: UserId) -> dict[str, Any]:
-    if (body.target_cpa is not None or body.monthly_budget is not None) and not body.currency:
-        raise HTTPException(422, "Give the currency of the target cost per conversion and budget")
+    if any(getattr(body, k) is not None for k in targets.MONEY_FIELDS) and not body.currency:
+        raise HTTPException(422, "Give the currency of your money targets")
     async with tenant_session(user_id) as s:
         try:
             await integrations.require_manage(s, workspace_id)
@@ -270,3 +283,68 @@ async def put_targets(workspace_id: uuid.UUID, body: TargetsIn, user_id: UserId)
             details={k: (str(v) if isinstance(v, Decimal) else v) for k, v in values.items()},
         )
         return await _targets_out(s, workspace_id)
+
+
+@router.get("/workspaces/{workspace_id}/goals/progress")
+async def goal_progress(workspace_id: uuid.UUID, user_id: UserId, account: Accounts = None):
+    return await _call(
+        user_id, workspace_id, None, None, account, lambda s, scope: goals.progress(s, scope)
+    )
+
+
+@router.get("/workspaces/{workspace_id}/conversion-outcomes")
+async def conversion_outcomes(
+    workspace_id: uuid.UUID,
+    user_id: UserId,
+    start: date | None = None,
+    end: date | None = None,
+):
+    async def fn(s, scope):
+        out = await goals.actions(s, scope)
+        out["can_edit"] = await integrations.can_manage(s, workspace_id)
+        out["period"] = {"start": scope.start.isoformat(), "end": scope.end.isoformat()}
+        return out
+
+    return await _call(user_id, workspace_id, start, end, None, fn)
+
+
+class OutcomeIn(BaseModel):
+    account: str
+    conversion_action_id: int = Field(gt=0)
+    outcome: goals.Outcome
+
+
+class OutcomesIn(BaseModel):
+    items: list[OutcomeIn] = Field(max_length=1000)
+
+
+@router.put("/workspaces/{workspace_id}/conversion-outcomes")
+async def put_conversion_outcomes(workspace_id: uuid.UUID, body: OutcomesIn, user_id: UserId):
+    async def fn(s, scope):
+        try:
+            await integrations.require_manage(s, workspace_id)
+        except integrations.Forbidden as exc:
+            raise HTTPException(
+                403, "Only owners, admins and managers can map conversions"
+            ) from exc
+        try:
+            await goals.save_mapping(
+                s,
+                scope,
+                user_id,
+                [(i.account, i.conversion_action_id, i.outcome) for i in body.items],
+            )
+        except goals.InvalidMapping as exc:
+            raise HTTPException(422, str(exc)) from exc
+        await audit.record(
+            s,
+            "goals.outcomes_updated",
+            actor=user_id,
+            workspace_id=workspace_id,
+            details={"actions": len(body.items)},
+        )
+        out = await goals.actions(s, scope)
+        out["can_edit"] = True
+        return out
+
+    return await _call(user_id, workspace_id, None, None, None, fn)

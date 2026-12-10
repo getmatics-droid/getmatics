@@ -15,6 +15,7 @@ import {
   IconDatabase,
   IconLogout,
   IconMenu,
+  IconPanel,
   IconPlus,
   IconReports,
   IconSelector,
@@ -22,29 +23,57 @@ import {
   LogoMark,
 } from "./icons";
 import { Popover } from "./Popover";
+import { GROUP_LABEL, ModuleGroup, MODULES, Tab, visibleModules } from "@/lib/modules";
 import { initials } from "./ui";
 
-export type Tab = "dashboard" | "insights" | "campaigns" | "reports" | "data" | "ai" | "settings";
+export type { Tab } from "@/lib/modules";
 
-export const TABS: { id: Tab; label: string; icon: (p: { size?: number }) => ReactNode }[] = [
-  // Module names from the Developer Guidelines; the URL ids stay the same so old links keep working.
-  { id: "dashboard", label: "Overview", icon: IconDashboard },
-  { id: "insights", label: "Insights", icon: IconBulb },
-  { id: "campaigns", label: "Advertising", icon: IconCampaigns },
-  { id: "reports", label: "Reports", icon: IconReports },
-  { id: "data", label: "Integrations", icon: IconDatabase },
-  { id: "ai", label: "AI connections", icon: IconChat },
-  { id: "settings", label: "Settings", icon: IconSettings },
-];
+const ICONS: Record<Tab, (p: { size?: number }) => ReactNode> = {
+  dashboard: IconDashboard,
+  insights: IconBulb,
+  campaigns: IconCampaigns,
+  reports: IconReports,
+  data: IconDatabase,
+  ai: IconChat,
+  settings: IconSettings,
+};
 
-/** Tabs this person's role may open: client viewers skip internal pages, AI needs the ai capability. */
+/** Every module with its icon (from the module registry). */
+export const TABS = MODULES.map((m) => ({ ...m, icon: ICONS[m.id] }));
+
+/** Modules this person's role may open: client viewers skip internal pages, AI needs the ai capability. */
 export function visibleTabs(workspace?: Workspace | null) {
-  const caps = workspace?.capabilities ?? [];
-  return TABS.filter((t) => {
-    if (t.id === "data") return caps.includes("view_integrations");
-    if (t.id === "ai") return caps.includes("ai");
-    return true;
-  });
+  return visibleModules(workspace).map((m) => ({ ...m, icon: ICONS[m.id] }));
+}
+
+function NavLinks({ workspace, tab, attention, onPick, collapsed }: { workspace: Workspace; tab?: Tab; attention?: Partial<Record<Tab, boolean>>; onPick?: () => void; collapsed?: boolean }) {
+  const tabs = visibleTabs(workspace);
+  const groups = (Object.keys(GROUP_LABEL) as ModuleGroup[]).filter((g) => tabs.some((t) => t.group === g));
+  return (
+    <>
+      {groups.map((g) => (
+        <div key={g} className="nav-group" role="group" aria-label={GROUP_LABEL[g]}>
+          {!collapsed && <div className="nav-label">{GROUP_LABEL[g]}</div>}
+          {tabs
+            .filter((t) => t.group === g)
+            .map((t) => (
+              <Link
+                key={t.id}
+                href={workspaceHref(workspace.id, t.id)}
+                aria-current={tab === t.id ? "page" : undefined}
+                onClick={onPick}
+                title={collapsed ? t.label : undefined}
+                aria-label={collapsed ? t.label : undefined}
+              >
+                <t.icon />
+                <span className="nav-text">{t.label}</span>
+                {attention?.[t.id] ? <span className="attn" title="Needs attention" /> : null}
+              </Link>
+            ))}
+        </div>
+      ))}
+    </>
+  );
 }
 
 export function workspaceHref(id: string, tab?: Tab, extra = ""): string {
@@ -165,26 +194,38 @@ export function AppShell({
     return () => document.removeEventListener("keydown", onKey);
   }, [menu]);
 
+  // Collapsed: an icon rail. Remembered per browser; narrow laptop screens start collapsed.
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => {
+    const saved = localStorage.getItem("gm-sidebar");
+    setCollapsed(saved ? saved === "collapsed" : window.innerWidth < 1180);
+  }, []);
+  const toggle = () =>
+    setCollapsed((c) => {
+      localStorage.setItem("gm-sidebar", c ? "open" : "collapsed");
+      return !c;
+    });
+
   const current = TABS.find((t) => t.id === tab);
   return (
-    <div className="shell">
-      <aside className="sidebar">
-        <Brand />
-        <Switcher me={me} workspace={workspace} />
+    <div className={`shell ${collapsed ? "collapsed" : ""}`}>
+      <a className="skip-link" href="#main">
+        Skip to content
+      </a>
+      <aside className="sidebar" aria-label="Sidebar">
+        <div className="sidebar-top">
+          <Brand />
+          <button className="btn btn-ghost btn-sm icon-btn collapse-btn" onClick={toggle} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!collapsed} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
+            <IconPanel />
+          </button>
+        </div>
+        {!collapsed && <Switcher me={me} workspace={workspace} />}
         {workspace && (
           <nav className="nav" aria-label="Workspace">
-            {visibleTabs(workspace).map((t) => (
-              <Link key={t.id} href={workspaceHref(workspace.id, t.id)} aria-current={tab === t.id ? "page" : undefined}>
-                <t.icon />
-                {t.label}
-                {attention?.[t.id] ? <span className="attn" title="Needs attention" /> : null}
-              </Link>
-            ))}
+            <NavLinks workspace={workspace} tab={tab} attention={attention} collapsed={collapsed} />
           </nav>
         )}
-        <div className="sidebar-foot">
-          <UserRow me={me} />
-        </div>
+        <div className="sidebar-foot">{!collapsed && <UserRow me={me} />}</div>
       </aside>
 
       <header className="mobilebar">
@@ -208,13 +249,8 @@ export function AppShell({
               </button>
             </div>
             {workspace && (
-              <nav className="menu-grid" aria-label="Workspace">
-                {visibleTabs(workspace).map((t) => (
-                  <Link key={t.id} href={workspaceHref(workspace.id, t.id)} aria-current={tab === t.id ? "page" : undefined} onClick={() => setMenu(false)}>
-                    <t.icon size={20} />
-                    {t.label}
-                  </Link>
-                ))}
+              <nav className="nav sheet-nav" aria-label="Workspace">
+                <NavLinks workspace={workspace} tab={tab} attention={attention} onPick={() => setMenu(false)} />
               </nav>
             )}
             <div style={{ padding: "0 8px" }}>
@@ -224,7 +260,7 @@ export function AppShell({
         </div>
       )}
 
-      <main className="content">
+      <main className="content" id="main" tabIndex={-1}>
         <div className={`content-inner ${wide ? "wide" : ""}`}>{children}</div>
       </main>
     </div>

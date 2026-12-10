@@ -12,9 +12,10 @@ import { api, Basis, Confidence, InsightCampaign, InsightQuestion, InsightRecord
 import { addDays, fmtDay, iso, parseDay, titleCase } from "@/lib/format";
 import { METRICS } from "@/lib/metrics";
 import { handleError } from "@/lib/session";
-import { IconAlert, IconArrowRight, IconCalendar, IconCheckCircle, IconChevronDown, IconInfo, IconLock } from "@/components/icons";
+import { IconArrowRight, IconCalendar, IconCheckCircle, IconChevronDown, IconInfo, IconLock } from "@/components/icons";
 import { Range } from "@/components/RangePicker";
-import { Chip, Note, Segmented, Skeleton, Tone } from "@/components/ui";
+import { Chip, Note, Segmented, Tone } from "@/components/ui";
+import { ErrorState, LoadingState } from "@/components/states";
 import { workspaceHref } from "@/components/AppShell";
 
 export const SEVERITY_TONE: Record<Severity, Tone> = {
@@ -340,9 +341,7 @@ export function InsightsView({
     return (
       <>
         {head}
-        <Note tone="bad" icon={<IconAlert />} title="Could not load insights">
-          {error}
-        </Note>
+        <ErrorState title="Could not load insights" message={error} onRetry={() => setReload((n) => n + 1)} />
       </>
     );
   }
@@ -350,16 +349,7 @@ export function InsightsView({
     return (
       <>
         {head}
-        <div className="stack">
-          <div className="card" style={{ padding: 22 }}>
-            <Skeleton h={22} w="60%" />
-            <div style={{ height: 14 }} />
-            <Skeleton h={60} />
-          </div>
-          <div className="card" style={{ padding: 22 }}>
-            <Skeleton h={180} />
-          </div>
-        </div>
+        <LoadingState variant="list" rows={4} label="Loading insights" />
       </>
     );
   }

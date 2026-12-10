@@ -19,6 +19,8 @@ const ROOT = fileURLToPath(new URL("../out/", import.meta.url));
 const PORT = Number(process.env.PORT ?? 4000);
 const SCENARIO = process.env.DEMO ?? "new";
 const IMPORT_SECONDS = Number(process.env.IMPORT_SECONDS ?? 45);
+// DEMO_STALE=1: last import 3 days ago (shows the "Data may be out of date" state).
+const STALE = process.env.DEMO_STALE === "1";
 
 // ---------- fixture ----------
 
@@ -299,7 +301,7 @@ function syncOut(wsId) {
       target_from: target,
       data_from: p > 0 ? from : null,
       data_to: p > 0 ? to : null,
-      last_synced_at: p > 0 ? new Date(Date.now() - (done ? 2 * 3600e3 : 60e3)).toISOString() : null,
+      last_synced_at: p > 0 ? new Date(Date.now() - (done ? (STALE ? 72 : 2) * 3600e3 : 60e3)).toISOString() : null,
       queued: ap >= 100 ? 0 : 6,
       running: ap >= 100 ? 0 : 1,
       failed: failed_jobs.length,
@@ -500,10 +502,72 @@ const OBJECTIVES = {
   traffic: "Website traffic",
   awareness: "Awareness",
 };
+const PRIMARY_OUTCOMES = { purchase: "Purchases", lead: "Leads (forms, calls and lead actions)", call: "Calls", form: "Form submissions", signup: "Sign-ups", any: "Any conversion" };
+const GOAL_KEYS = ["primary_outcome", "target_cpl", "monthly_leads", "monthly_conversions", "monthly_conversion_value", "monthly_revenue", "growth_pct", "monthly_clicks", "target_cpc"];
+const NO_TARGETS = { objective: "not_set", currency: null, target_roas: null, target_cpa: null, monthly_budget: null, min_conversions: 15, ...Object.fromEntries(GOAL_KEYS.map((k) => [k, null])) };
 const targetsState = {};
+// DEMO_GOALS=sales|leads: preset goals for the first workspace.
+if (process.env.DEMO_GOALS === "sales")
+  targetsState.ws1 = { ...NO_TARGETS, objective: "sales", currency: "USD", primary_outcome: "purchase", target_roas: 2.5, target_cpa: 30, monthly_budget: 45000, monthly_conversions: 1500, monthly_conversion_value: 120000, monthly_revenue: 150000, growth_pct: 10, updated_at: new Date().toISOString() };
+if (process.env.DEMO_GOALS === "leads")
+  targetsState.ws1 = { ...NO_TARGETS, objective: "leads", currency: "USD", primary_outcome: "lead", target_cpl: 70, monthly_leads: 600, monthly_budget: 45000, growth_pct: 10, updated_at: new Date().toISOString() };
+const canEditGoals = () => CAPS.manage.includes(DEMO_ROLE);
 function targetsOut(ws) {
-  const t = targetsState[ws] ?? { objective: "not_set", currency: null, target_roas: null, target_cpa: null, monthly_budget: null, min_conversions: 15 };
-  return { ...t, is_set: Boolean(targetsState[ws]), updated_at: targetsState[ws]?.updated_at ?? null, can_edit: true, objectives: OBJECTIVES };
+  const t = targetsState[ws] ?? NO_TARGETS;
+  return { ...NO_TARGETS, ...t, is_set: Boolean(targetsState[ws]), updated_at: targetsState[ws]?.updated_at ?? null, can_edit: canEditGoals(), objectives: OBJECTIVES, primary_outcomes: PRIMARY_OUTCOMES };
+}
+
+// Conversion actions and their business outcome.
+const OUTCOMES = { purchase: "Purchase", lead: "Lead", call: "Call", form: "Form submission", signup: "Sign-up", other: "Other", ignore: "Not a business result" };
+const ACTIONS = [
+  ["9001", "Purchase (website)", "PURCHASE", "purchase", 1120],
+  ["9002", "Contact form", "SUBMIT_LEAD_FORM", "form", 268],
+  ["9003", "Calls from ads", "PHONE_CALL_LEAD", "call", 96],
+  ["9004", "Add to cart", "ADD_TO_CART", "other", 0],
+];
+const mappingState = {};
+function outcomesOut(ws) {
+  const saved = mappingState[ws] ?? {};
+  return {
+    mapped: Object.keys(saved).length > 0,
+    can_edit: canEditGoals(),
+    outcomes: OUTCOMES,
+    actions: ACTIONS.map(([id, name, cat, suggested, conv]) => ({
+      account: "431-220-9184", account_name: "Northwind Outdoor US", conversion_action_id: id, name, google_category: cat, status: "ENABLED",
+      counted_in_conversions: cat !== "ADD_TO_CART", outcome: saved[id] ?? suggested, saved: id in saved, conversions: conv, conversions_value: cat === "PURCHASE" ? conv * 68 : 0,
+    })),
+  };
+}
+function goalProgressOut(ws) {
+  const t = targetsOut(ws);
+  const start = iso(today).slice(0, 8) + "01";
+  const end = today.getUTCDate() === 1 ? start : addDays(iso(today), -1);
+  const elapsed = Number(end.slice(8));
+  const daysIn = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 0)).getUTCDate();
+  const pace = daysIn / elapsed;
+  const spend = 1477 * elapsed, conv = 50.2 * elapsed, value = 3440 * elapsed, clicks = 1250 * elapsed;
+  const mapped = Object.keys(mappingState[ws] ?? {}).length > 0;
+  const leads = mapped ? 12.1 * elapsed : null;
+  const lines = [];
+  const judge = (a, target, higher) => { const r = higher ? a / target : target / a; return r >= 1 ? "on_track" : r >= 0.9 ? "at_risk" : "off_track"; };
+  const line = (key, label, unit, target, actual, o = {}) => {
+    if (target == null) return;
+    const projected = o.projected ?? null;
+    const state = o.reason ? "unavailable" : unit === "pct" ? (actual >= target ? "on_track" : actual >= target - 5 ? "at_risk" : "off_track") : judge(projected ?? actual, target, o.higher ?? true);
+    lines.push({ key, label, unit, target, actual: o.reason ? null : actual, projected: o.reason ? null : projected, higher_is_better: o.higher ?? true, state, reason: o.reason ?? null, basis: projected != null ? "projected" : "month_to_date" });
+  };
+  line("monthly_budget", "Spend vs monthly budget", "money", t.monthly_budget, spend, { projected: spend * pace, higher: false });
+  line("target_roas", "ROAS (Google-reported value)", "ratio", t.target_roas, value / spend);
+  line("target_cpa", "Cost per conversion", "money", t.target_cpa, spend / conv, { higher: false });
+  line("target_cpl", "Cost per lead", "money", t.target_cpl, leads ? spend / leads : null, { higher: false, reason: leads == null ? "Map your conversion actions to see leads." : null });
+  line("monthly_leads", "Leads this month", "count", t.monthly_leads, leads, { projected: leads == null ? null : leads * pace, reason: leads == null ? "Map your conversion actions to see leads." : null });
+  line("monthly_conversions", "Conversions this month", "count", t.monthly_conversions, conv, { projected: conv * pace });
+  line("monthly_conversion_value", "Conversion value this month (Google-reported)", "money", t.monthly_conversion_value, value, { projected: value * pace });
+  line("monthly_revenue", "Revenue this month", "money", t.monthly_revenue, null, { reason: "Needs verified sales from a store connection (Shopify, coming later). Google's conversion value is not revenue." });
+  line("monthly_clicks", "Clicks this month", "count", t.monthly_clicks, clicks, { projected: clicks * pace });
+  line("target_cpc", "Cost per click", "money", t.target_cpc, spend / clicks, { higher: false });
+  line("growth_pct", `Growth in ${PRIMARY_OUTCOMES[t.primary_outcome ?? "any"].toLowerCase()} vs last month`, "pct", t.growth_pct, 4.8);
+  return { is_set: t.is_set, objective: t.objective, primary_outcome: t.primary_outcome, currency: "USD", target_currency: t.currency, period: { start, end, days_elapsed: elapsed, days_in_month: daysIn }, outcomes_mapped: mapped, leads, lines };
 }
 function targetsForInsights(ws, currency) {
   const t = targetsOut(ws);
@@ -713,11 +777,18 @@ async function api(req, res, url) {
   }
   if (rest === "/targets" && req.method === "PUT") {
     const b = await body(req);
-    if ((b.target_cpa != null || b.monthly_budget != null) && !b.currency) return json(res, { detail: "Give the currency of the target cost per conversion and budget" }, 422);
-    targetsState[ws] = { objective: "not_set", currency: null, target_roas: null, target_cpa: null, monthly_budget: null, min_conversions: 15, ...b, updated_at: new Date().toISOString() };
+    if (["target_cpa", "monthly_budget", "target_cpl", "monthly_conversion_value", "monthly_revenue", "target_cpc"].some((k) => b[k] != null) && !b.currency) return json(res, { detail: "Give the currency of your money targets" }, 422);
+    targetsState[ws] = { ...NO_TARGETS, ...b, updated_at: new Date().toISOString() };
     return json(res, targetsOut(ws));
   }
   if (rest === "/targets") return json(res, targetsOut(ws));
+  if (rest === "/goals/progress") return json(res, goalProgressOut(ws));
+  if (rest === "/conversion-outcomes" && req.method === "PUT") {
+    const { items } = await body(req);
+    mappingState[ws] = Object.fromEntries(items.map((i) => [String(i.conversion_action_id), i.outcome]));
+    return json(res, outcomesOut(ws));
+  }
+  if (rest === "/conversion-outcomes") return json(res, outcomesOut(ws));
   if (/^\/sync\/jobs\/[^/]+\/retry$/.test(rest)) {
     extras(ws).retried = true;
     return json(res, syncOut(ws));

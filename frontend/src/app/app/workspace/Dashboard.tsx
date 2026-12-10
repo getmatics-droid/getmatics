@@ -9,6 +9,7 @@
  */
 
 import Link from "next/link";
+import { GoalProgressCard } from "./Goals";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { api, Change, Envelope, MetricRow, SummaryRow } from "@/lib/api";
 import { addDays, daysBetween, fmtDay, iso, parseDay, titleCase, toNum, Value } from "@/lib/format";
@@ -19,7 +20,8 @@ import { IconAlert, IconArrowRight, IconCalendar, IconCheckCircle, IconInfo } fr
 import { Range } from "@/components/RangePicker";
 import { InsightCampaign, Insights, Severity } from "@/lib/api";
 import { SEVERITY_LABEL, useInsights } from "./Insights";
-import { Chip, Delta, Note, Skeleton } from "@/components/ui";
+import { Chip, Delta, Note } from "@/components/ui";
+import { ErrorState, LoadingState } from "@/components/states";
 import { workspaceHref } from "@/components/AppShell";
 
 type Totals = Record<string, Change>;
@@ -213,7 +215,9 @@ export function Dashboard({
   setAccount,
   head,
   importing,
+  canEditGoals = false,
 }: {
+  canEditGoals?: boolean;
   workspaceId: string;
   range: Range;
   setRange: (r: Range) => void;
@@ -228,6 +232,7 @@ export function Dashboard({
   const [metric, setMetric] = useState<MetricKey>("conversions_value");
   const { data: insights } = useInsights(workspaceId, range, account);
   const latest = useRef("");
+  const [retry, setRetry] = useState(0);
 
   const g = granularityFor(range);
   const key = `${range.start}|${range.end}|${account}`;
@@ -254,7 +259,7 @@ export function Dashboard({
       })
       .catch((err) => latest.current === key && setError(handleError(err, "Could not load the dashboard.")))
       .finally(() => latest.current === key && setLoading(false));
-  }, [workspaceId, key, g, range, account]);
+  }, [workspaceId, key, g, range, account, retry]);
 
   const def = METRICS[metric];
   const currency = data?.summary.currency ?? null;
@@ -277,9 +282,7 @@ export function Dashboard({
     return (
       <>
         {head}
-        <Note tone="bad" icon={<IconAlert />} title="Could not load the dashboard">
-          {error}
-        </Note>
+        <ErrorState title="Could not load the dashboard" message={error} onRetry={() => setRetry((n) => n + 1)} />
       </>
     );
   }
@@ -287,22 +290,7 @@ export function Dashboard({
     return (
       <>
         {head}
-        <div className="stack">
-          <div className="card" style={{ padding: 20 }}>
-            <div className="kpis">
-              {HEADLINE.map((k) => (
-                <div key={k} className="kpi-cell" style={{ padding: 16 }}>
-                  <Skeleton h={12} w={70} />
-                  <div style={{ height: 10 }} />
-                  <Skeleton h={28} w={110} />
-                </div>
-              ))}
-            </div>
-          </div>
-          <div className="card" style={{ padding: 20 }}>
-            <Skeleton h={240} />
-          </div>
-        </div>
+        <LoadingState variant="page" label="Loading the overview" />
       </>
     );
   }
@@ -587,6 +575,7 @@ export function Dashboard({
             </Card>
           </div>
           <div className="span-4 stack" style={{ alignContent: "start" }}>
+            <GoalProgressCard workspaceId={workspaceId} compact canEdit={canEditGoals} />
             {s.results.length > 1 && (
               <Card title="Accounts" extra={<span className="xsmall muted">{METRICS[shareKey].label}</span>}>
                 <ShareList

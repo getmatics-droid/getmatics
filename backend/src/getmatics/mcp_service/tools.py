@@ -29,8 +29,8 @@ from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from getmatics.db import tenant_session
+from getmatics.metrics import goals, service
 from getmatics.metrics import insights as insights_service
-from getmatics.metrics import service
 from getmatics.metrics.dictionary import METRICS, SORTABLE
 from getmatics.oauth import SCOPE
 from getmatics.sync import dates
@@ -287,6 +287,29 @@ def register(mcp: MCPServer) -> None:
             end_date,
             accounts,
             lambda s, scope: insights_service.insights(s, scope),
+        )
+
+    @mcp.tool(
+        name="get_goal_progress",
+        description=(
+            "The workspace's business goals (objective, primary outcome, targets) and the "
+            "current month's progress against each: month-to-date figure, projection to "
+            "month end, and state (on_track, at_risk, off_track, unavailable, no_data). "
+            "'unavailable' lines carry the reason (for example, revenue needs a store "
+            "connection; leads need conversion actions mapped to lead outcomes): say so, "
+            "never treat them as zero. Conversion value is Google-reported, not revenue. "
+            "Use for 'am I on track', 'how many leads this month' and goal questions."
+        ),
+        annotations=_read_only("Get goal progress"),
+        meta=SECURITY,
+    )
+    async def get_goal_progress(accounts: Accounts = None) -> dict[str, Any]:
+        return await _run(
+            "get_goal_progress",
+            None,
+            None,
+            accounts,
+            lambda s, scope: goals.progress(s, scope),
         )
 
     @mcp.tool(

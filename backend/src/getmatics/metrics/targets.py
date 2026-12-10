@@ -1,4 +1,5 @@
-"""Workspace targets: the goals insights judge campaigns against.
+"""Workspace targets (business goals): what insights judge campaigns against and what
+the Goals progress compares month-to-date results with.
 
 Without targets, insights compare campaigns with the account's own average and say so.
 With targets (in the same currency as the figures), they say whether a campaign meets
@@ -39,6 +40,17 @@ OBJECTIVES: dict[str, str] = {
 }
 DEFAULT_MIN_CONVERSIONS = 15
 
+# The result a workspace counts as success. "lead" covers lead, call and form actions.
+PrimaryOutcome = Literal["purchase", "lead", "call", "form", "signup", "any"]
+PRIMARY_OUTCOMES: dict[str, str] = {
+    "purchase": "Purchases",
+    "lead": "Leads (forms, calls and lead actions)",
+    "call": "Calls",
+    "form": "Form submissions",
+    "signup": "Sign-ups",
+    "any": "Any conversion",
+}
+
 workspace_targets = Table(
     "workspace_targets",
     Base.metadata,
@@ -49,11 +61,45 @@ workspace_targets = Table(
     Column("target_cpa", Numeric(14, 2)),
     Column("monthly_budget", Numeric(14, 2)),
     Column("min_conversions", Integer, nullable=False, server_default="15"),
+    Column("primary_outcome", String(16)),
+    Column("target_cpl", Numeric(14, 2)),
+    Column("monthly_leads", Integer),
+    Column("monthly_conversions", Integer),
+    Column("monthly_conversion_value", Numeric(16, 2)),
+    Column("monthly_revenue", Numeric(16, 2)),
+    Column("growth_pct", Numeric(7, 2)),
+    Column("monthly_clicks", Integer),
+    Column("target_cpc", Numeric(12, 2)),
     Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("updated_by", Uuid, ForeignKey("users.id")),
 )
 
-FIELDS = ("objective", "currency", "target_roas", "target_cpa", "monthly_budget", "min_conversions")
+FIELDS = (
+    "objective",
+    "currency",
+    "target_roas",
+    "target_cpa",
+    "monthly_budget",
+    "min_conversions",
+    "primary_outcome",
+    "target_cpl",
+    "monthly_leads",
+    "monthly_conversions",
+    "monthly_conversion_value",
+    "monthly_revenue",
+    "growth_pct",
+    "monthly_clicks",
+    "target_cpc",
+)
+# Targets in money: they apply only to figures in the targets' currency.
+MONEY_FIELDS = (
+    "target_cpa",
+    "monthly_budget",
+    "target_cpl",
+    "monthly_conversion_value",
+    "monthly_revenue",
+    "target_cpc",
+)
 
 
 def defaults() -> dict[str, Any]:
@@ -64,6 +110,12 @@ def defaults() -> dict[str, Any]:
         "target_cpa": None,
         "monthly_budget": None,
         "min_conversions": DEFAULT_MIN_CONVERSIONS,
+        **{
+            k: None
+            for k in FIELDS
+            if k not in ("objective", "currency", "target_roas", "target_cpa", "monthly_budget")
+            and k != "min_conversions"
+        },
         "updated_at": None,
         "is_set": False,
     }
@@ -117,7 +169,9 @@ def for_insights(targets: dict[str, Any] | None, currency: str | None) -> dict[s
         "target_roas": as_float(t.get("target_roas")),
         "target_cpa": as_float(t.get("target_cpa")) if same_currency else None,
         "monthly_budget": as_float(t.get("monthly_budget")) if same_currency else None,
+        "target_cpl": as_float(t.get("target_cpl")) if same_currency else None,
+        "primary_outcome": t.get("primary_outcome"),
         "currency_mismatch": bool(t.get("currency"))
         and not same_currency
-        and (t.get("target_cpa") is not None or t.get("monthly_budget") is not None),
+        and any(t.get(k) is not None for k in MONEY_FIELDS),
     }

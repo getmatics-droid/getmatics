@@ -367,6 +367,7 @@ async def test_tools_list_annotations(portal):
         "get_performance_trend",
         "get_performance_report",
         "get_insights",
+        "get_goal_progress",
         "get_performance_breakdown",
         "find_campaigns_and_ads",
         "get_metric_definitions",
