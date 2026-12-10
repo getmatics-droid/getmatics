@@ -259,7 +259,7 @@ async def put_targets(workspace_id: uuid.UUID, body: TargetsIn, user_id: UserId)
         except integrations.NotFound as exc:
             raise HTTPException(404, "Workspace not found") from exc
         except integrations.Forbidden as exc:
-            raise HTTPException(403, "Only owners and admins can change targets") from exc
+            raise HTTPException(403, "Only owners, admins and managers can change targets") from exc
         values = body.model_dump()
         await targets.save(s, workspace_id, user_id, values)
         await audit.record(

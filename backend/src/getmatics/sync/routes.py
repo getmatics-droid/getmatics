@@ -29,6 +29,7 @@ from getmatics.integrations.routes import format_customer_id, parse_customer_id
 from getmatics.sync import export, planner, status
 from getmatics.sync import tables as t
 from getmatics.sync.reports import DAILY_REPORTS, ENTITY_REPORTS, MONTHLY_REPORTS, REPORTS
+from getmatics.tenancy import permissions
 
 router = APIRouter(prefix="/api/workspaces/{workspace_id}", tags=["sync"])
 UserId = Annotated[uuid.UUID, Depends(current_user_id)]
@@ -246,7 +247,7 @@ async def _require_manage(s, workspace_id: uuid.UUID) -> None:
     except integrations.NotFound as exc:
         raise HTTPException(404, "Workspace not found") from exc
     except integrations.Forbidden as exc:
-        raise HTTPException(403, "Only owners and admins can manage imports") from exc
+        raise HTTPException(403, "Only owners, admins and managers can manage imports") from exc
 
 
 @router.post("/sync/jobs/{job_id}/retry", response_model=SyncStatus)
@@ -387,6 +388,8 @@ async def export_report(
     customer_id = parse_customer_id(account) if account else None
     async with tenant_session(user_id) as s:
         await _require_read(s, workspace_id)
+        if not permissions.can(await permissions.workspace_role(s, workspace_id), "export"):
+            raise HTTPException(403, "Your role can view reports but not download them")
         rows = await export.export_rows(s, workspace_id, report, start, end, customer_id)
         await audit.record(
             s,

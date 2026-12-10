@@ -25,12 +25,13 @@ from starlette.responses import JSONResponse
 
 from getmatics import __version__
 from getmatics.config import get_settings
-from getmatics.db import system_session
+from getmatics.db import system_session, tenant_session
 from getmatics.logging_setup import configure_logging
 from getmatics.mcp_service import tools
 from getmatics.oauth import SCOPE
 from getmatics.oauth.service import check_access_token
 from getmatics.ratelimit import MCP_LIMITS, RateLimitMiddleware
+from getmatics.tenancy import permissions
 
 INSTRUCTIONS = """\
 getmatics answers questions about the user's Google Ads performance from data it has
@@ -62,6 +63,12 @@ class DatabaseTokenVerifier:
         async with system_session() as s:
             grant = await check_access_token(s, token)
         if grant is None:
+            return None
+        # The person's role can change after they connected: viewers, client viewers
+        # and people removed from the workspace lose AI access at once.
+        async with tenant_session(grant.user_id) as s:
+            role = await permissions.workspace_role(s, grant.workspace_id)
+        if not permissions.can(role, "ai"):
             return None
         return AccessToken(
             token=token,

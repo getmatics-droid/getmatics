@@ -99,6 +99,7 @@ class WorkOSAuthKit:
                 email=user["email"],
                 first_name=user.get("first_name"),
                 last_name=user.get("last_name"),
+                email_verified=bool(user.get("email_verified")),
             ),
             workos_session_id=_session_id_from_access_token(data.get("access_token")),
         )
@@ -106,3 +107,40 @@ class WorkOSAuthKit:
     def logout_url(self, workos_session_id: str, return_to: str) -> str:
         query = urlencode({"session_id": workos_session_id, "return_to": return_to})
         return f"{self._base}/user_management/sessions/logout?{query}"
+
+    # --- invitation emails -----------------------------------------------------
+    # https://workos.com/docs/reference/authkit/invitation/send
+    # WorkOS sends the email; acceptance happens in getmatics (the signed-in user's
+    # verified email must match), so only the id is kept, never the WorkOS token.
+
+    async def _post(self, path: str, body: dict | None = None) -> httpx.Response:
+        url = f"{self._base}{path}"
+        headers = {"Authorization": f"Bearer {self._api_key}"}
+        if self._http is not None:
+            return await self._http.post(url, json=body or {}, headers=headers)
+        async with httpx.AsyncClient(timeout=15) as http:
+            return await http.post(url, json=body or {}, headers=headers)
+
+    async def send_invitation(self, email: str, expires_in_days: int) -> str | None:
+        """Ask WorkOS to email an invitation. Returns its id, or None when WorkOS is
+        not configured or refused (the caller then offers the copy link)."""
+        if not self._api_key:
+            return None
+        try:
+            resp = await self._post(
+                "/user_management/invitations",
+                {"email": email, "expires_in_days": expires_in_days},
+            )
+        except httpx.HTTPError:
+            return None
+        if resp.status_code not in (200, 201):
+            return None
+        return resp.json().get("id")
+
+    async def revoke_invitation(self, invitation_id: str) -> None:
+        if not self._api_key or not invitation_id:
+            return
+        try:
+            await self._post(f"/user_management/invitations/{invitation_id}/revoke")
+        except httpx.HTTPError:
+            pass

@@ -43,6 +43,7 @@ from getmatics.integrations.models import (
     Integration,
 )
 from getmatics.sync import planner
+from getmatics.tenancy import permissions
 
 log = logging.getLogger(__name__)
 
@@ -237,16 +238,19 @@ async def _connection_out(user_id: uuid.UUID, workspace_id: uuid.UUID) -> Connec
         async with tenant_session(user_id) as session:
             integration, accounts = await service.get_connection(session, workspace_id)
             manage = await service.can_manage(session, workspace_id)
+            role = await permissions.workspace_role(session, workspace_id)
     except service.NotFound as exc:
         raise HTTPException(404, "Workspace not found") from exc
     i: Integration | None = integration
+    # Client viewers see that data is connected, not whose Google login it is.
+    internal = permissions.can(role, "view_integrations")
     return ConnectionOut(
         workspace_id=workspace_id,
         configured=get_settings().google_ads_configured,
         missing_settings=get_settings().google_ads_missing_settings,
         can_manage=manage,
         status=i.status.value if i else "not_connected",
-        google_email=i.external_user_email if i else None,
+        google_email=i.external_user_email if i and internal else None,
         connected_at=i.connected_at if i else None,
         accounts_refreshed_at=i.accounts_refreshed_at if i else None,
         last_error=i.last_error if i else None,
