@@ -137,6 +137,13 @@ async def test_analyst_limited_to_own_workspace_inside_one_organization():
         # In their own workspace an analyst may read but not manage.
         assert (await analyst.get(f"/api/workspaces/{ws_two}/sync")).status_code == 200
         assert (await analyst.post(f"/api/workspaces/{ws_two}/sync")).status_code == 403
+        hist = {"account": "111-000-0011", "paused": True}
+        r = await analyst.post(f"/api/workspaces/{ws_two}/sync/history", json=hist)
+        assert r.status_code == 403
+        r = await analyst.post(f"/api/workspaces/{ws_data}/sync/history", json=hist)
+        assert r.status_code == 404
+        r = await analyst.post(f"/api/workspaces/{ws_two}/sync/jobs/{uuid.uuid4()}/retry")
+        assert r.status_code == 403
         assert (await analyst.get(f"/api/workspaces/{ws_two}/targets")).status_code == 200
         r = await analyst.put(f"/api/workspaces/{ws_two}/targets", json={"target_roas": 3})
         assert r.status_code == 403

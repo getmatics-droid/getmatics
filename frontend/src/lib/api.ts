@@ -67,14 +67,31 @@ export interface Me {
   organizations: Organization[];
 }
 
-export type SyncState = "waiting" | "importing" | "up_to_date" | "attention";
+export type SyncState = "waiting" | "importing" | "partial" | "up_to_date" | "attention";
+export type RecentState = "current" | "updating" | "behind" | "failed" | "blocked" | "waiting";
+export type HistoryState = "complete" | "importing" | "incomplete" | "paused" | "failed" | "waiting";
 
 export interface ReportCoverage {
   report: string;
   title: string;
+  kind: string;
+  applies: boolean;
+  requested_from: string;
   first_date: string | null;
   last_date: string | null;
   last_synced_at: string | null;
+  state: HistoryState | "not_applicable";
+}
+
+export interface FailedJob {
+  id: string;
+  report: string;
+  title: string;
+  kind: string;
+  date_from: string;
+  date_to: string;
+  finished_at: string | null;
+  error: string | null;
 }
 
 export interface AccountSync {
@@ -84,6 +101,9 @@ export interface AccountSync {
   time_zone: string | null;
   history_months: number;
   state: SyncState;
+  recent: { state: RecentState; detail: string };
+  history: { state: HistoryState; detail: string; paused: boolean; complete_reports: number; applicable_reports: number };
+  failed_jobs: FailedJob[];
   progress: number;
   target_from: string;
   data_from: string | null;
@@ -99,6 +119,8 @@ export interface AccountSync {
 export interface SyncStatus {
   workspace_id: string;
   can_manage: boolean;
+  connection: string | null;
+  summary: { state: SyncState | "none"; importing: boolean; message: string };
   operations_today: number;
   operation_limit: number;
   accounts: AccountSync[];
@@ -247,6 +269,16 @@ export const api = {
         method: "POST",
       },
     ),
+  retrySyncJob: (workspaceId: string, jobId: string) =>
+    request<SyncStatus>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/sync/jobs/${encodeURIComponent(jobId)}/retry`,
+      { method: "POST" },
+    ),
+  setHistoryPaused: (workspaceId: string, account: string, paused: boolean) =>
+    request<SyncStatus>(`/api/workspaces/${encodeURIComponent(workspaceId)}/sync/history`, {
+      method: "POST",
+      body: JSON.stringify({ account, paused }),
+    }),
   aiConnections: (workspaceId: string) =>
     request<AiConnections>(
       `/api/workspaces/${encodeURIComponent(workspaceId)}/ai-connections`,

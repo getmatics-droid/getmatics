@@ -183,43 +183,89 @@ function importedFrom(wsId, a) {
   return addDays(iso(today), -Math.max(3, Math.round(days * p)));
 }
 
+// Demo sync extras: once imported, the second account shows a failed history import
+// (retry clears it) and the history import can be paused and resumed.
+const syncExtras = {};
+function extras(wsId) {
+  return (syncExtras[wsId] ??= { retried: false, paused: {} });
+}
+
 function syncOut(wsId) {
   const p = progressOf(wsId);
   const done = p >= 100;
+  const ex = extras(wsId);
+  const accounts = selected(wsId).map((a, i) => {
+    const ap = Math.min(100, p * (1 - i * 0.12) + (done ? 100 : 0));
+    const from = importedFrom(wsId, a);
+    const to = addDays(iso(today), -1);
+    const target = addDays(iso(today), -Math.round(a.history_months * 30.4));
+    const failing = done && i === 1 && !ex.retried;
+    const paused = Boolean(ex.paused[a.customer_id]);
+    const reports = REPORTS.filter((r) => r[2] !== "entity").map(([report, title, kind], ri) => {
+      const has = ap > ri * 9;
+      const short = (failing || paused) && report === "keyword_daily";
+      const applies = !(report === "asset_group_daily" && i === 1);
+      return {
+        report,
+        title,
+        kind,
+        applies,
+        requested_from: target,
+        first_date: has ? (short ? addDays(to, -89) : from) : null,
+        last_date: has ? to : null,
+        last_synced_at: has ? new Date().toISOString() : null,
+        state: !applies ? "not_applicable" : short ? (failing ? "failed" : "paused") : ap >= 100 ? "complete" : has ? "importing" : "waiting",
+      };
+    });
+    const applicable = reports.filter((r) => r.applies);
+    const complete = applicable.filter((r) => r.state === "complete").length;
+    const failed_jobs = failing
+      ? [{ id: "job-kw-1", report: "keyword_daily", title: "Keyword performance", kind: "backfill", date_from: addDays(to, -270), date_to: addDays(to, -90), finished_at: new Date(Date.now() - 3600e3).toISOString(), error: "Google Ads API error (HTTP 500: INTERNAL_ERROR)" }]
+      : [];
+    const history = ap < 100
+      ? { state: p > 0 ? "importing" : "waiting", detail: p > 0 ? `${complete} of ${applicable.length} reports reach the start date; importing.` : "Starts after the first recent import." }
+      : failing
+        ? { state: "failed", detail: "1 history import failed. Retry them below." }
+        : paused
+          ? { state: "paused", detail: `Paused at ${complete} of ${applicable.length} reports. Recent data keeps syncing.` }
+          : { state: "complete", detail: `Every report reaches the requested start date (${a.history_months} months).` };
+    const recent = p > 0 ? (ap < 100 && p < 30 ? { state: "updating", detail: "Refreshing the latest days." } : { state: "current", detail: "The latest days are imported." }) : { state: "waiting", detail: "Nothing has been imported yet." };
+    const acctState = failing ? "attention" : p === 0 ? "waiting" : ap < 100 ? "importing" : paused ? "partial" : "up_to_date";
+    return {
+      customer_id: a.customer_id,
+      name: a.name,
+      currency_code: "USD",
+      time_zone: "America/New_York",
+      history_months: a.history_months,
+      state: acctState,
+      recent,
+      history: { ...history, paused, complete_reports: complete, applicable_reports: applicable.length },
+      progress: Math.round(ap),
+      target_from: target,
+      data_from: p > 0 ? from : null,
+      data_to: p > 0 ? to : null,
+      last_synced_at: p > 0 ? new Date(Date.now() - (done ? 2 * 3600e3 : 60e3)).toISOString() : null,
+      queued: ap >= 100 ? 0 : 6,
+      running: ap >= 100 ? 0 : 1,
+      failed: failed_jobs.length,
+      errors: failed_jobs.map((f) => `${f.title}: ${f.error}`),
+      failed_jobs,
+      reports,
+    };
+  });
+  const order = ["attention", "waiting", "importing", "partial", "up_to_date"];
+  const worst = accounts.length ? accounts.map((a) => a.state).sort((x, y) => order.indexOf(x) - order.indexOf(y))[0] : "none";
+  const n = accounts.filter((a) => a.state === worst).length;
+  const of = `${n} of ${accounts.length} account${accounts.length === 1 ? "" : "s"}`;
+  const message = { attention: `${of} ${n === 1 ? "needs" : "need"} attention.`, waiting: `${of} waiting for the first import.`, importing: `Importing: ${of}.`, partial: `${of}: recent data or history is incomplete.`, up_to_date: "Recent data is current and history is complete.", none: "No ad accounts selected." }[worst];
   return {
     workspace_id: wsId,
     can_manage: true,
+    connection: state.conns[wsId].status,
+    summary: { state: worst, importing: accounts.some((a) => a.state === "importing" || a.state === "waiting"), message },
     operations_today: Math.round(19 * selected(wsId).length * Math.min(1, p / 100 + 0.2)),
     operation_limit: 15000,
-    accounts: selected(wsId).map((a, i) => {
-      const ap = Math.min(100, p * (1 - i * 0.12) + (done ? 100 : 0));
-      const from = importedFrom(wsId, a);
-      const to = addDays(iso(today), -1);
-      return {
-        customer_id: a.customer_id,
-        name: a.name,
-        currency_code: "USD",
-        time_zone: "America/New_York",
-        history_months: a.history_months,
-        state: ap >= 100 ? "up_to_date" : p > 0 ? "importing" : "waiting",
-        progress: Math.round(ap),
-        target_from: addDays(iso(today), -Math.round(a.history_months * 30.4)),
-        data_from: p > 0 ? from : null,
-        data_to: p > 0 ? to : null,
-        last_synced_at: p > 0 ? new Date(Date.now() - (done ? 2 * 3600e3 : 60e3)).toISOString() : null,
-        queued: ap >= 100 ? 0 : 6,
-        running: ap >= 100 ? 0 : 1,
-        failed: 0,
-        errors: [],
-        reports: REPORTS.filter((r) => r[2] !== "entity").map(([report, title], ri) => ({
-          report,
-          title,
-          first_date: ap > ri * 9 ? from : null,
-          last_date: ap > ri * 9 ? to : null,
-          last_synced_at: ap > ri * 9 ? new Date().toISOString() : null,
-        })),
-      };
-    }),
+    accounts,
   };
 }
 
@@ -548,6 +594,15 @@ async function api(req, res, url) {
     return json(res, targetsOut(ws));
   }
   if (rest === "/targets") return json(res, targetsOut(ws));
+  if (/^\/sync\/jobs\/[^/]+\/retry$/.test(rest)) {
+    extras(ws).retried = true;
+    return json(res, syncOut(ws));
+  }
+  if (rest === "/sync/history") {
+    const b = await body(req);
+    extras(ws).paused[b.account] = b.paused;
+    return json(res, syncOut(ws));
+  }
   if (rest === "/sync") return json(res, syncOut(ws));
   if (rest === "/reports") return json(res, REPORTS.map(([name, title, kind]) => ({ name, title, kind })));
   if (rest.startsWith("/reports/")) {

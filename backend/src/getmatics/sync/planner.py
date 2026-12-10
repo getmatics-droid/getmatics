@@ -118,6 +118,8 @@ async def account_channels(session: AsyncSession, account_id: uuid.UUID) -> set[
 async def enqueue_next_backfill(
     session: AsyncSession, account: AdAccount, report: Report, today: date
 ) -> bool:
+    if account.history_paused:
+        return False
     cov = (await coverage_for(session, account.id)).get(report.name)
     if cov is None:
         return False
@@ -181,12 +183,28 @@ async def plan(
                 queued += await enqueue(session, account, report, "recent", recent_from, today)
                 queued += await enqueue_next_backfill(session, account, report, today)
             months = dates.monthly_range(today, account.history_months)
-            if months:
+            if months and not account.history_paused:
                 for report in MONTHLY_REPORTS:
                     existing = cov.get(report.name)
                     if existing is None or existing[0] > months[0]:
                         queued += await enqueue(session, account, report, "monthly", *months)
     log.info("sync planned", extra={"mode": mode, "jobs": queued})
+    return queued
+
+
+async def queue_history(session: AsyncSession, account: AdAccount) -> int:
+    """Queue the next history chunk of every report (after resuming the import)."""
+    today = dates.account_today(account.time_zone)
+    queued = 0
+    for report in DAILY_REPORTS:
+        queued += await enqueue_next_backfill(session, account, report, today)
+    months = dates.monthly_range(today, account.history_months)
+    if months and not account.history_paused:
+        cov = await coverage_for(session, account.id)
+        for report in MONTHLY_REPORTS:
+            existing = cov.get(report.name)
+            if existing is None or existing[0] > months[0]:
+                queued += await enqueue(session, account, report, "monthly", *months)
     return queued
 
 
