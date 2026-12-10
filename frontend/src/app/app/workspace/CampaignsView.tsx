@@ -8,6 +8,7 @@ import { handleError } from "@/lib/session";
 import { IconAlert, IconChevronDown } from "@/components/icons";
 import { Range } from "@/components/RangePicker";
 import { Chip, Note, Segmented, Skeleton } from "@/components/ui";
+import { EmptyState, ErrorState } from "@/components/states";
 
 type Level = "campaigns" | "ad_groups" | "keywords" | "search_terms" | "products" | "asset_groups";
 
@@ -44,6 +45,7 @@ export function CampaignsView({ workspaceId, range, account, head }: { workspace
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const latest = useRef("");
+  const [retry, setRetry] = useState(0);
   const lv = LEVELS.find((l) => l.value === level)!;
 
   useEffect(() => {
@@ -72,7 +74,7 @@ export function CampaignsView({ workspaceId, range, account, head }: { workspace
       })
       .catch((err) => latest.current === key && setError(handleError(err, "Could not load this list.")))
       .finally(() => latest.current === key && setLoading(false));
-  }, [workspaceId, level, sort, debounced, limit, range.start, range.end, account, lv.search]);
+  }, [workspaceId, level, sort, debounced, limit, range.start, range.end, account, lv.search, retry]);
 
   const rows = env?.results ?? [];
   const multiCurrency = env !== null && !env.currency;
@@ -110,29 +112,27 @@ export function CampaignsView({ workspaceId, range, account, head }: { workspace
           />
         </div>
         {error && (
-          <Note tone="bad" icon={<IconAlert />} title="Couldn't load">
-            {error}
-          </Note>
+          <ErrorState title="Couldn't load this list" message={error} onRetry={() => setRetry((n) => n + 1)} />
         )}
         {env?.warnings.map((w) => (
           <Note key={w} icon={<IconAlert />}>
             {w}
           </Note>
         ))}
-        <section className={`card ${loading && env ? "stale" : ""}`} style={{ overflow: "hidden" }}>
-          {!env ? (
-            <div style={{ padding: 20 }} className="stack">
+        <section hidden={!env && !!error} className={`card ${loading && env ? "stale" : ""}`} style={{ overflow: "hidden" }}>
+          {!env && error ? null : !env ? (
+            <div style={{ padding: 20 }} className="stack" aria-busy="true">
+              <span className="sr-only">Loading…</span>
               {Array.from({ length: 6 }, (_, i) => (
                 <Skeleton key={i} h={30} />
               ))}
             </div>
           ) : filtered.length === 0 ? (
-            <div className="empty">
-              <h2>Nothing here for this period</h2>
-              <p>{query ? "No names match your search." : `No ${lv.label.toLowerCase()} had impressions or spend in this period.`}</p>
-            </div>
+            <EmptyState title="Nothing here for this period">
+              {query ? "No names match your search." : `No ${lv.label.toLowerCase()} had impressions or spend in this period.`}
+            </EmptyState>
           ) : (
-            <div className="table-wrap">
+            <div className="table-wrap scroll">
               <table className="data">
                 <thead>
                   <tr>

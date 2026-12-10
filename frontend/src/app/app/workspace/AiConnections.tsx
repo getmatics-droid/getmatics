@@ -3,6 +3,7 @@
 import { ReactNode, useCallback, useEffect, useState } from "react";
 import { IconChat, IconCheck, IconLink, IconLock } from "@/components/icons";
 import { Chip, Empty, Note, Skeleton } from "@/components/ui";
+import { ErrorState } from "@/components/states";
 import { AiConnection, AiConnections as Connections, api } from "@/lib/api";
 import { ago, fmtDay } from "@/lib/format";
 
@@ -164,13 +165,12 @@ export function AiConnections({ workspaceId, head }: { workspaceId: string; head
           </div>
           {error && (
             <div className="card-pad">
-              <Note tone="bad" title="Could not load connections">
-                {error}
-              </Note>
+              <ErrorState title="Could not load connections" message={error} onRetry={() => void load()} />
             </div>
           )}
           {!data && !error && (
-            <div className="card-pad">
+            <div className="card-pad" aria-busy="true">
+              <span className="sr-only">Loading…</span>
               <Skeleton h={44} />
             </div>
           )}

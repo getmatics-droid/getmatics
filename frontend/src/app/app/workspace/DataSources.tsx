@@ -12,7 +12,8 @@ import { ago, daysBetween, fmtDateTime, fmtDay, historyLabel, iso } from "@/lib/
 import { handleError } from "@/lib/session";
 import { CONNECTION, HISTORY_STATE, RECENT_STATE, SYNC_STATE } from "@/lib/status";
 import { IconAlert, IconCampaigns, IconCheckCircle, IconChevronRight, IconRefresh } from "@/components/icons";
-import { Chip, Note, Progress } from "@/components/ui";
+import { Chip, Note, Progress, Tone } from "@/components/ui";
+import { SOURCES } from "@/lib/modules";
 import { AccountPicker } from "./AccountPicker";
 import { ServerSetupNote } from "./Setup";
 
@@ -476,7 +477,38 @@ export function DataSources({
             </div>
           )}
         </section>
+
+        <IntegrationCatalog googleLabel={label} googleTone={tone} />
       </div>
     </>
+  );
+}
+
+/** Every source the product knows about. Planned ones are labelled and have no buttons. */
+function IntegrationCatalog({ googleLabel, googleTone }: { googleLabel: string; googleTone: Tone }) {
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>All integrations</h2>
+        <span className="xsmall muted">Only connected sources feed numbers</span>
+      </div>
+      <div className="catalog">
+        {SOURCES.map((src) => (
+          <div key={src.id} className={`catalog-item ${src.status}`}>
+            <div className="spread">
+              <strong>{src.name}</strong>
+              {src.status === "available" ? (
+                <Chip tone={googleTone} dot>
+                  {googleLabel}
+                </Chip>
+              ) : (
+                <Chip>Planned</Chip>
+              )}
+            </div>
+            <span className="small muted">{src.provides}</span>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }

@@ -189,7 +189,7 @@ export function ConversionMapping({ workspaceId, onSaved }: { workspaceId: strin
           Suggested from Google&apos;s categories. Check them and save: until then, cost per lead and lead counts stay unavailable.
         </p>
       )}
-      <div className="table-wrap">
+      <div className="table-wrap scroll">
         <table className="data">
           <thead>
             <tr>

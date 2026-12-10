@@ -4,9 +4,10 @@ import { ReactNode, useEffect, useMemo, useState } from "react";
 import { AccountSync, api, ReportInfo } from "@/lib/api";
 import { fmtDay, fmtRange } from "@/lib/format";
 import { handleError } from "@/lib/session";
-import { IconAlert, IconDownload, IconReports } from "@/components/icons";
+import { IconDownload, IconReports } from "@/components/icons";
 import { Range } from "@/components/RangePicker";
-import { Chip, Note, Skeleton } from "@/components/ui";
+import { Chip, Note } from "@/components/ui";
+import { ErrorState, LoadingState } from "@/components/states";
 
 const GROUPS: { title: string; names: string[] }[] = [
   { title: "Performance by day", names: ["campaign_daily", "ad_group_daily", "ad_daily", "keyword_daily", "search_term_daily"] },
@@ -39,13 +40,15 @@ export function ReportsPanel({
 }) {
   const [reports, setReports] = useState<ReportInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
+    setError(null);
     api
       .reports(workspaceId)
       .then(setReports)
       .catch((err) => setError(handleError(err, "Could not load reports.")));
-  }, [workspaceId]);
+  }, [workspaceId, retry]);
 
   const byName = useMemo(() => Object.fromEntries((reports ?? []).map((r) => [r.name, r])), [reports]);
   const accountName = accounts.find((a) => a.customer_id === account)?.name ?? account;
@@ -58,14 +61,10 @@ export function ReportsPanel({
           Opens in Excel or Google Sheets. Money is in each account&apos;s currency; dates are the account&apos;s own reporting days.
         </Note>
         {error && (
-          <Note tone="bad" icon={<IconAlert />} title="Could not load reports">
-            {error}
-          </Note>
+          <ErrorState title="Could not load reports" message={error} onRetry={() => setRetry((n) => n + 1)} />
         )}
         {!reports && !error && (
-          <div className="card" style={{ padding: 20 }}>
-            <Skeleton h={160} />
-          </div>
+          <LoadingState variant="list" rows={4} label="Loading reports" />
         )}
         {reports &&
           GROUPS.map((group) => {

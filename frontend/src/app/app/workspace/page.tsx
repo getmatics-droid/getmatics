@@ -5,10 +5,13 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { api, GoogleAdsConnection, SyncStatus, Workspace } from "@/lib/api";
 import { ago } from "@/lib/format";
 import { handleError, useMe } from "@/lib/session";
-import { AppShell, FullPageLoading, PageHead, Tab, TABS, visibleTabs } from "@/components/AppShell";
-import { IconAlert, IconCheckCircle, IconInfo } from "@/components/icons";
+import { AppShell, FullPageLoading, PageHead, Tab, TABS, visibleTabs, workspaceHref } from "@/components/AppShell";
+import { IconAlert, IconCheckCircle } from "@/components/icons";
 import { presetRange, Preset, Range, RangePicker } from "@/components/RangePicker";
 import { AccountFilter, Note } from "@/components/ui";
+import { NeedsConnectionState, ReconnectState, StaleState } from "@/components/states";
+
+const STALE_AFTER_MS = 30 * 3600 * 1000;
 import { AiConnections } from "./AiConnections";
 import { CampaignsView } from "./CampaignsView";
 import { Dashboard } from "./Dashboard";
@@ -169,32 +172,34 @@ function WorkspacePage() {
     </PageHead>
   );
 
+  const connectHref = api.googleAdsConnectUrl(workspace.id);
+  const canManage = conn.can_manage;
   const notConnectedNote =
     tab !== "data" && tab !== "settings" && conn.status === "not_connected" ? (
       <div style={{ marginBottom: 16 }}>
-        <Note
-          tone="neutral"
-          icon={<IconInfo />}
-          title="Google Ads is not connected yet"
-          action={
-            conn.can_manage ? (
-              <a className="btn btn-primary btn-sm" href={api.googleAdsConnectUrl(workspace.id)}>
-                Connect
-              </a>
-            ) : undefined
-          }
-        >
-          {conn.can_manage ? "Nothing to show until data is imported." : "Ask a manager or admin to connect it. Nothing to show until then."}
-        </Note>
+        <NeedsConnectionState href={connectHref} canManage={canManage} />
       </div>
     ) : null;
 
   const reconnectNote =
     tab !== "data" && conn.status === "needs_reconnect" ? (
       <div style={{ marginBottom: 16 }}>
-        <Note tone="bad" icon={<IconAlert />} title="Google Ads needs reconnecting" action={<a className="btn btn-primary btn-sm" href={api.googleAdsConnectUrl(workspace.id)}>Reconnect</a>}>
-          Data stopped refreshing{lastSync ? ` ${ago(lastSync)}` : ""}.
-        </Note>
+        <ReconnectState href={connectHref} canManage={canManage} since={lastSync} />
+      </div>
+    ) : null;
+
+  // Stale: connected, nothing importing, but the newest import is older than 30 hours.
+  const staleNote =
+    tab !== "data" && tab !== "settings" && conn.status === "connected" && !importing && lastSync && Date.now() - new Date(lastSync).getTime() > STALE_AFTER_MS ? (
+      <div style={{ marginBottom: 16 }}>
+        <StaleState
+          lastSynced={lastSync}
+          action={
+            <a className="btn btn-secondary btn-sm" href={workspaceHref(workspace.id, "data")}>
+              Data sources
+            </a>
+          }
+        />
       </div>
     ) : null;
 
@@ -209,6 +214,7 @@ function WorkspacePage() {
     <AppShell me={me} workspace={workspace} tab={tab} attention={{ data: needsAttention }} wide={tab === "dashboard" || tab === "insights" || tab === "campaigns"}>
       {notConnectedNote}
       {reconnectNote}
+      {staleNote}
       {tab === "dashboard" && (
         <Dashboard workspaceId={workspace.id} range={range} setRange={setRange} account={account} setAccount={setAccount} head={head} importing={importing} canEditGoals={workspace.capabilities.includes("manage")} />
       )}

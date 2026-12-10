@@ -19,6 +19,8 @@ const ROOT = fileURLToPath(new URL("../out/", import.meta.url));
 const PORT = Number(process.env.PORT ?? 4000);
 const SCENARIO = process.env.DEMO ?? "new";
 const IMPORT_SECONDS = Number(process.env.IMPORT_SECONDS ?? 45);
+// DEMO_STALE=1: last import 3 days ago (shows the "Data may be out of date" state).
+const STALE = process.env.DEMO_STALE === "1";
 
 // ---------- fixture ----------
 
@@ -299,7 +301,7 @@ function syncOut(wsId) {
       target_from: target,
       data_from: p > 0 ? from : null,
       data_to: p > 0 ? to : null,
-      last_synced_at: p > 0 ? new Date(Date.now() - (done ? 2 * 3600e3 : 60e3)).toISOString() : null,
+      last_synced_at: p > 0 ? new Date(Date.now() - (done ? (STALE ? 72 : 2) * 3600e3 : 60e3)).toISOString() : null,
       queued: ap >= 100 ? 0 : 6,
       running: ap >= 100 ? 0 : 1,
       failed: failed_jobs.length,
