@@ -28,6 +28,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 
+from getmatics import audit
 from getmatics.auth import tokens
 from getmatics.auth.routes import current_user_id, session_user_id
 from getmatics.config import get_settings
@@ -276,6 +277,13 @@ async def decide(
             redirect_uri=redirect_uri,
             code_challenge=req["cc"],
         )
+        await audit.record(
+            s,
+            "ai_connection.granted",
+            actor=user_id,
+            workspace_id=workspace_id,
+            target=client.client_name,
+        )
     log.info(
         "ai connection approved",
         extra={"user_id": str(user_id), "workspace_id": str(workspace_id), "client": client.kind},
@@ -448,5 +456,12 @@ async def delete_connection(connection_id: uuid.UUID, user_id: UserId) -> Respon
         raise HTTPException(404, "Connection not found")
     async with system_session() as s:
         await service.revoke_connection(s, connection_id)
+        await audit.record(
+            s,
+            "ai_connection.revoked",
+            actor=user_id,
+            workspace_id=connection.workspace_id,
+            target=connection.client_name,
+        )
     log.info("ai connection revoked", extra={"user_id": str(user_id)})
     return Response(status_code=204)

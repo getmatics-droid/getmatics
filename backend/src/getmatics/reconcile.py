@@ -45,10 +45,13 @@ from getmatics.integrations.models import (
     IntegrationCredential,
     IntegrationStatus,
 )
+from getmatics.metrics.service import format_customer_id
 from getmatics.sync import dates, planner
 from getmatics.sync import tables as t
+from getmatics.sync.export import safe_cell
 from getmatics.sync.reports import DAILY_REPORTS, REPORTS, Report, _metrics, g
 from getmatics.sync.worker import PROVIDER, _merge
+from getmatics.tenancy.models import Workspace
 
 EXACT = ("impressions", "clicks", "cost_micros")
 CONVERSION = ("conversions", "conversions_value", "all_conversions", "all_conversions_value")
@@ -115,6 +118,7 @@ class Result:
     summaries: list[Summary] = field(default_factory=list)
     differences: list[Difference] = field(default_factory=list)
     operations: int = 0
+    warnings: list[str] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -270,7 +274,8 @@ async def _count_operations(n: int) -> None:
 
 async def _accounts(workspace_id: uuid.UUID | None, customer_id: int | None):
     stmt = (
-        select(AdAccount, Integration, IntegrationCredential)
+        select(AdAccount, Integration, IntegrationCredential, Workspace.name)
+        .join(Workspace, Workspace.id == AdAccount.workspace_id)
         .join(Integration, Integration.id == AdAccount.integration_id)
         .join(IntegrationCredential, IntegrationCredential.integration_id == Integration.id)
         .where(
@@ -304,8 +309,18 @@ async def run(
     result = Result()
     reports = reports or DAILY_REPORTS
     tokens: dict[uuid.UUID, str] = {}
-    for account, integration, credential in await _accounts(workspace_id, customer_id):
-        label = account.name or str(account.customer_id)
+    rows = await _accounts(workspace_id, customer_id)
+    seen: dict[int, list[str]] = {}
+    for account, _, _, ws_name in rows:
+        seen.setdefault(account.customer_id, []).append(ws_name)
+    for cid, names in seen.items():
+        if len(names) > 1:
+            result.warnings.append(
+                f"Account {format_customer_id(cid)} is selected in {len(names)} workspaces "
+                f"({', '.join(names)}): it is imported and checked once per workspace."
+            )
+    for account, integration, credential, ws_name in rows:
+        label = f"{format_customer_id(account.customer_id)} ({ws_name})"
         today = dates.account_today(account.time_zone, now)
         account_periods = list(periods or []) + [preset(p, today) for p in presets or []]
         cov = await coverage(account.id)
@@ -404,22 +419,24 @@ def write_csv(result: Result, path: str) -> None:
         w = csv.DictWriter(f, fieldnames=fields)
         w.writeheader()
         for d in result.differences:
-            w.writerow(d.row())
+            w.writerow({k: safe_cell(v) for k, v in d.row().items()})
 
 
 def print_summary(result: Result, out=sys.stdout) -> None:
     print(
-        f"{'account':24} {'period':14} {'report':24} {'keys':>6} {'match':>6} "
+        f"{'account (workspace)':36} {'period':22} {'report':24} {'keys':>6} {'match':>6} "
         f"{'exact!':>6} {'conv~':>6}  note",
         file=out,
     )
     for s in result.summaries:
         print(
-            f"{s.account[:24]:24} {s.period[:14]:14} {s.report[:24]:24} {s.keys:>6} "
+            f"{s.account[:36]:36} {s.period[:22]:22} {s.report[:24]:24} {s.keys:>6} "
             f"{s.matched:>6} {s.exact_mismatches:>6} {s.conversion_mismatches:>6}  "
             f"{s.coverage_note}",
             file=out,
         )
+    for w in result.warnings:
+        print(f"\nWARNING: {w}", file=out)
     print(f"\nGoogle Ads API operations used: {result.operations}", file=out)
     print(
         "RESULT: impressions, clicks and cost match exactly."

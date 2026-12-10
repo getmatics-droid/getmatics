@@ -143,3 +143,13 @@ def test_cli_summary_and_csv(tmp_path):
     buf = io.StringIO()
     reconcile.print_summary(res, buf)
     assert "some impressions, clicks or cost differ" in buf.getvalue()
+
+
+async def test_account_selected_in_two_workspaces_is_flagged(client, google):  # noqa: F811
+    from test_google_ads import CLIENT_A
+
+    await _setup(client, google, history_months=1)
+    await _setup(client, google, history_months=1)
+    result = await reconcile.run(google, [_period(7)], reports=[], customer_id=CLIENT_A)
+    assert any("is selected in" in w and "workspaces" in w for w in result.warnings)
+    assert all("(" in s.account for s in result.summaries)  # workspace shown per line

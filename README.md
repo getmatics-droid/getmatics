@@ -270,6 +270,16 @@ uv run ruff check . && uv run ruff format --check .
 start without the WorkOS settings and a 32+ character `SESSION_SECRET`. Use a separate
 Neon branch and WorkOS environment for each.
 
+## Security
+
+Controls and the tests that prove them are listed in
+[docs/security-checklist.md](docs/security-checklist.md). In short: an audit log
+(`audit_events`, readable by organization owners and admins at
+`GET /api/organizations/{id}/audit-events`), per-minute rate limits on the OAuth and
+MCP endpoints, CSV cells that could run as spreadsheet formulas written as text, and
+forwarded headers trusted only from `FORWARDED_ALLOW_IPS` (127.0.0.1 in the image,
+`*` in docker compose for dev tunnels).
+
 ## Tenant isolation
 
 Every tenant table has Row Level Security enabled and forced. Each request runs in a

@@ -30,6 +30,7 @@ from getmatics.logging_setup import configure_logging
 from getmatics.mcp_service import tools
 from getmatics.oauth import SCOPE
 from getmatics.oauth.service import check_access_token
+from getmatics.ratelimit import MCP_LIMITS, RateLimitMiddleware
 
 INSTRUCTIONS = """\
 getmatics answers questions about the user's Google Ads performance from data it has
@@ -123,7 +124,7 @@ def create_app() -> Starlette:
     settings = get_settings()
     configure_logging(settings.log_level)
     mcp = build_server()
-    return mcp.streamable_http_app(
+    app = mcp.streamable_http_app(
         streamable_http_path="/mcp",
         # Stateless JSON responses: any Cloud Run instance can answer any request.
         stateless_http=True,
@@ -131,6 +132,8 @@ def create_app() -> Starlette:
         # Every request carries a bearer token, so DNS rebinding cannot reach data.
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
+    app.add_middleware(RateLimitMiddleware, limits=MCP_LIMITS)
+    return app
 
 
 app = create_app()
