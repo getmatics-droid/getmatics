@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from getmatics.integrations import service as integrations_service
 from getmatics.integrations.models import IntegrationStatus
-from getmatics.metrics import quality, service, targets
+from getmatics.metrics import goals, quality, service, targets
 from getmatics.sync import dates
 from getmatics.sync import tables as t
 
@@ -206,6 +206,22 @@ async def sync_health(session: AsyncSession, scope: service.Scope) -> dict[str, 
     }
 
 
+async def _any_goal(session: AsyncSession, scope: service.Scope) -> bool:
+    return bool((await targets.get(session, scope.workspace_id))["is_set"])
+
+
+# Goal lines that become insights when they fall behind (budget pace has its own rule).
+_GOAL_METRIC = {
+    "monthly_leads": "conversions",
+    "target_cpl": "cost_per_conversion",
+    "monthly_conversions": "conversions",
+    "monthly_conversion_value": "conversions_value",
+    "monthly_clicks": "clicks",
+    "target_cpc": "avg_cpc",
+    "growth_pct": "conversions",
+}
+
+
 async def gather(
     session: AsyncSession, scope: service.Scope, today: date | None = None
 ) -> dict[str, Any]:
@@ -233,6 +249,8 @@ async def gather(
         "data_quality": _plain(summary["data_quality"]),
         "warnings": summary["warnings"],
     }
+    if out["targets"].get("objective") != "not_set" or await _any_goal(session, scope):
+        out["goals"] = _plain(await goals.progress(session, scope))
     if summary["totals"] is None:
         return out
 
@@ -1146,6 +1164,39 @@ def _alerts(ctx: _Ctx, campaigns: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 basis="target",
                 target={"name": "monthly_budget", "label": "Monthly budget", "value": budget},
             )
+    g = ctx.inp.get("goals") or {}
+    for gl in g.get("lines") or []:
+        if gl["key"] not in _GOAL_METRIC or gl["state"] not in ("off_track", "at_risk"):
+            continue
+        fmt = {"money": f.money, "count": f.num, "ratio": f.x, "pct": lambda v: f"{v:.1f}%"}[
+            gl["unit"]
+        ]
+        shown = gl["projected"] if gl["projected"] is not None else gl["actual"]
+        when = "on pace for" if gl["projected"] is not None else "at"
+        add(
+            f"goal_{gl['key']}",
+            "warning" if gl["state"] == "off_track" else "info",
+            f"Behind your goal: {gl['label'][0].lower()}{gl['label'][1:]}",
+            f"Month to date you are {when} {fmt(shown)} against your goal of {fmt(gl['target'])}.",
+            action="Review the campaigns that cost most per result, or adjust the goal in "
+            "Settings if it no longer fits.",
+            metrics=[_GOAL_METRIC[gl["key"]]],
+            confidence="medium",
+            basis="target",
+            target={"name": gl["key"], "label": gl["label"], "value": gl["target"]},
+        )
+    if ctx.objective == "leads" and g and not g.get("outcomes_mapped"):
+        add(
+            "map_conversions",
+            "info",
+            "Tell us which conversions are leads",
+            "Your goal is leads, but Google Ads counts every conversion action the same. "
+            "Cost per lead and lead counts stay unavailable until the actions are mapped.",
+            action="Map your conversion actions in Settings, Goals.",
+            metrics=["conversions"],
+            confidence="high",
+            basis="target",
+        )
     limited = [c for c in campaigns if c["budget_limited"]]
     if limited and ctx.enough:
         names = ", ".join(c["campaign"] for c in limited[:3])

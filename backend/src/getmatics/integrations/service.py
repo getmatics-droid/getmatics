@@ -432,6 +432,7 @@ class AccountChoice:
 
 def _owned_tables():
     """Tables whose rows belong to one ad account and carry its workspace id."""
+    import getmatics.metrics.goals  # noqa: F401  (registers conversion_outcomes)
     import getmatics.sync.tables  # noqa: F401  (registers the data tables)
 
     return [
