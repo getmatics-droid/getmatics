@@ -19,7 +19,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import sys
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -27,25 +27,40 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from getmatics.integrations.models import Integration, IntegrationStatus
-from getmatics.metrics import service
+from getmatics.metrics import quality, service, targets
+from getmatics.sync import dates
+from getmatics.sync import tables as t
 
 # --- thresholds (shown to people under "How insights are worked out") ------------
 
 RULES = {
+    "min_conversions": 15,  # default sample for a firm conclusion; workspace targets override
+    "conversion_lag_days": quality.LATE_CONVERSION_DAYS,
     "zero_conversion_min_share": 0.05,  # a campaign needs >= 5% of spend to be flagged ...
     "zero_conversion_cpa_multiple": 2.0,  # ... and >= 2x the account's cost per conversion
+    "zero_conversion_clicks_high": 100,  # clicks without a conversion for high confidence
+    "zero_conversion_clicks_medium": 30,
     "low_efficiency_min_share": 0.10,  # low ROAS / high CPA flags need >= 10% of spend
     "low_roas_ratio": 0.5,  # ROAS under half the account's ROAS
     "high_cpa_ratio": 2.0,  # cost per conversion over 2x the account's
+    "below_target_ratio": 0.8,  # ROAS under 80% of target (or CPA over target / 0.8)
     "top_min_share": 0.05,
     "top_ratio": 1.2,  # ROAS >= 1.2x the account's (or CPA <= account / 1.2)
-    "critical_waste_share": 0.15,  # waste >= 15% of all spend is critical
+    "critical_waste_share": 0.15,  # spend without conversions >= 15% of all spend
     "budget_lost_is": 0.15,  # Search IS lost to budget
     "rank_lost_is": 0.40,  # Search IS lost to ad rank
     "spend_up_pct": 15.0,
     "efficiency_down_pct": 15.0,
     "cpa_up_pct": 25.0,
     "conversions_down_pct": 25.0,
+    "cpc_up_pct": 20.0,
+    "ctr_down_pct": 20.0,
+    "conversion_rate_down_pct": 20.0,
+    "trend_min_clicks": 100,
+    "trend_min_impressions": 1000,
+    "tracking_gap_days": 3,  # last days with spend and no conversions ...
+    "tracking_gap_min_daily": 1.0,  # ... after >= 1 conversion a day before them
+    "budget_pace_over": 1.1,  # month on pace for > 110% of the monthly budget
     "segment_min_share": 0.10,  # devices, days
     "country_min_share": 0.05,
     "hour_min_share": 0.02,
@@ -55,24 +70,47 @@ RULES = {
 }
 
 RULE_TEXT = [
-    "A campaign is wasting budget when it took at least 5% of spend and at least twice the "
-    "account's cost per conversion without converting, or took at least 10% of spend at "
-    "under half the account's ROAS (or over twice its cost per conversion).",
-    "Estimated waste is all spend of non-converting campaigns, plus for low-return "
-    "campaigns the spend above what the account average needs for the same result.",
-    "A campaign is above the account average when it took at least 5% of spend at 1.2x or better the "
-    "account's ROAS (or cost per conversion).",
-    "Waste of 15% or more of all spend is critical.",
-    "Spend up 15% or more while ROAS fell (or cost per conversion rose) 15% or more versus "
-    "the previous period is critical.",
-    "Search terms, keywords and products are flagged when they spent at least one average "
-    "conversion's cost without converting.",
-    "Devices, countries, days and hours are flagged when they carry a meaningful share of "
-    "spend at under 60% of the account's efficiency.",
+    "Campaigns are judged against your targets when you set them (Insights > Targets), "
+    "otherwise against the account's own average, and each insight says which.",
+    "Firm conclusions need at least 15 conversions in the period (changeable in Targets). "
+    "Below that, insights say there is too little data and never claim a loss.",
+    "Recommendations cover enabled campaigns only; paused or removed campaigns with spend "
+    "in the period are listed as history.",
+    "Spend without conversions is observed spend in the period, not a guaranteed saving. "
+    "Spend above the account average (or target) is an estimate.",
+    "A campaign is flagged when it took at least 5% of spend and twice the account's cost "
+    "per conversion without converting, or at least 10% of spend at under half the "
+    "account's ROAS (or over twice its cost per conversion), or misses your target by 20%.",
+    "A campaign is a best relative performer when it took at least 5% of spend at 1.2x "
+    "or better the account's ROAS (or cost per conversion); with a target, it must meet it.",
+    "More budget is suggested only for enabled campaigns with enough conversions that lose "
+    "Search impressions to budget, and only meet your target when one is set.",
+    "Changes against the previous period are less certain when the period includes the "
+    "last 14 days, because Google still records late conversions.",
+    "Advice follows each campaign's bidding strategy: Smart Bidding and Performance Max "
+    "ignore bid adjustments for devices, locations and hours.",
     "All conversions and values are Google-reported: not verified sales, revenue, customers or profit.",
 ]
 
 SEVERITY = ["critical", "warning", "opportunity", "info", "good", "none"]
+CONFIDENCE = ["high", "medium", "low"]
+SOURCE_NOTE = "Google Ads, imported by getmatics (account time zone, Google-reported conversions)"
+
+VALUE_BIDDING = {"TARGET_ROAS", "MAXIMIZE_CONVERSION_VALUE"}
+CPA_BIDDING = {"TARGET_CPA", "MAXIMIZE_CONVERSIONS"}
+SMART_BIDDING = VALUE_BIDDING | CPA_BIDDING
+MANUAL_BIDDING = {"MANUAL_CPC", "ENHANCED_CPC", "MANUAL_CPM", "MANUAL_CPV"}
+BIDDING_NAMES = {
+    "TARGET_ROAS": "Target ROAS",
+    "MAXIMIZE_CONVERSION_VALUE": "Maximize conversion value",
+    "TARGET_CPA": "Target CPA",
+    "MAXIMIZE_CONVERSIONS": "Maximize conversions",
+    "MANUAL_CPC": "Manual CPC",
+    "ENHANCED_CPC": "Enhanced CPC",
+    "TARGET_SPEND": "Maximize clicks",
+    "TARGET_IMPRESSION_SHARE": "Target impression share",
+}
+
 
 # --- data sources (questions light up as these are connected) --------------------
 
@@ -144,14 +182,55 @@ def _month_back(d: date) -> date:
     return prev_last.replace(day=min(d.day, prev_last.day))
 
 
+def account_today(scope: service.Scope) -> date:
+    """Today in the ad accounts' time zone (the earliest, when they differ), so that
+    "yesterday" and "last month" are complete days for every account."""
+    days = [dates.account_today(a.time_zone) for a in scope.accounts]
+    return min(days) if days else datetime.now(UTC).date()
+
+
+async def sync_health(session: AsyncSession, scope: service.Scope) -> dict[str, Any]:
+    """Failed imports in the last 48 hours and the connection state. Error texts stay
+    out: they can carry details from Google that people don't need here."""
+    since = datetime.now(UTC) - timedelta(hours=48)
+    failed = (
+        await session.execute(
+            select(t.sync_jobs.c.report)
+            .where(
+                t.sync_jobs.c.ad_account_id.in_(scope.ids),
+                t.sync_jobs.c.status == "failed",
+                t.sync_jobs.c.finished_at >= since,
+            )
+            .distinct()
+        )
+    ).scalars()
+    connection = await session.scalar(
+        select(Integration.status).where(
+            Integration.workspace_id == scope.workspace_id, Integration.provider == "google_ads"
+        )
+    )
+    return {
+        "failed_reports": sorted(failed),
+        "connection": str(connection.value) if connection is not None else None,
+    }
+
+
 async def gather(
     session: AsyncSession, scope: service.Scope, today: date | None = None
 ) -> dict[str, Any]:
     """Every figure build() needs, as plain JSON-able values."""
-    yesterday = (today or date.today()) - timedelta(days=1)
+    today = today or account_today(scope)
+    yesterday = today - timedelta(days=1)
     ps, pe = _prev(scope.start, scope.end)
     summary = await service.compare(session, scope, ps, pe)
     out: dict[str, Any] = {
+        "today": today.isoformat(),
+        "targets": _plain(
+            targets.for_insights(
+                await targets.get(session, scope.workspace_id), summary["currency"]
+            )
+        ),
+        "sync": await sync_health(session, scope),
         "currency": summary["currency"],
         "period": _plain(summary["period"]),
         "previous_period": _plain(summary["previous_period"]),
@@ -167,6 +246,12 @@ async def gather(
         return out
 
     prev_scope = dataclasses.replace(scope, start=ps, end=pe)
+    daily: dict[str, dict[str, float]] = {}
+    for r in _rows(await service.trend(session, scope, "day")):
+        d = daily.setdefault(r["period"], {"cost": 0.0, "conversions": 0.0, "clicks": 0.0})
+        for k in d:
+            d[k] += _f(r.get(k))
+    out["daily"] = [{"date": k, **v} for k, v in sorted(daily.items())]
     rank = service.ranked
     out["campaigns"] = _rows(await rank(session, scope, "campaign", limit=service.MAX_LIMIT))
     out["campaigns_prev"] = _rows(
@@ -281,6 +366,11 @@ def _vs(p: float | None, label: str) -> str:
     return "" if p is None else f" ({'+' if p >= 0 else ''}{p:.0f}% {label})"
 
 
+def _cap(text: str) -> str:
+    """Capitalise the first letter only ("ROAS 2x" stays "ROAS 2x")."""
+    return text[:1].upper() + text[1:]
+
+
 def _s(n: float) -> str:
     return "" if abs(n - 1) < 1e-9 else "s"
 
@@ -343,11 +433,37 @@ class _Ctx:
         self.cost = _cur(t, "cost") or 0.0
         self.conv = _cur(t, "conversions") or 0.0
         self.value = _cur(t, "conversions_value") or 0.0
+        self.clicks = _cur(t, "clicks") or 0.0
         self.roas = _div(self.value, self.cost)
         self.cpa = _div(self.cost, self.conv)
-        self.use_value = self.value > 0
+        tg = inp.get("targets") or {}
+        self.targets = tg
+        self.objective = tg.get("objective") or "not_set"
+        self.min_conv = int(tg.get("min_conversions") or RULES["min_conversions"])
+        # Lead businesses are judged by cost per conversion even when values are set.
+        self.use_value = self.value > 0 and self.objective != "leads"
+        self.target_roas = tg.get("target_roas") if self.use_value else None
+        self.target_cpa = tg.get("target_cpa") if not self.use_value else None
+        self.has_target = bool(self.target_roas or self.target_cpa)
+        self.basis = "target" if self.has_target else "account_average"
+        self.enough = self.conv >= self.min_conv
         self.tracking_missing = self.cost > 0 and self.conv == 0
         self.connected = set(inp.get("connected") or [])
+        period = inp.get("period") or {}
+        self.start, self.end = period.get("start"), period.get("end")
+        self.lag_days = 0
+        if inp.get("today") and self.start and self.end:
+            today = date.fromisoformat(inp["today"])
+            s, e = date.fromisoformat(self.start), date.fromisoformat(self.end)
+            lag_from = today - timedelta(days=RULES["conversion_lag_days"] - 1)
+            last = min(e, today - timedelta(days=1))
+            self.lag_days = max(0, (last - max(s, lag_from)).days + 1)
+        dq = inp.get("data_quality") or {}
+        self.coverage_notes = [
+            w
+            for w in dq.get("warnings") or []
+            if "missing" in w or "import" in w or "last synced" in w
+        ]
 
     # efficiency helpers: higher is better for both modes
     def eff(self, cost: float, conv: float, value: float) -> float | None:
@@ -360,6 +476,37 @@ class _Ctx:
     def overall_eff(self) -> float | None:
         return self.eff(self.cost, self.conv, self.value)
 
+    @property
+    def target_eff(self) -> float | None:
+        if self.target_roas:
+            return self.target_roas
+        return 1 / self.target_cpa if self.target_cpa else None
+
+    @property
+    def benchmark(self) -> float | None:
+        """What campaigns are judged against: the target, else the account average."""
+        return self.target_eff if self.has_target else self.overall_eff
+
+    @property
+    def benchmark_label(self) -> str:
+        if self.target_roas:
+            return f"your target ROAS {self.fmt.x(self.target_roas)}"
+        if self.target_cpa:
+            return f"your target cost per conversion {self.fmt.money(self.target_cpa)}"
+        return f"the account average ({self.overall_label})"
+
+    @property
+    def target_used(self) -> dict[str, Any] | None:
+        if self.target_roas:
+            return {"name": "target_roas", "label": "Target ROAS", "value": self.target_roas}
+        if self.target_cpa:
+            return {
+                "name": "target_cpa",
+                "label": "Target cost per conversion",
+                "value": self.target_cpa,
+            }
+        return None
+
     def eff_label(self, cost: float, conv: float, value: float) -> str:
         if self.use_value:
             return f"ROAS {self.fmt.x(_div(value, cost))}"
@@ -369,11 +516,125 @@ class _Ctx:
     def overall_label(self) -> str:
         return self.eff_label(self.cost, self.conv, self.value)
 
+    def confidence(
+        self, conv: float | None = None, clicks: float | None = None, lag: bool = False
+    ) -> str:
+        """How much the evidence supports a conclusion: conversions for efficiency
+        verdicts, clicks without a conversion for zero-conversion verdicts."""
+        if conv:
+            level = 0 if conv >= 2 * self.min_conv else 1 if conv >= self.min_conv else 2
+        elif clicks is not None:
+            level = (
+                0
+                if clicks >= RULES["zero_conversion_clicks_high"]
+                else 1
+                if clicks >= RULES["zero_conversion_clicks_medium"]
+                else 2
+            )
+        else:
+            level = 2
+        if self.coverage_notes or (lag and self.lag_days):
+            level = min(2, level + 1)
+        return CONFIDENCE[level]
+
+    def limitations(self, conv: float | None = None, lag: bool = False) -> list[str]:
+        out = []
+        if conv is not None and 0 < conv < self.min_conv:
+            out.append(
+                f"Only {self.fmt.num(conv)} conversion{_s(conv)}: below the minimum of "
+                f"{self.min_conv} for a firm conclusion."
+            )
+        if lag and self.lag_days:
+            out.append(
+                f"The last {self.lag_days} day{_s(self.lag_days)} of this period may still "
+                "gain late conversions."
+            )
+        if not self.has_target and self.objective != "traffic":
+            out.append("Judged against the account average, not a business target.")
+        out += self.coverage_notes
+        return out
+
+
+def _record(
+    ctx: _Ctx,
+    id_: str,
+    severity: str,
+    title: str,
+    explanation: str,
+    *,
+    action: str | None = None,
+    metrics: list[str] | None = None,
+    evidence: list[dict[str, Any]] | None = None,
+    entity: dict[str, Any] | None = None,
+    impact: dict[str, Any] | None = None,
+    confidence: str = "medium",
+    basis: str = "observed",
+    limitations: list[str] | None = None,
+    target: dict[str, Any] | None = None,
+    link: dict[str, Any] | None = None,
+    items: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """One insight with every field the guidelines ask for. Low confidence never
+    produces a critical insight."""
+    if confidence == "low" and severity == "critical":
+        severity = "warning"
+    return {
+        "id": id_,
+        "severity": severity,
+        "title": title,
+        "detail": explanation,
+        "why": explanation,
+        "explanation": explanation,
+        "action": action,
+        "metrics": metrics or [],
+        "evidence": evidence or [],
+        "entity": entity or {"type": "account", "name": "Selected ad accounts"},
+        "period": {"start": ctx.start, "end": ctx.end},
+        "impact": impact,
+        "source": SOURCE_NOTE,
+        "confidence": confidence,
+        "basis": basis,
+        "target": target,
+        "limitations": limitations or [],
+        "link": link,
+        "items": items or [],
+    }
+
+
+def _observed(ctx: _Ctx, amount: float) -> dict[str, Any]:
+    return {
+        "kind": "observed_spend",
+        "amount": round(amount, 2),
+        "text": f"{ctx.fmt.money(amount)} spent in this period without conversions. "
+        "Not a guaranteed saving.",
+    }
+
+
+def _estimated(ctx: _Ctx, amount: float) -> dict[str, Any]:
+    return {
+        "kind": "estimated_excess",
+        "amount": round(amount, 2),
+        "text": f"About {ctx.fmt.money(amount)} more than {ctx.benchmark_label} needs for "
+        "the same result (estimate).",
+    }
+
+
+def _campaign_entity(c: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "type": "campaign",
+        "id": c.get("campaign_id"),
+        "name": c["campaign"],
+        "account": c["account"],
+        "status": c.get("status"),
+        "bidding_strategy": c.get("bidding_strategy"),
+    }
+
 
 def _classify(ctx: _Ctx) -> list[dict[str, Any]]:
     out = []
     f = ctx.fmt
     prev = {(r["account"], r.get("campaign_id")): r for r in ctx.inp.get("campaigns_prev", [])}
+    bench = ctx.benchmark
     for r in ctx.inp.get("campaigns", []):
         cost, conv, value = (
             _f(r.get("cost")),
@@ -382,24 +643,39 @@ def _classify(ctx: _Ctx) -> list[dict[str, Any]]:
         )
         if cost <= 0:
             continue
+        clicks = _f(r.get("clicks"))
+        status = r.get("status") or "UNKNOWN"
+        active = status in ("ENABLED", "UNKNOWN")
         share = cost / ctx.cost if ctx.cost else 0
-        verdict, reasons, wasted, severity = "ok", [], 0.0, "none"
+        verdict, issue, label, reasons, wasted = "ok", None, None, [], 0.0
         eff = ctx.eff(cost, conv, value)
         if ctx.tracking_missing:
             verdict = "unknown"
         elif conv == 0:
             floor = max(
                 RULES["zero_conversion_min_share"] * ctx.cost,
-                RULES["zero_conversion_cpa_multiple"] * (ctx.cpa or 0),
+                RULES["zero_conversion_cpa_multiple"] * (ctx.target_cpa or ctx.cpa or 0),
             )
             if cost >= floor:
-                verdict, wasted = "wasting", cost
+                verdict, issue, wasted = "wasting", "no_conversions", cost
                 reasons.append(
                     f"Spent {f.money(cost)} ({f.pct(share)} of spend) with no conversions."
                 )
-        elif share >= RULES["low_efficiency_min_share"]:
+        elif ctx.has_target and share >= RULES["top_min_share"] and eff is not None and bench:
+            if eff < RULES["below_target_ratio"] * bench:
+                verdict, issue = "wasting", "below_target"
+                wasted = (
+                    max(0.0, cost - value / ctx.target_roas)
+                    if ctx.target_roas
+                    else max(0.0, cost - conv * (ctx.target_cpa or 0))
+                )
+                reasons.append(
+                    f"{_cap(ctx.eff_label(cost, conv, value))} against "
+                    f"{ctx.benchmark_label}, on {f.pct(share)} of spend."
+                )
+        elif not ctx.has_target and share >= RULES["low_efficiency_min_share"]:
             if ctx.use_value and ctx.roas and (value / cost) < RULES["low_roas_ratio"] * ctx.roas:
-                verdict = "wasting"
+                verdict, issue = "wasting", "below_average"
                 wasted = max(0.0, cost - value / ctx.roas)
                 reasons.append(
                     f"ROAS {f.x(value / cost)} against {f.x(ctx.roas)} for the account, "
@@ -408,7 +684,7 @@ def _classify(ctx: _Ctx) -> list[dict[str, Any]]:
             elif (
                 not ctx.use_value and ctx.cpa and (cost / conv) > RULES["high_cpa_ratio"] * ctx.cpa
             ):
-                verdict = "wasting"
+                verdict, issue = "wasting", "below_average"
                 wasted = max(0.0, cost - conv * ctx.cpa)
                 reasons.append(
                     f"Cost per conversion {f.money(cost / conv)} against "
@@ -419,28 +695,36 @@ def _classify(ctx: _Ctx) -> list[dict[str, Any]]:
             and conv > 0
             and share >= RULES["top_min_share"]
             and eff is not None
-            and ctx.overall_eff
-            and eff >= RULES["top_ratio"] * ctx.overall_eff
+            and bench
+            and eff >= (bench if ctx.has_target else RULES["top_ratio"] * bench)
         ):
-            verdict, severity = "top", "good"
+            verdict = "top"
+            label = "Meets your target" if ctx.has_target else "Best relative performer"
             reasons.append(
-                f"{ctx.eff_label(cost, conv, value).capitalize()} against "
-                f"{ctx.overall_label} for the account."
+                f"{_cap(ctx.eff_label(cost, conv, value))} against {ctx.benchmark_label}."
             )
-        if verdict == "wasting":
+        confidence = (
+            ctx.confidence(clicks=clicks) if issue == "no_conversions" else ctx.confidence(conv)
+        )
+        severity = "none"
+        if verdict == "top":
+            severity = "good"
+        elif verdict == "wasting":
             severity = (
-                "critical" if wasted >= RULES["critical_waste_share"] * ctx.cost else "warning"
+                "critical"
+                if issue == "no_conversions" and wasted >= RULES["critical_waste_share"] * ctx.cost
+                else "warning"
             )
+            if confidence == "low":
+                severity = "warning" if issue == "no_conversions" else "info"
         bl = r.get("search_budget_lost_impression_share")
         rl = r.get("search_rank_lost_impression_share")
         budget_limited = (
             bl is not None
             and bl >= RULES["budget_lost_is"]
-            and verdict in ("top", "ok")
-            and conv > 0
-            and eff is not None
-            and ctx.overall_eff is not None
-            and eff >= ctx.overall_eff
+            and active
+            and verdict == "top"
+            and conv >= ctx.min_conv
         )
         p = prev.get((r["account"], r.get("campaign_id")), {})
         out.append(
@@ -450,9 +734,12 @@ def _classify(ctx: _Ctx) -> list[dict[str, Any]]:
                 "campaign_id": r.get("campaign_id"),
                 "campaign": r.get("campaign") or str(r.get("campaign_id")),
                 "channel": r.get("channel"),
-                "status": r.get("status"),
+                "status": status,
+                "active": active,
+                "bidding_strategy": r.get("bidding_strategy"),
                 "daily_budget": r.get("daily_budget"),
                 "cost": cost,
+                "clicks": clicks,
                 "conversions": conv,
                 "conversions_value": value,
                 "roas": _div(value, cost),
@@ -463,7 +750,11 @@ def _classify(ctx: _Ctx) -> list[dict[str, Any]]:
                 "previous_cost": _f(p.get("cost")) if p else None,
                 "previous_conversions": _f(p.get("conversions")) if p else None,
                 "verdict": verdict,
+                "issue": issue,
+                "label": label,
+                "basis": ctx.basis,
                 "severity": severity,
+                "confidence": confidence,
                 "budget_limited": budget_limited,
                 "wasted": round(wasted, 2),
                 "reasons": reasons,
@@ -495,22 +786,80 @@ def _weak_segments(ctx: _Ctx, segs: list[dict[str, Any]], min_share: float) -> l
     return out
 
 
-def _alerts(ctx: _Ctx, campaigns: list[dict[str, Any]], wasted: float) -> list[dict[str, Any]]:
+def _smart_share(campaigns: list[dict[str, Any]]) -> float:
+    """Share of enabled campaigns' spend under Smart Bidding or Performance Max."""
+    active = [c for c in campaigns if c["active"]]
+    total = sum(c["cost"] for c in active)
+    smart = sum(
+        c["cost"]
+        for c in active
+        if c.get("bidding_strategy") in SMART_BIDDING or c.get("channel") == "PERFORMANCE_MAX"
+    )
+    return smart / total if total else 0.0
+
+
+def _campaign_action(c: dict[str, Any]) -> str:
+    """What to review for a campaign below target or average, by its bidding strategy."""
+    strategy = c.get("bidding_strategy")
+    name = BIDDING_NAMES.get(strategy or "", (strategy or "").replace("_", " ").title())
+    if c.get("channel") == "PERFORMANCE_MAX" and strategy not in SMART_BIDDING:
+        return (
+            "Review its asset groups and listing groups, and consider a target ROAS or target "
+            "CPA so it bids less for clicks that don't convert."
+        )
+    if strategy in VALUE_BIDDING:
+        return (
+            f"It uses {name}: raise its target ROAS or lower its budget so Google bids "
+            "less for low-value clicks. Check its weakest ad groups and products."
+        )
+    if strategy in CPA_BIDDING:
+        return (
+            f"It uses {name}: lower its target CPA or its budget so Google bids less for "
+            "clicks that don't convert. Check its weakest ad groups."
+        )
+    if strategy in MANUAL_BIDDING:
+        return (
+            f"It uses {name}: lower bids on its weakest keywords or ad groups, or lower its budget."
+        )
+    if strategy:
+        return (
+            f"It uses {name}, which doesn't bid for conversions: consider a conversion-based "
+            "strategy once tracking is reliable, or lower its budget."
+        )
+    return "Lower its budget or tighten its targeting; check its weakest ad groups and products."
+
+
+def _alerts(ctx: _Ctx, campaigns: list[dict[str, Any]]) -> list[dict[str, Any]]:
     f, t = ctx.fmt, ctx.t
     alerts: list[dict[str, Any]] = []
 
-    def add(id_, severity, title, detail, metrics, action=None):
-        alerts.append(
-            {
-                "id": id_,
-                "severity": severity,
-                "title": title,
-                "detail": detail,
-                "metrics": metrics,
-                "action": action,
-            }
-        )
+    def add(*a, **kw):
+        alerts.append(_record(ctx, *a, **kw))
 
+    def has(id_: str) -> bool:
+        return any(a["id"] == id_ for a in alerts)
+
+    sync = ctx.inp.get("sync") or {}
+    if sync.get("connection") in ("needs_reconnect", "error") or sync.get("failed_reports"):
+        reports = sync.get("failed_reports") or []
+        add(
+            "sync_failed",
+            "warning",
+            "Data import needs attention",
+            (
+                "Google Ads needs to be reconnected, so new data isn't being imported."
+                if sync.get("connection") == "needs_reconnect"
+                else f"{len(reports)} report{_s(len(reports))} failed to import in the last "
+                "48 hours. Recent figures may be missing (missing is not zero)."
+                if reports
+                else "Google Ads refused the last import."
+            ),
+            action="Open Data sources and press Sync now, or reconnect Google Ads.",
+            evidence=[{"label": "Failed reports", "value": ", ".join(reports)}] if reports else [],
+            confidence="high",
+            basis="observed",
+            link={"tab": "data"},
+        )
     if ctx.tracking_missing:
         add(
             "no_conversions",
@@ -518,15 +867,47 @@ def _alerts(ctx: _Ctx, campaigns: list[dict[str, Any]], wasted: float) -> list[d
             "No conversions recorded",
             f"{f.money(ctx.cost)} spent and Google reports no conversions. Check that "
             "conversion tracking works before judging any campaign.",
-            ["conversions", "cost_per_conversion"],
-            "Check conversion tracking in Google Ads (Goals > Conversions).",
+            action="Check conversion tracking in Google Ads (Goals > Conversions).",
+            metrics=["conversions", "cost_per_conversion"],
+            evidence=[{"label": "Spend", "value": f.money(ctx.cost)}],
+            confidence="high",
+            basis="observed",
         )
+    daily = ctx.inp.get("daily") or []
+    gap = RULES["tracking_gap_days"]
+    if not ctx.tracking_missing and len(daily) > gap + 6:
+        last, before = daily[-gap:], daily[:-gap]
+        avg_before = sum(d["conversions"] for d in before) / len(before)
+        if (
+            all(d["cost"] > 0 and d["conversions"] == 0 for d in last)
+            and avg_before >= RULES["tracking_gap_min_daily"]
+        ):
+            add(
+                "tracking_anomaly",
+                "warning",
+                "Conversions stopped suddenly",
+                f"No conversions on the last {gap} days with spend ({last[0]['date']} to "
+                f"{last[-1]['date']}), after {f.num(avg_before)} a day before. Tracking may "
+                "have broken, or late conversions haven't arrived yet.",
+                action="Check that the conversion tags still fire (Goals > Conversions > "
+                "Diagnostics) and that the website or form didn't change.",
+                metrics=["conversions"],
+                evidence=[
+                    {"label": d["date"], "value": f"{f.money(d['cost'])}, 0 conv."} for d in last
+                ],
+                confidence="medium",
+                basis="previous_period",
+                limitations=["Recent days can still gain late conversions."],
+            )
+
     cost_up = _pct(t, "cost")
     roas_ch = _pct(t, "roas") if ctx.use_value else None
     cpa_ch = _pct(t, "cost_per_conversion")
     eff_down = (roas_ch is not None and roas_ch <= -RULES["efficiency_down_pct"]) or (
         not ctx.use_value and cpa_ch is not None and cpa_ch >= RULES["efficiency_down_pct"]
     )
+    trend_conf = ctx.confidence(ctx.conv, lag=True)
+    trend_lims = ctx.limitations(ctx.conv, lag=True)
     if cost_up is not None and cost_up >= RULES["spend_up_pct"] and eff_down and ctx.conv > 0:
         what = (
             f"ROAS {f.change(roas_ch)}"
@@ -538,50 +919,144 @@ def _alerts(ctx: _Ctx, campaigns: list[dict[str, Any]], wasted: float) -> list[d
             "critical",
             "Spending more, getting less back",
             f"Spend {f.change(cost_up)} while {what} versus the previous period.",
-            ["cost", "roas" if ctx.use_value else "cost_per_conversion"],
-            "See which campaigns grew spend on the Insights page.",
+            action="See which campaigns grew spend in the recommendations.",
+            metrics=["cost", "roas" if ctx.use_value else "cost_per_conversion"],
+            evidence=[
+                {"label": "Spend", "value": f.change(cost_up)},
+                {"label": "ROAS" if ctx.use_value else "Cost per conversion", "value": what},
+            ],
+            confidence=trend_conf,
+            basis="previous_period",
+            limitations=trend_lims,
+            link={"tab": "campaigns"},
         )
-    if wasted > 0 and ctx.cost:
-        share = wasted / ctx.cost
-        n = sum(1 for c in campaigns if c["verdict"] == "wasting")
+    flagged = [c for c in campaigns if c["verdict"] == "wasting"]
+    no_conv = [c for c in flagged if c["issue"] == "no_conversions"]
+    unconverted = sum(c["cost"] for c in no_conv)
+    if unconverted > 0 and ctx.cost:
+        share = unconverted / ctx.cost
+        paused = [c for c in no_conv if not c["active"]]
+        clicks = sum(c["clicks"] for c in no_conv)
         add(
-            "wasted_spend",
+            "spend_without_conversions",
             "critical" if share >= RULES["critical_waste_share"] else "warning",
-            f"{f.money(wasted)} likely wasted",
-            f"{f.pct(share)} of spend went to {n} campaign{'s' if n != 1 else ''} with "
-            "no conversions or a return well below the account.",
-            ["cost"],
-            "Review the campaigns wasting budget.",
+            f"{f.money(unconverted)} spent without conversions",
+            f"{f.pct(share)} of spend went to {len(no_conv)} campaign{_s(len(no_conv))} "
+            "that recorded no conversions in this period"
+            + (f" ({len(paused)} already paused)." if paused else "."),
+            action="Review the campaigns below.",
+            metrics=["cost"],
+            evidence=[
+                {"label": c["campaign"], "value": f.money(c["cost"]), "status": c["status"]}
+                for c in no_conv
+            ],
+            impact=_observed(ctx, unconverted),
+            confidence=ctx.confidence(clicks=clicks),
+            basis="threshold",
+            limitations=[
+                "Conversions Google records later, or conversions that aren't tracked, "
+                "would change this."
+            ]
+            + ctx.coverage_notes,
+            link={"tab": "campaigns", "filter": "zero_conversions"},
         )
-    if ctx.use_value and ctx.roas is not None and ctx.roas < 1:
+    below = [c for c in flagged if c["issue"] in ("below_target", "below_average")]
+    excess = sum(c["wasted"] for c in below)
+    if below:
         add(
-            "roas_below_one",
-            "warning",
-            "Ads cost more than they bring back",
-            f"ROAS is {f.x(ctx.roas)}: each {f.money(1)} spent returned "
-            f"{f.money(ctx.roas)} in Google-reported value.",
-            ["roas"],
+            "below_benchmark",
+            "warning" if ctx.enough else "info",
+            "Campaigns below your target" if ctx.has_target else "Campaigns well below average",
+            f"{len(below)} campaign{_s(len(below))} returned well below {ctx.benchmark_label}.",
+            action="Review the campaigns below.",
+            metrics=["roas" if ctx.use_value else "cost_per_conversion"],
+            evidence=[
+                {
+                    "label": c["campaign"],
+                    "value": ctx.eff_label(c["cost"], c["conversions"], c["conversions_value"]),
+                }
+                for c in below
+            ],
+            impact=_estimated(ctx, excess) if excess else None,
+            confidence=ctx.confidence(min(c["conversions"] for c in below)),
+            basis=ctx.basis,
+            target=ctx.target_used,
+            limitations=ctx.limitations(min(c["conversions"] for c in below)),
+            link={"tab": "campaigns"},
         )
-    elif ctx.use_value and roas_ch is not None and roas_ch <= -RULES["efficiency_down_pct"]:
-        if not any(a["id"] == "spend_up_return_down" for a in alerts):
-            add(
-                "roas_down",
-                "warning",
-                "ROAS dropped",
-                f"ROAS {f.change(roas_ch)} versus the previous period, to {f.x(ctx.roas)}.",
-                ["roas"],
-            )
+
+    # Account against target. Without a target, a low ROAS is not a loss: values may
+    # not include all revenue, and service businesses often assign low or no values.
+    if ctx.target_roas and ctx.roas is not None and ctx.roas < ctx.target_roas:
+        add(
+            "below_target_roas",
+            "warning" if ctx.enough else "info",
+            "ROAS is below your target",
+            f"ROAS {f.x(ctx.roas)} against your target of {f.x(ctx.target_roas)}.",
+            metrics=["roas"],
+            evidence=[{"label": "ROAS", "value": f.x(ctx.roas)}],
+            confidence=ctx.confidence(ctx.conv),
+            basis="target",
+            target=ctx.target_used,
+            limitations=ctx.limitations(ctx.conv, lag=True),
+        )
+    elif ctx.target_cpa and ctx.cpa is not None and ctx.cpa > ctx.target_cpa:
+        add(
+            "above_target_cpa",
+            "warning" if ctx.enough else "info",
+            "Cost per conversion is above your target",
+            f"Cost per conversion {f.money(ctx.cpa)} against your target of "
+            f"{f.money(ctx.target_cpa)}.",
+            metrics=["cost_per_conversion"],
+            evidence=[{"label": "Cost per conversion", "value": f.money(ctx.cpa)}],
+            confidence=ctx.confidence(ctx.conv),
+            basis="target",
+            target=ctx.target_used,
+            limitations=ctx.limitations(ctx.conv, lag=True),
+        )
+    elif not ctx.has_target and ctx.use_value and ctx.roas is not None and ctx.roas < 1:
+        add(
+            "set_target",
+            "info",
+            f"Set a target to judge ROAS {f.x(ctx.roas)}",
+            f"Each {f.money(1)} spent brought {f.money(ctx.roas)} in Google-reported "
+            "conversion value. Conversion values may not include all revenue, and lead or "
+            "service businesses often use low or no values, so this alone doesn't show "
+            "whether the ads are worth it.",
+            action="Set your objective and a target ROAS or cost per conversion in Targets.",
+            metrics=["roas"],
+            evidence=[{"label": "ROAS", "value": f.x(ctx.roas)}],
+            confidence=ctx.confidence(ctx.conv),
+            basis="observed",
+            limitations=ctx.limitations(ctx.conv),
+            link={"tab": "insights", "section": "targets"},
+        )
     if (
-        cpa_ch is not None
-        and cpa_ch >= RULES["cpa_up_pct"]
-        and not any(a["id"] == "spend_up_return_down" for a in alerts)
+        ctx.use_value
+        and roas_ch is not None
+        and roas_ch <= -RULES["efficiency_down_pct"]
+        and not has("spend_up_return_down")
     ):
+        add(
+            "roas_down",
+            "warning",
+            "ROAS dropped",
+            f"ROAS {f.change(roas_ch)} versus the previous period, to {f.x(ctx.roas)}.",
+            metrics=["roas"],
+            confidence=trend_conf,
+            basis="previous_period",
+            limitations=trend_lims,
+        )
+    if cpa_ch is not None and cpa_ch >= RULES["cpa_up_pct"] and not has("spend_up_return_down"):
         add(
             "cpa_up",
             "warning",
             "Conversions got more expensive",
             f"Cost per conversion {f.change(cpa_ch)} to {f.money(ctx.cpa)}.",
-            ["cost_per_conversion"],
+            metrics=["cost_per_conversion"],
+            confidence=trend_conf,
+            basis="previous_period",
+            limitations=trend_lims,
         )
     conv_ch = _pct(t, "conversions")
     if conv_ch is not None and conv_ch <= -RULES["conversions_down_pct"] and ctx.conv > 0:
@@ -590,19 +1065,113 @@ def _alerts(ctx: _Ctx, campaigns: list[dict[str, Any]], wasted: float) -> list[d
             "warning",
             "Conversions fell",
             f"Conversions {f.change(conv_ch)} versus the previous period.",
-            ["conversions"],
+            metrics=["conversions"],
+            confidence=trend_conf,
+            basis="previous_period",
+            limitations=trend_lims,
         )
+    # Volume and price drivers.
+    cpc_ch, clicks_ch = _pct(t, "avg_cpc"), _pct(t, "clicks")
+    if (
+        cpc_ch is not None
+        and cpc_ch >= RULES["cpc_up_pct"]
+        and ctx.clicks >= RULES["trend_min_clicks"]
+    ):
+        add(
+            "cpc_up",
+            "info",
+            "Clicks got more expensive",
+            f"Average CPC {f.change(cpc_ch)} to {f.money(_cur(t, 'avg_cpc'))}; clicks "
+            f"{f.change(clicks_ch)} and spend {f.change(cost_up)}, so "
+            + (
+                "most of the spend change comes from price, not volume."
+                if clicks_ch is None or abs(cpc_ch) >= abs(clicks_ch)
+                else "most of the spend change comes from more clicks."
+            ),
+            action="Check auction insights and new competitors, and whether bids or targets "
+            "changed.",
+            metrics=["avg_cpc"],
+            evidence=[
+                {"label": "Avg. CPC", "value": f.change(cpc_ch)},
+                {"label": "Clicks", "value": f.change(clicks_ch)},
+                {"label": "Spend", "value": f.change(cost_up)},
+            ],
+            confidence="high" if ctx.clicks >= 10 * RULES["trend_min_clicks"] else "medium",
+            basis="previous_period",
+        )
+    ctr_ch = _pct(t, "ctr")
+    if (
+        ctr_ch is not None
+        and ctr_ch <= -RULES["ctr_down_pct"]
+        and (_cur(t, "impressions") or 0) >= RULES["trend_min_impressions"]
+    ):
+        add(
+            "ctr_down",
+            "info",
+            "Click-through rate fell",
+            f"CTR {f.change(ctr_ch)} to {f.pct(_cur(t, 'ctr'), 2)} versus the previous period.",
+            action="Review ad copy and assets, and search terms that show ads for less "
+            "relevant searches.",
+            metrics=["ctr"],
+            confidence="medium",
+            basis="previous_period",
+        )
+    cr_ch = _pct(t, "conversion_rate")
+    if (
+        cr_ch is not None
+        and cr_ch <= -RULES["conversion_rate_down_pct"]
+        and ctx.clicks >= RULES["trend_min_clicks"]
+        and ctx.conv > 0
+    ):
+        add(
+            "conversion_rate_down",
+            "warning" if ctx.enough else "info",
+            "Conversion rate fell",
+            f"Conversion rate {f.change(cr_ch)} to {f.pct(_cur(t, 'conversion_rate'), 1)}.",
+            action="Check landing pages, forms and checkout, and whether traffic quality "
+            "changed (search terms, placements).",
+            metrics=["conversion_rate"],
+            confidence=trend_conf,
+            basis="previous_period",
+            limitations=trend_lims,
+        )
+    budget = ctx.targets.get("monthly_budget")
+    mtd = (ctx.inp.get("calendar") or {}).get("month_to_date") or {}
+    if budget and mtd.get("totals") and mtd.get("start") and mtd.get("end"):
+        spent = _cur(mtd["totals"], "cost") or 0.0
+        s, e = date.fromisoformat(mtd["start"]), date.fromisoformat(mtd["end"])
+        days_in = ((s.replace(day=28) + timedelta(days=4)).replace(day=1) - s).days
+        pace = spent / ((e - s).days + 1) * days_in
+        if pace > RULES["budget_pace_over"] * budget:
+            add(
+                "budget_pace",
+                "warning",
+                "On pace to go over the monthly budget",
+                f"{f.money(spent)} spent this month so far; at this rate the month ends near "
+                f"{f.money(pace)} against your budget of {f.money(budget)}.",
+                action="Lower daily budgets on the campaigns that return least.",
+                metrics=["cost"],
+                confidence="high",
+                basis="target",
+                target={"name": "monthly_budget", "label": "Monthly budget", "value": budget},
+            )
     limited = [c for c in campaigns if c["budget_limited"]]
-    if limited:
+    if limited and ctx.enough:
         names = ", ".join(c["campaign"] for c in limited[:3])
         add(
             "budget_limited",
-            "opportunity",
-            "Good campaigns are capped by budget",
+            "opportunity" if ctx.has_target else "info",
+            "Campaigns that meet your target are capped by budget"
+            if ctx.has_target
+            else "Best relative performers are capped by budget",
             f"{names} {'loses' if len(limited) == 1 else 'lose'} Search impressions to "
-            "budget while returning at or above the account average.",
-            ["conversions_value" if ctx.use_value else "conversions"],
-            "Move budget from wasting campaigns to these.",
+            f"budget while returning at or above {ctx.benchmark_label}.",
+            action="See the budget recommendation.",
+            metrics=["conversions_value" if ctx.use_value else "conversions"],
+            confidence=ctx.confidence(min(c["conversions"] for c in limited)),
+            basis=ctx.basis,
+            target=ctx.target_used,
+            limitations=ctx.limitations(),
         )
     alerts.sort(key=lambda a: _rank(a["severity"]))
     return alerts
@@ -618,25 +1187,13 @@ def _metric_flags(alerts: list[dict[str, Any]]) -> dict[str, dict[str, str]]:
 
 
 def _recommendations(ctx: _Ctx, campaigns: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Reviews to consider. getmatics never changes the account: every action is advice
+    for a person to check in Google Ads."""
     f = ctx.fmt
     recs: list[dict[str, Any]] = []
 
-    def add(id_, severity, title, why, action, saving=None, gain=False, items=None):
-        recs.append(
-            {
-                "id": id_,
-                "severity": severity,
-                "title": title,
-                "why": why,
-                "action": action,
-                "impact": (
-                    {"kind": "grow" if gain else "save", "amount": round(saving, 2)}
-                    if saving
-                    else None
-                ),
-                "items": items or [],
-            }
-        )
+    def add(*a, **kw):
+        recs.append(_record(ctx, *a, **kw))
 
     if ctx.tracking_missing:
         add(
@@ -644,42 +1201,84 @@ def _recommendations(ctx: _Ctx, campaigns: list[dict[str, Any]]) -> list[dict[st
             "critical",
             "Check conversion tracking",
             f"{f.money(ctx.cost)} spent with no conversions recorded anywhere.",
-            "In Google Ads, open Goals > Conversions and check each primary action shows "
-            "recent conversions. Fix tracking before cutting campaigns.",
+            action="In Google Ads, open Goals > Conversions and check each primary action "
+            "shows recent conversions. Fix tracking before cutting campaigns.",
+            confidence="high",
+            basis="observed",
         )
         return recs
 
-    for c in [c for c in campaigns if c["verdict"] == "wasting"][:6]:
-        if c["conversions"] == 0:
+    for c in [c for c in campaigns if c["verdict"] == "wasting" and c["active"]][:6]:
+        if c["issue"] == "no_conversions":
+            where = (
+                "search terms"
+                if c.get("channel") in (None, "SEARCH")
+                else "placements, audiences or listing groups"
+            )
             action = (
-                "Check its search terms and landing page. If nothing converts within a "
-                "week, pause it and move the budget to a campaign that converts."
+                f"Check its {where}, landing page and conversion actions. If it still "
+                "records no conversions after that, consider pausing it and moving the "
+                "budget to a campaign that converts."
             )
             title = f"Fix or pause “{c['campaign']}”"
+            impact = _observed(ctx, c["cost"])
         else:
-            action = (
-                "Lower its budget, or set a target ROAS / target CPA so Google bids less "
-                "for clicks that don't convert. Check its weakest ad groups and products."
-            )
+            action = _campaign_action(c)
             title = f"Rein in “{c['campaign']}”"
+            impact = _estimated(ctx, c["wasted"]) if c["wasted"] else None
+        if c["confidence"] == "low":
+            title = f"Review “{c['campaign']}”"
         add(
             f"campaign_{c['account']}_{c['campaign_id']}",
             c["severity"],
             title,
             " ".join(c["reasons"]),
-            action,
-            c["wasted"],
+            action=action,
+            evidence=[
+                {"label": "Spend", "value": f.money(c["cost"])},
+                {"label": "Clicks", "value": f.num(c["clicks"])},
+                {"label": "Conversions", "value": f.num(c["conversions"])},
+                {
+                    "label": "Bidding",
+                    "value": BIDDING_NAMES.get(c.get("bidding_strategy") or "", "Unknown"),
+                },
+            ],
+            entity=_campaign_entity(c),
+            impact=impact,
+            confidence=c["confidence"],
+            basis="threshold" if c["issue"] == "no_conversions" else ctx.basis,
+            target=None if c["issue"] == "no_conversions" else ctx.target_used,
+            limitations=ctx.limitations(c["conversions"] or None),
+            link={"tab": "campaigns", "campaign": c["campaign_id"]},
         )
 
     limited = [c for c in campaigns if c["budget_limited"]]
-    if limited:
+    if limited and ctx.enough:
         add(
             "raise_budgets",
-            "opportunity",
-            "Give your best campaigns more budget",
-            "These campaigns convert at or above the account average but lose Search "
-            "impressions because the budget runs out.",
-            "Raise their daily budgets, funded by the savings above.",
+            "opportunity" if ctx.has_target else "info",
+            "Give campaigns that meet your target more budget"
+            if ctx.has_target
+            else "Consider more budget for your best relative performers",
+            f"These enabled campaigns return at or above {ctx.benchmark_label} with enough "
+            "conversions, but lose Search impressions because the budget runs out.",
+            action=(
+                "Raise their daily budgets step by step and check they still meet the target."
+                if ctx.has_target
+                else "Set a target first to confirm they are good for your business; if they "
+                "are, raise their daily budgets step by step."
+            ),
+            entity={"type": "campaigns", "name": ", ".join(c["campaign"] for c in limited[:5])},
+            impact={
+                "kind": "opportunity",
+                "amount": None,
+                "text": "More conversions at a similar cost, if the budget is the only limit.",
+            },
+            confidence=ctx.confidence(min(c["conversions"] for c in limited)),
+            basis=ctx.basis,
+            target=ctx.target_used,
+            limitations=ctx.limitations(),
+            link={"tab": "campaigns"},
             items=[
                 {
                     "label": c["campaign"],
@@ -692,7 +1291,8 @@ def _recommendations(ctx: _Ctx, campaigns: list[dict[str, Any]]) -> list[dict[st
     rank_lost = [
         c
         for c in campaigns
-        if (c["search_rank_lost_impression_share"] or 0) >= RULES["rank_lost_is"]
+        if c["active"]
+        and (c["search_rank_lost_impression_share"] or 0) >= RULES["rank_lost_is"]
         and c["share_of_spend"] >= RULES["top_min_share"]
     ]
     if rank_lost:
@@ -701,8 +1301,11 @@ def _recommendations(ctx: _Ctx, campaigns: list[dict[str, Any]]) -> list[dict[st
             "info",
             "Improve ad rank on Search",
             "These campaigns lose many impressions to ad rank (bids and quality).",
-            "Tighten keyword-to-ad relevance, improve landing pages and ad assets, then "
-            "review bids.",
+            action="Tighten keyword-to-ad relevance, improve landing pages and ad assets, "
+            "then review bids or targets.",
+            confidence="medium",
+            basis="threshold",
+            link={"tab": "campaigns"},
             items=[
                 {
                     "label": c["campaign"],
@@ -712,45 +1315,57 @@ def _recommendations(ctx: _Ctx, campaigns: list[dict[str, Any]]) -> list[dict[st
             ],
         )
 
-    min_cost = ctx.cpa or 0
-    terms = _zero_conv(ctx, ctx.inp.get("search_terms", []), max(min_cost, 0.005 * ctx.cost))
-    if terms:
-        total = sum(_f(r["cost"]) for r in terms)
+    min_cost = ctx.target_cpa or ctx.cpa or 0
+    floor = max(min_cost, 0.005 * ctx.cost)
+
+    def zero_conv_rec(id_, key, label_key, title, noun, action, warn_share, link, detail):
+        rows = _zero_conv(ctx, ctx.inp.get(key, []), floor)
+        if not rows:
+            return
+        total = sum(_f(r["cost"]) for r in rows)
+        clicks = sum(_f(r.get("clicks")) for r in rows)
         add(
-            "negative_keywords",
-            "warning" if total >= 0.03 * ctx.cost else "info",
-            "Add negative keywords",
-            f"{len(terms)} search term{'s' if len(terms) != 1 else ''} spent "
-            f"{f.money(total)} without converting.",
-            "Add the irrelevant ones as negative keywords (exact or phrase).",
-            total,
+            id_,
+            "warning" if total >= warn_share * ctx.cost else "info",
+            title,
+            f"{len(rows)} {noun}{_s(len(rows))} spent {f.money(total)} without converting "
+            "(each at least one average conversion's cost).",
+            action=action,
+            impact=_observed(ctx, total),
+            confidence=ctx.confidence(clicks=clicks),
+            basis="threshold",
+            limitations=["Conversions Google records later would change this."],
+            link=link,
             items=[
-                {
-                    "label": r.get("search_term"),
-                    "detail": f"{f.money(_f(r['cost']))}, {f.num(_f(r.get('clicks')))} clicks, 0 conv.",
-                }
-                for r in sorted(terms, key=lambda r: -_f(r["cost"]))[:10]
+                {"label": label_key(r), "detail": detail(r)}
+                for r in sorted(rows, key=lambda r: -_f(r["cost"]))[:10]
             ],
         )
-    kws = _zero_conv(ctx, ctx.inp.get("keywords", []), max(min_cost, 0.005 * ctx.cost))
-    if kws:
-        total = sum(_f(r["cost"]) for r in kws)
-        add(
-            "pause_keywords",
-            "warning" if total >= 0.05 * ctx.cost else "info",
-            "Pause or lower bids on keywords that don't convert",
-            f"{len(kws)} keyword{'s' if len(kws) != 1 else ''} spent {f.money(total)} "
-            "without converting.",
-            "Pause them, or lower their bids and tighten the match type.",
-            total,
-            items=[
-                {
-                    "label": r.get("keyword"),
-                    "detail": f"{(r.get('match_type') or '').title()} · {r.get('campaign') or ''} · {f.money(_f(r['cost']))}",
-                }
-                for r in sorted(kws, key=lambda r: -_f(r["cost"]))[:10]
-            ],
-        )
+
+    zero_conv_rec(
+        "negative_keywords",
+        "search_terms",
+        lambda r: r.get("search_term"),
+        "Add negative keywords",
+        "search term",
+        "Add the irrelevant ones as negative keywords (exact or phrase).",
+        0.03,
+        {"tab": "reports", "report": "search_terms"},
+        lambda r: f"{f.money(_f(r['cost']))}, {f.num(_f(r.get('clicks')))} clicks, 0 conv.",
+    )
+    zero_conv_rec(
+        "pause_keywords",
+        "keywords",
+        lambda r: r.get("keyword"),
+        "Review keywords that don't convert",
+        "keyword",
+        "Pause them, or lower their bids (manual bidding) and tighten the match type.",
+        0.05,
+        {"tab": "reports", "report": "keywords"},
+        lambda r: (
+            f"{(r.get('match_type') or '').title()} · {r.get('campaign') or ''} · {f.money(_f(r['cost']))}"
+        ),
+    )
     low_qs = [
         r
         for r in ctx.inp.get("keywords", [])
@@ -763,10 +1378,13 @@ def _recommendations(ctx: _Ctx, campaigns: list[dict[str, Any]]) -> list[dict[st
             "quality_score",
             "info",
             "Raise Quality Score on costly keywords",
-            f"{len(low_qs)} keyword{'s' if len(low_qs) != 1 else ''} with Quality Score "
+            f"{len(low_qs)} keyword{_s(len(low_qs))} with Quality Score "
             f"{RULES['low_quality_score']} or less take a real share of spend; low scores "
             "raise what you pay per click.",
-            "Write ads that repeat the keyword and send clicks to the most relevant page.",
+            action="Write ads that repeat the keyword and send clicks to the most relevant page.",
+            confidence="medium",
+            basis="threshold",
+            link={"tab": "reports", "report": "keywords"},
             items=[
                 {
                     "label": r.get("keyword"),
@@ -775,39 +1393,46 @@ def _recommendations(ctx: _Ctx, campaigns: list[dict[str, Any]]) -> list[dict[st
                 for r in low_qs[:10]
             ],
         )
-    prods = _zero_conv(ctx, ctx.inp.get("products", []), max(min_cost, 0.005 * ctx.cost))
-    if prods:
-        total = sum(_f(r["cost"]) for r in prods)
-        add(
-            "products",
-            "warning" if total >= 0.05 * ctx.cost else "info",
-            "Stop paying for products that don't sell",
-            f"{len(prods)} product{'s' if len(prods) != 1 else ''} spent {f.money(total)} "
-            "in Shopping / Performance Max without converting.",
-            "Exclude them or move them to a low-budget listing group; check price and stock.",
-            total,
-            items=[
-                {
-                    "label": r.get("product_title") or r.get("product_item_id"),
-                    "detail": f.money(_f(r["cost"])),
-                }
-                for r in sorted(prods, key=lambda r: -_f(r["cost"]))[:10]
-            ],
-        )
-    for key, label, min_share, how in (
+    zero_conv_rec(
+        "products",
+        "products",
+        lambda r: r.get("product_title") or r.get("product_item_id"),
+        "Review products that get clicks but no conversions",
+        "product",
+        "Exclude them or move them to a low-budget listing group; check price and stock.",
+        0.05,
+        {"tab": "reports", "report": "products"},
+        lambda r: f.money(_f(r["cost"])),
+    )
+
+    smart = _smart_share(campaigns) >= 0.5
+    for key, label, min_share, manual_how, smart_how in (
         (
             "devices",
             "device",
             RULES["segment_min_share"],
-            "Lower bids for it (Search) or review the mobile landing page.",
+            "Lower its bid adjustment, or review the landing page on that device.",
+            "Most spend uses Smart Bidding or Performance Max, which set bids per auction "
+            "and ignore device bid adjustments (only -100% excludes a device). Review the "
+            "landing page on that device before excluding it.",
         ),
         (
             "countries",
             "country",
             RULES["country_min_share"],
-            "Lower bids or exclude it, unless it is a market you are building.",
+            "Lower its location bid adjustment or exclude it, unless it is a market you are "
+            "building.",
+            "Most spend uses Smart Bidding or Performance Max, which ignore location bid "
+            "adjustments. Exclude the location only if it isn't a market you serve.",
         ),
-        ("weekdays", "day", RULES["segment_min_share"], "Use an ad schedule to bid less on it."),
+        (
+            "weekdays",
+            "day",
+            RULES["segment_min_share"],
+            "Use an ad schedule bid adjustment to bid less on it.",
+            "Smart Bidding ignores ad-schedule bid adjustments; the ad schedule can only "
+            "stop ads on that day. Do that only if it never brings conversions for you.",
+        ),
     ):
         weak = _weak_segments(ctx, _agg(ctx.inp.get(key, []), "segment"), min_share)
         if not weak:
@@ -817,7 +1442,13 @@ def _recommendations(ctx: _Ctx, campaigns: list[dict[str, Any]]) -> list[dict[st
             "info",
             f"Spend less where it returns least ({label})",
             "Below 60% of the account's efficiency on a real share of spend.",
-            how,
+            action=smart_how if smart else manual_how,
+            confidence=ctx.confidence(min(s["conversions"] for s in weak) or None, lag=False)
+            if ctx.enough
+            else "low",
+            basis="account_average",
+            limitations=ctx.limitations(ctx.conv),
+            link={"tab": "reports", "report": key},
             items=[
                 {
                     "label": str(s["label"]).title() if key == "devices" else str(s["label"]),
@@ -833,7 +1464,17 @@ def _recommendations(ctx: _Ctx, campaigns: list[dict[str, Any]]) -> list[dict[st
             "info",
             "Bid less at the hours that rarely convert",
             f"{len(hours)} hours of the day return under 60% of the account average.",
-            "Add an ad schedule with lower bids for these hours (account time zone).",
+            action=(
+                "Smart Bidding already adjusts bids by time of day and ignores ad-schedule "
+                "bid adjustments. Limit the ad schedule only for hours that never bring "
+                "conversions for you."
+                if smart
+                else "Add an ad schedule with lower bids for these hours (account time zone)."
+            ),
+            confidence="medium" if ctx.enough else "low",
+            basis="account_average",
+            limitations=ctx.limitations(ctx.conv),
+            link={"tab": "reports", "report": "hours"},
             items=[
                 {
                     "label": f"{int(s['segment']):02d}:00",
@@ -862,7 +1503,11 @@ def _recommendations(ctx: _Ctx, campaigns: list[dict[str, Any]]) -> list[dict[st
             "critical",
             "Find where the extra spend went",
             f"Spend {f.change(cost_up)} but efficiency fell versus the previous period.",
-            "Check these campaigns' budgets, bid strategy changes and new search terms.",
+            action="Check these campaigns' budgets, bid strategy changes and new search terms.",
+            confidence=ctx.confidence(ctx.conv, lag=True),
+            basis="previous_period",
+            limitations=ctx.limitations(ctx.conv, lag=True),
+            link={"tab": "campaigns"},
             items=[
                 {
                     "label": c["campaign"],
@@ -1058,8 +1703,18 @@ def _answer(
                 "critical",
             )
         elif bad:
-            total = sum(c["wasted"] for c in bad)
-            ans = f"{len(bad)} campaign{'s' if len(bad) != 1 else ''}, about {f.money(total)} ({f.pct(total / ctx.cost)} of spend)."
+            observed = sum(c["cost"] for c in bad if c["issue"] == "no_conversions")
+            excess = sum(c["wasted"] for c in bad if c["issue"] != "no_conversions")
+            parts = []
+            if observed:
+                parts.append(f"{f.money(observed)} spent without conversions")
+            if excess:
+                parts.append(f"about {f.money(excess)} above {ctx.benchmark_label} (estimate)")
+            ans = (
+                f"{len(bad)} campaign{'s' if len(bad) != 1 else ''}: "
+                + " and ".join(parts)
+                + ". Past spend, not a guaranteed saving."
+            )
             details = [
                 {
                     "label": c["campaign"],
@@ -1071,9 +1726,13 @@ def _answer(
             ]
             prio = worst(bad)
             # Same urgency as the account-level waste alert (waste summed over campaigns).
-            prio = worst([*bad, *[x for x in alerts if x["id"] == "wasted_spend"]])
+            prio = worst([*bad, *[x for x in alerts if x["id"] == "spend_without_conversions"]])
         else:
-            ans, prio = "None: no campaign crosses the waste thresholds in this period.", "good"
+            ans, prio = (
+                "No campaign crossed the configured thresholds in this period. That is not "
+                "proof that no spend is wasted.",
+                "good",
+            )
     elif qid == "top_countries":
         rows = [s for s in _agg(inp.get("countries", []), "segment") if s["conversions"] > 0]
         rows.sort(key=lambda s: -(s["conversions_value"] if ctx.use_value else s["conversions"]))
@@ -1255,7 +1914,9 @@ def _answer(
             details = [
                 {
                     "label": r["title"],
-                    "value": f.money(r["impact"]["amount"]) if r["impact"] else "",
+                    "value": f.money(r["impact"]["amount"])
+                    if (r["impact"] or {}).get("amount")
+                    else "",
                     "sub": r["action"],
                     "severity": r["severity"],
                 }
@@ -1339,29 +2000,46 @@ def build(inp: dict[str, Any]) -> dict[str, Any]:
         "previous_period": inp.get("previous_period"),
         "sources": sources,
         "rules": RULE_TEXT,
+        "targets": inp.get("targets"),
     }
     if inp.get("totals") is None:
         status = "mixed_currency" if inp.get("mixed_currency") else "no_data"
+        last = inp.get("last_activity")
+        suggestion = None
+        if status == "no_data" and last:
+            end = date.fromisoformat(last)
+            suggestion = {"start": (end - timedelta(days=29)).isoformat(), "end": last}
         return {
             **base,
             "status": status,
-            "last_activity": inp.get("last_activity"),
+            "last_activity": last,
+            "suggested_period": suggestion,
             "headline": None,
+            "sample": None,
             "alerts": [],
             "metric_flags": {},
-            "campaigns": {"top": [], "wasting": [], "count": 0},
+            "campaigns": {"top": [], "wasting": [], "history": [], "count": 0},
             "recommendations": [],
             "questions": [],
         }
     ctx = _Ctx(inp)
     f = ctx.fmt
     camps = _classify(ctx)
-    wasted = sum(c["wasted"] for c in camps if c["verdict"] == "wasting")
-    alerts = _alerts(ctx, camps, wasted)
+    alerts = _alerts(ctx, camps)
     recs = _recommendations(ctx, camps)
     top = [c for c in camps if c["verdict"] == "top"]
     top.sort(key=lambda c: -(c["conversions_value"] if ctx.use_value else c["conversions"]))
-    wasting = sorted([c for c in camps if c["verdict"] == "wasting"], key=lambda c: -c["wasted"])
+    wasting = sorted(
+        [c for c in camps if c["verdict"] == "wasting"],
+        key=lambda c: (not c["active"], -c["wasted"]),
+    )
+    history = [
+        {k: c[k] for k in ("campaign", "campaign_id", "account", "status", "cost", "conversions")}
+        for c in camps
+        if not c["active"]
+    ]
+    unconverted = sum(c["cost"] for c in wasting if c["issue"] == "no_conversions")
+    excess = sum(c["wasted"] for c in wasting if c["issue"] != "no_conversions")
 
     summary = f"You spent {f.money(ctx.cost)}"
     if ctx.conv:
@@ -1372,14 +2050,42 @@ def build(inp: dict[str, Any]) -> dict[str, Any]:
         )
     else:
         summary += " and Google reports no conversions."
-    if wasted > 0:
-        summary += f" About {f.money(wasted)} ({f.pct(wasted / ctx.cost)}) went to campaigns with no conversions or a weak return."
-    elif ctx.conv:
-        summary += " No campaign crosses the waste thresholds."
+    if unconverted > 0:
+        summary += (
+            f" {f.money(unconverted)} ({f.pct(unconverted / ctx.cost)}) went to campaigns "
+            "with no conversions."
+        )
+    if excess > 0:
+        summary += (
+            f" Campaigns below {'your target' if ctx.has_target else 'the account average'} "
+            f"used about {f.money(excess)} more than needed for their result (estimate)."
+        )
+    if ctx.conv and not unconverted and not excess:
+        summary += " No campaign crossed the configured thresholds."
+    if ctx.conv and not ctx.enough:
+        summary += (
+            f" Only {f.num(ctx.conv)} conversion{_s(ctx.conv)} in this period: too little "
+            "data for firm conclusions."
+        )
+    sample_note = (
+        f"{f.num(ctx.conv)} conversions: enough for firm conclusions."
+        if ctx.enough
+        else f"Only {f.num(ctx.conv)} conversion{_s(ctx.conv)} (minimum {ctx.min_conv}): "
+        "too little data for firm conclusions. Try a longer period."
+    )
 
     return {
         **base,
         "status": "ok",
+        "judged_against": ctx.basis,
+        "target_used": ctx.target_used,
+        "sample": {
+            "conversions": ctx.conv,
+            "minimum": ctx.min_conv,
+            "enough": ctx.enough,
+            "note": sample_note,
+            "lag_days": ctx.lag_days,
+        },
         "headline": {
             "cost": ctx.cost,
             "conversions": ctx.conv,
@@ -1391,13 +2097,23 @@ def build(inp: dict[str, Any]) -> dict[str, Any]:
                 k: _pct(ctx.t, k)
                 for k in ("cost", "conversions", "conversions_value", "roas", "cost_per_conversion")
             },
-            "wasted": round(wasted, 2),
-            "wasted_share": _div(wasted, ctx.cost),
+            "spend_without_conversions": round(unconverted, 2),
+            "spend_without_conversions_share": _div(unconverted, ctx.cost),
+            "estimated_excess": round(excess, 2),
+            "threshold_note": None
+            if unconverted or excess
+            else "No campaign crossed the configured thresholds. That is not proof that "
+            "no spend is wasted.",
             "summary": summary,
         },
         "alerts": alerts,
         "metric_flags": _metric_flags(alerts),
-        "campaigns": {"top": top[:6], "wasting": wasting, "count": len(camps)},
+        "campaigns": {
+            "top": top[:6],
+            "wasting": wasting,
+            "history": history,
+            "count": len(camps),
+        },
         "recommendations": recs,
         "questions": _questions(ctx, camps, alerts, recs),
     }

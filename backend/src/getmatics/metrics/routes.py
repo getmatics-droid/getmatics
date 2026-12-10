@@ -8,6 +8,8 @@ service functions directly).
   GET /api/workspaces/{id}/metrics/insights        flags, recommendations, questions
   GET /api/workspaces/{id}/metrics/find?q=          find entities by name
   GET /api/workspaces/{id}/metrics/status           data coverage and freshness
+  GET /api/workspaces/{id}/targets                  objective and targets for insights
+  PUT /api/workspaces/{id}/targets                  (owners and admins)
   GET /api/metrics/dictionary                       metric definitions
 """
 
@@ -19,11 +21,14 @@ from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 
+from getmatics import audit
 from getmatics.auth.routes import current_user_id
 from getmatics.db import tenant_session
+from getmatics.integrations import service as integrations
 from getmatics.metrics import insights as insights_service
-from getmatics.metrics import service
+from getmatics.metrics import service, targets
 from getmatics.metrics.dictionary import METRICS
 
 router = APIRouter(prefix="/api", tags=["metrics"])
@@ -218,3 +223,50 @@ async def status(workspace_id: uuid.UUID, user_id: UserId, account: Accounts = N
         account,
         lambda s, scope: service.data_status(s, scope),
     )
+
+
+class TargetsIn(BaseModel):
+    objective: targets.Objective = "not_set"
+    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    target_roas: Decimal | None = Field(default=None, gt=0, le=1000)
+    target_cpa: Decimal | None = Field(default=None, gt=0, le=10_000_000)
+    monthly_budget: Decimal | None = Field(default=None, gt=0, le=1_000_000_000)
+    min_conversions: int = Field(default=targets.DEFAULT_MIN_CONVERSIONS, ge=1, le=1000)
+
+
+async def _targets_out(s, workspace_id: uuid.UUID) -> dict[str, Any]:
+    out = await targets.get(s, workspace_id)
+    out["can_edit"] = await integrations.can_manage(s, workspace_id)
+    out["objectives"] = targets.OBJECTIVES
+    return out
+
+
+@router.get("/workspaces/{workspace_id}/targets")
+async def get_targets(workspace_id: uuid.UUID, user_id: UserId) -> dict[str, Any]:
+    async with tenant_session(user_id) as s:
+        if not await integrations.can_read(s, workspace_id):
+            raise HTTPException(404, "Workspace not found")
+        return await _targets_out(s, workspace_id)
+
+
+@router.put("/workspaces/{workspace_id}/targets")
+async def put_targets(workspace_id: uuid.UUID, body: TargetsIn, user_id: UserId) -> dict[str, Any]:
+    if (body.target_cpa is not None or body.monthly_budget is not None) and not body.currency:
+        raise HTTPException(422, "Give the currency of the target cost per conversion and budget")
+    async with tenant_session(user_id) as s:
+        try:
+            await integrations.require_manage(s, workspace_id)
+        except integrations.NotFound as exc:
+            raise HTTPException(404, "Workspace not found") from exc
+        except integrations.Forbidden as exc:
+            raise HTTPException(403, "Only owners and admins can change targets") from exc
+        values = body.model_dump()
+        await targets.save(s, workspace_id, user_id, values)
+        await audit.record(
+            s,
+            "targets.updated",
+            actor=user_id,
+            workspace_id=workspace_id,
+            details={k: (str(v) if isinstance(v, Decimal) else v) for k, v in values.items()},
+        )
+        return await _targets_out(s, workspace_id)

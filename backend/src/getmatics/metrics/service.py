@@ -262,6 +262,7 @@ async def ranked(
     if level == "campaign":
         labels += [
             func.max(camp.c.status).label("status"),
+            func.max(camp.c.bidding_strategy_type).label("bidding_strategy"),
             (func.max(camp.c.budget_amount_micros) / 1_000_000.0).label("daily_budget"),
         ]
     if "ad_group_id" in fact.c:

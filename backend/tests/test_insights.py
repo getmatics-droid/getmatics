@@ -39,23 +39,32 @@ async def test_flags_wasting_and_top_campaigns(client, ws):  # noqa: F811
     assert out["status"] == "ok" and out["currency"] == "USD"
     h = out["headline"]
     assert h["cost"] == 450 and h["conversions"] == 30 and h["value_tracking"]
-    assert h["wasted"] == 300 and round(h["wasted_share"], 3) == 0.667
-    assert "$300" in h["summary"]
+    assert h["spend_without_conversions"] == 300
+    assert round(h["spend_without_conversions_share"], 3) == 0.667
+    assert h["estimated_excess"] == 0 and "$300" in h["summary"]
+    # 30 conversions >= the default minimum of 15; no targets, so judged on average.
+    assert out["sample"]["enough"] and out["judged_against"] == "account_average"
 
     wasting = out["campaigns"]["wasting"]
     assert [c["campaign"] for c in wasting] == ["PMax All"]
-    assert wasting[0]["severity"] == "critical" and "no conversions" in wasting[0]["reasons"][0]
+    assert wasting[0]["issue"] == "no_conversions" and "no conversions" in wasting[0]["reasons"][0]
     top = out["campaigns"]["top"]
     assert [c["campaign"] for c in top] == ["Brand Search"] and top[0]["budget_limited"]
+    assert top[0]["label"] == "Best relative performer"
 
     ids = [a["id"] for a in out["alerts"]]
-    assert ids[0] == "wasted_spend" and "budget_limited" in ids
-    assert out["alerts"][0]["severity"] == "critical"
-    assert out["metric_flags"]["cost"]["severity"] == "critical"
+    assert "spend_without_conversions" in ids and "budget_limited" in ids
+    a = next(a for a in out["alerts"] if a["id"] == "spend_without_conversions")
+    assert a["impact"]["kind"] == "observed_spend"
+    assert "Not a guaranteed saving" in a["impact"]["text"]
+    assert out["metric_flags"]["cost"]["severity"] == a["severity"]
 
-    recs = out["recommendations"]
-    assert recs[0]["title"] == "Fix or pause “PMax All”" and recs[0]["impact"]["amount"] == 300
-    assert any(r["id"] == "raise_budgets" for r in recs)
+    recs = {r["id"]: r for r in out["recommendations"]}
+    fix = next(r for r in out["recommendations"] if r["entity"]["type"] == "campaign")
+    assert fix["entity"]["name"] == "PMax All" and fix["impact"]["amount"] == 300
+    # Without a target, more budget is only a suggestion relative to the average.
+    assert recs["raise_budgets"]["severity"] == "info"
+    assert recs["raise_budgets"]["basis"] == "account_average"
 
 
 async def test_questions_follow_connected_sources_and_priority(client, ws):  # noqa: F811

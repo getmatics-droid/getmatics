@@ -370,7 +370,8 @@ function rank(sc, level, q) {
     if (level === "campaigns") {
       // Brand campaigns run out of budget; generic Search loses rank.
       const is = c[3] !== "SEARCH" ? {} : c[2].includes("Brand") ? { search_budget_lost_impression_share: 0.22, search_rank_lost_impression_share: 0.06 } : { search_budget_lost_impression_share: 0.04, search_rank_lost_impression_share: 0.47 };
-      results.push({ ...base, status: "ENABLED", daily_budget: c[4], ...is, ...derive(sum(cr)) });
+      const bidding = { SEARCH: "TARGET_ROAS", PERFORMANCE_MAX: "MAXIMIZE_CONVERSION_VALUE", SHOPPING: "MANUAL_CPC" }[c[3]] ?? "MAXIMIZE_CONVERSIONS";
+      results.push({ ...base, status: "ENABLED", bidding_strategy: bidding, daily_budget: c[4], ...is, ...derive(sum(cr)) });
     }
     else for (const { conv, ...ch } of CHILDREN[level]?.(c) ?? []) results.push({ ...base, ...ch, ...derive(scaled(cr, ch.share, conv ?? 1)) });
   }
@@ -390,10 +391,37 @@ function rank(sc, level, q) {
 // engine (python -m getmatics.metrics.insights) on them, so previews show real output.
 const BACKEND = fileURLToPath(new URL("../../backend/", import.meta.url));
 
+// Workspace targets (same shape as GET /api/workspaces/{id}/targets).
+const OBJECTIVES = {
+  not_set: "Not set",
+  sales: "Online sales (ROAS)",
+  leads: "Leads or calls (cost per lead)",
+  traffic: "Website traffic",
+  awareness: "Awareness",
+};
+const targetsState = {};
+function targetsOut(ws) {
+  const t = targetsState[ws] ?? { objective: "not_set", currency: null, target_roas: null, target_cpa: null, monthly_budget: null, min_conversions: 15 };
+  return { ...t, is_set: Boolean(targetsState[ws]), updated_at: targetsState[ws]?.updated_at ?? null, can_edit: true, objectives: OBJECTIVES };
+}
+function targetsForInsights(ws, currency) {
+  const t = targetsOut(ws);
+  const same = t.currency && t.currency === currency;
+  return {
+    objective: t.objective,
+    min_conversions: t.min_conversions,
+    currency: t.currency,
+    target_roas: t.target_roas,
+    target_cpa: same ? t.target_cpa : null,
+    monthly_budget: same ? t.monthly_budget : null,
+    currency_mismatch: Boolean(t.currency) && !same && (t.target_cpa !== null || t.monthly_budget !== null),
+  };
+}
+
 function insightInputs(ws, q) {
   const sc = scope(ws, q);
   const s = summary(sc);
-  const base = { currency: "USD", period: s.period, previous_period: s.previous_period, totals: s.totals, accounts: sc.accounts.length, mixed_currency: false, last_activity: s.last_activity, connected: ["google_ads"] };
+  const base = { currency: "USD", period: s.period, previous_period: s.previous_period, totals: s.totals, accounts: sc.accounts.length, mixed_currency: false, last_activity: s.last_activity, connected: ["google_ads"], today: iso(today), targets: targetsForInsights(ws, "USD"), sync: { failed_reports: [], connection: "connected" } };
   if (!s.totals) return base;
   const at = (start, end) => scope(ws, { ...q, start, end });
   const all = { limit: "200" };
@@ -513,6 +541,13 @@ async function api(req, res, url) {
     state.imports[ws] ??= Date.now();
     return json(res, connOut(ws));
   }
+  if (rest === "/targets" && req.method === "PUT") {
+    const b = await body(req);
+    if ((b.target_cpa != null || b.monthly_budget != null) && !b.currency) return json(res, { detail: "Give the currency of the target cost per conversion and budget" }, 422);
+    targetsState[ws] = { objective: "not_set", currency: null, target_roas: null, target_cpa: null, monthly_budget: null, min_conversions: 15, ...b, updated_at: new Date().toISOString() };
+    return json(res, targetsOut(ws));
+  }
+  if (rest === "/targets") return json(res, targetsOut(ws));
   if (rest === "/sync") return json(res, syncOut(ws));
   if (rest === "/reports") return json(res, REPORTS.map(([name, title, kind]) => ({ name, title, kind })));
   if (rest.startsWith("/reports/")) {

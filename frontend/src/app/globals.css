@@ -636,6 +636,8 @@ table.data tr.sev-row td:first-child { box-shadow: inset 3px 0 0 var(--sev, var(
 .qa-q { font-weight: 500; }
 .qa-off { background: var(--soft); border-style: dashed; }
 .qa-off .qa-q { color: var(--ink-2); }
+.evidence { display: grid; gap: 4px; margin-top: 6px; }
+.targets-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; align-items: end; }
 .rules { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
 .attention-strip { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 14px 18px; }
 .attention-strip.sev-critical { background: color-mix(in srgb, var(--down) 5%, var(--card)); border-color: color-mix(in srgb, var(--down) 28%, transparent); }
