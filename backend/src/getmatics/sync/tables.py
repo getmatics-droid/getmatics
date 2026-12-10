@@ -128,6 +128,12 @@ conversion_actions = Table(
     Column("type", String(64)),
     Column("status", String(32)),
     Column("primary_for_goal", Boolean),
+    # Settings that decide what the "Conversions" column counts and how it is credited.
+    Column("include_in_conversions_metric", Boolean),
+    Column("counting_type", String(32)),
+    Column("attribution_model", String(64)),
+    Column("click_through_lookback_window_days", Integer),
+    Column("view_through_lookback_window_days", Integer),
     _synced_at(),
 )
 
@@ -154,6 +160,21 @@ campaign_daily = Table(
     Column("search_impression_share", Numeric(7, 4)),
     Column("search_budget_lost_impression_share", Numeric(7, 4)),
     Column("search_rank_lost_impression_share", Numeric(7, 4)),
+)
+
+# Conversions per campaign and conversion action. Google allows only conversion
+# metrics with this segment (no clicks, impressions or cost).
+conversion_action_daily = Table(
+    "gads_conversion_action_daily",
+    md,
+    *_owner(),
+    Column("date", Date, primary_key=True),
+    Column("campaign_id", BigInteger, primary_key=True),
+    Column("conversion_action_id", BigInteger, primary_key=True),
+    Column("conversions", Numeric(20, 6), nullable=False, server_default="0"),
+    Column("conversions_value", Numeric(20, 6), nullable=False, server_default="0"),
+    Column("all_conversions", Numeric(20, 6), nullable=False, server_default="0"),
+    Column("all_conversions_value", Numeric(20, 6), nullable=False, server_default="0"),
 )
 
 ad_group_daily = Table(
@@ -305,6 +326,7 @@ TENANT_TABLES = [
     conversion_actions,
     asset_groups,
     campaign_daily,
+    conversion_action_daily,
     ad_group_daily,
     ad_daily,
     keyword_daily,

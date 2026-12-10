@@ -208,7 +208,11 @@ CONVERSION_ACTIONS = Report(
     kind="entity",
     table=t.conversion_actions,
     query="""SELECT conversion_action.id, conversion_action.name, conversion_action.category,
-  conversion_action.type, conversion_action.status, conversion_action.primary_for_goal
+  conversion_action.type, conversion_action.status, conversion_action.primary_for_goal,
+  conversion_action.include_in_conversions_metric, conversion_action.counting_type,
+  conversion_action.attribution_model_settings.attribution_model,
+  conversion_action.click_through_lookback_window_days,
+  conversion_action.view_through_lookback_window_days
 FROM conversion_action""",
     map_row=lambda r: {
         "conversion_action_id": _int(g(r, "conversionAction.id")),
@@ -217,6 +221,15 @@ FROM conversion_action""",
         "type": g(r, "conversionAction.type"),
         "status": g(r, "conversionAction.status"),
         "primary_for_goal": bool(g(r, "conversionAction.primaryForGoal")),
+        "include_in_conversions_metric": g(r, "conversionAction.includeInConversionsMetric"),
+        "counting_type": g(r, "conversionAction.countingType"),
+        "attribution_model": g(r, "conversionAction.attributionModelSettings.attributionModel"),
+        "click_through_lookback_window_days": _int(
+            g(r, "conversionAction.clickThroughLookbackWindowDays")
+        ),
+        "view_through_lookback_window_days": _int(
+            g(r, "conversionAction.viewThroughLookbackWindowDays")
+        ),
     },
 )
 
@@ -333,6 +346,43 @@ FROM search_term_view
 )
 
 
+def _conversion_action_id(resource_name: Any) -> int | None:
+    """customers/123/conversionActions/456 -> 456."""
+    if not resource_name:
+        return None
+    return _int(str(resource_name).rsplit("/", 1)[-1])
+
+
+def _conversion_metrics(row: dict[str, Any]) -> dict[str, Any]:
+    m = _metrics(row)
+    return {
+        k: m[k]
+        for k in ("conversions", "conversions_value", "all_conversions", "all_conversions_value")
+    }
+
+
+# Which conversion actions the conversions came from (leads, calls, purchases...).
+# Google allows only conversion metrics with this segment and leaves out rows with
+# no conversions at all.
+CONVERSION_ACTION_DAILY = Report(
+    name="conversion_action_daily",
+    title="Conversions by conversion action",
+    kind="daily",
+    table=t.conversion_action_daily,
+    query="""SELECT campaign.id, segments.conversion_action, segments.date,
+  metrics.conversions, metrics.conversions_value,
+  metrics.all_conversions, metrics.all_conversions_value
+FROM campaign
+WHERE segments.date BETWEEN '{start}' AND '{end}'""",
+    map_row=lambda r: {
+        "date": _date(g(r, "segments.date")),
+        "campaign_id": _int(g(r, "campaign.id")),
+        "conversion_action_id": _conversion_action_id(g(r, "segments.conversionAction")),
+        **_conversion_metrics(r),
+    },
+)
+
+
 def _segment(segment_type: str, path: str, prefix: str = "") -> Callable:
     def mapper(r: dict[str, Any]) -> dict[str, Any] | None:
         value = g(r, path)
@@ -440,6 +490,7 @@ WHERE segments.month BETWEEN '{{start}}' AND '{{end}}'""",
 ENTITY_REPORTS = [CAMPAIGNS, AD_GROUPS, ADS, KEYWORDS, CONVERSION_ACTIONS, ASSET_GROUPS]
 DAILY_REPORTS = [
     CAMPAIGN_DAILY,
+    CONVERSION_ACTION_DAILY,
     AD_GROUP_DAILY,
     AD_DAILY,
     KEYWORD_DAILY,
