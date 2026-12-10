@@ -25,10 +25,11 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
+from sqlalchemy import delete, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from getmatics.config import get_settings
-from getmatics.oauth.models import OAuthClient
+from getmatics.oauth.models import AiConnection, OAuthClient
 
 CIMD_CACHE = timedelta(hours=24)
 CIMD_MAX_BYTES = 10_000
@@ -164,6 +165,23 @@ async def get_client(
     return client
 
 
+UNUSED_CLIENT_TTL = timedelta(hours=24)
+
+
+async def forget_unused_clients(session: AsyncSession, now: datetime | None = None) -> int:
+    """Registration is open (MCP clients register themselves), so delete registered
+    clients that never completed a connection within a day."""
+    cutoff = (now or datetime.now(UTC)) - UNUSED_CLIENT_TTL
+    result = await session.execute(
+        delete(OAuthClient).where(
+            OAuthClient.kind == "dcr",
+            OAuthClient.created_at < cutoff,
+            ~exists(select(AiConnection.id).where(AiConnection.client_id == OAuthClient.client_id)),
+        )
+    )
+    return result.rowcount or 0
+
+
 async def register_client(session: AsyncSession, meta: dict[str, Any]) -> OAuthClient:
     """RFC 7591 registration. Every client is registered as public (PKCE, no secret);
     the response says token_endpoint_auth_method "none", which RFC 7591 lets the
@@ -173,6 +191,7 @@ async def register_client(session: AsyncSession, meta: dict[str, Any]) -> OAuthC
         raise ClientError("grant_types must include authorization_code")
     if any(g not in ("authorization_code", "refresh_token") for g in grants):
         raise ClientError("only authorization_code and refresh_token are supported")
+    await forget_unused_clients(session)
     client = OAuthClient(
         client_id="gmc_" + secrets.token_urlsafe(18),
         kind="dcr",

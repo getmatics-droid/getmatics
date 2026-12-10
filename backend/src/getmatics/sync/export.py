@@ -158,6 +158,18 @@ async def export_rows(
     return [_format_row(dict(r), is_fact) for r in result.mappings()]
 
 
+# Spreadsheet apps run a cell that starts with one of these as a formula. Search
+# terms are typed by the public and ad text by anyone with account access, so such
+# text is prefixed with an apostrophe: shown as text, never run.
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+def safe_cell(value: Any) -> Any:
+    if isinstance(value, str) and value.startswith(_FORMULA_START):
+        return "'" + value
+    return value
+
+
 def to_csv(rows: list[dict[str, Any]], empty_header: list[str]) -> Iterator[str]:
     buf = io.StringIO()
     header = list(rows[0].keys()) if rows else empty_header
@@ -168,5 +180,5 @@ def to_csv(rows: list[dict[str, Any]], empty_header: list[str]) -> Iterator[str]
     for i in range(0, len(rows), 2000):
         buf.seek(0)
         buf.truncate()
-        writer.writerows(rows[i : i + 2000])
+        writer.writerows({k: safe_cell(v) for k, v in row.items()} for row in rows[i : i + 2000])
         yield buf.getvalue()

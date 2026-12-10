@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 
+from getmatics import audit
 from getmatics.auth.routes import current_user_id
 from getmatics.db import tenant_session
 from getmatics.integrations.models import Integration
@@ -108,6 +110,9 @@ async def create_organization(body: CreateOrganization, user_id: UserId) -> Orga
         org, ws = await service.create_organization(
             session, user_id, body.name, (body.workspace_name or "").strip() or None
         )
+        await audit.record(
+            session, "organization.created", actor=user_id, organization_id=org.id, target=org.name
+        )
     return OrganizationOut(id=org.id, name=org.name, role=Role.OWNER, workspaces=[_ws(ws)])
 
 
@@ -118,6 +123,9 @@ async def create_workspace(organization_id: uuid.UUID, body: Name, user_id: User
     try:
         async with tenant_session(user_id) as session:
             ws = await service.create_workspace(session, user_id, organization_id, body.name)
+            await audit.record(
+                session, "workspace.created", actor=user_id, workspace_id=ws.id, target=ws.name
+            )
     except service.NotFound as exc:
         raise HTTPException(404, "Organization not found") from exc
     except service.Forbidden as exc:
@@ -133,3 +141,22 @@ async def get_workspace(workspace_id: uuid.UUID, user_id: UserId) -> WorkspaceOu
     except service.NotFound as exc:
         raise HTTPException(404, "Workspace not found") from exc
     return _ws(ws)
+
+
+class AuditEventOut(BaseModel):
+    occurred_at: datetime
+    action: str
+    workspace_id: uuid.UUID | None
+    actor_user_id: uuid.UUID | None
+    target: str | None
+    details: dict | None
+
+
+@router.get("/organizations/{organization_id}/audit-events", response_model=list[AuditEventOut])
+async def audit_events(
+    organization_id: uuid.UUID, user_id: UserId, limit: int = 100
+) -> list[AuditEventOut]:
+    """Owners and admins see their organization's log; others get an empty list."""
+    async with tenant_session(user_id) as session:
+        rows = await audit.list_events(session, organization_id, limit)
+    return [AuditEventOut(**{k: r[k] for k in AuditEventOut.model_fields}) for r in rows]

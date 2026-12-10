@@ -24,6 +24,7 @@ from getmatics.logging_setup import configure_logging
 from getmatics.metrics.routes import router as metrics_router
 from getmatics.oauth.routes import api_router as ai_connections_router
 from getmatics.oauth.routes import router as oauth_router
+from getmatics.ratelimit import APP_LIMITS, RateLimitMiddleware
 from getmatics.sync.routes import router as sync_router
 
 log = logging.getLogger(__name__)
@@ -125,6 +126,7 @@ def create_app(
                 status_code=503,
             )
 
+    app.add_middleware(RateLimitMiddleware, limits=APP_LIMITS)
     return app
 
 

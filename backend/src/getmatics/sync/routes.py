@@ -17,6 +17,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import func, select
 
+from getmatics import audit
 from getmatics.auth.routes import current_user_id
 from getmatics.config import get_settings
 from getmatics.db import system_session, tenant_session
@@ -195,6 +196,7 @@ async def sync_now(workspace_id: uuid.UUID, user_id: UserId) -> SyncStatus:
     async with tenant_session(user_id) as s:
         try:
             await integrations.require_manage(s, workspace_id)
+            await audit.record(s, "sync.requested", actor=user_id, workspace_id=workspace_id)
         except integrations.NotFound as exc:
             raise HTTPException(404, "Workspace not found") from exc
         except integrations.Forbidden as exc:
@@ -236,6 +238,19 @@ async def export_report(
     async with tenant_session(user_id) as s:
         await _require_read(s, workspace_id)
         rows = await export.export_rows(s, workspace_id, report, start, end, customer_id)
+        await audit.record(
+            s,
+            "report.exported",
+            actor=user_id,
+            workspace_id=workspace_id,
+            target=report,
+            details={
+                "start": str(start) if start else None,
+                "end": str(end) if end else None,
+                "account": account,
+                "rows": len(rows),
+            },
+        )
     r = REPORTS[report]
     parts = [r.title.lower().replace(" ", "-").replace("(", "").replace(")", "")]
     if r.kind != "entity":

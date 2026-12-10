@@ -24,6 +24,7 @@ from fastapi import APIRouter, Cookie, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
+from getmatics import audit
 from getmatics.auth import tokens
 from getmatics.auth.routes import current_user_id
 from getmatics.config import get_settings
@@ -144,6 +145,9 @@ async def callback(
     try:
         async with tenant_session(user_id) as session:
             integration_id = await service.save_grant(session, user_id, workspace_id, grant)
+            await audit.record(
+                session, "google_ads.connected", actor=user_id, workspace_id=workspace_id
+            )
         await service.store_credential(integration_id, workspace_id, grant)
     except (service.NotFound, service.Forbidden):
         await gateway.revoke(grant.refresh_token)
@@ -297,6 +301,15 @@ async def update_accounts(
     try:
         async with tenant_session(user_id) as session:
             await service.update_selection(session, workspace_id, choices)
+            await audit.record(
+                session,
+                "google_ads.accounts_updated",
+                actor=user_id,
+                workspace_id=workspace_id,
+                details={
+                    "selected": [format_customer_id(c.customer_id) for c in choices if c.selected]
+                },
+            )
     except service.NotFound as exc:
         raise HTTPException(404, "No Google Ads connection for this workspace") from exc
     except service.Forbidden as exc:
@@ -313,6 +326,9 @@ async def disconnect(workspace_id: uuid.UUID, user_id: UserId, gateway: Gateway)
     try:
         async with tenant_session(user_id) as session:
             await service.disconnect(session, gateway, workspace_id)
+            await audit.record(
+                session, "google_ads.disconnected", actor=user_id, workspace_id=workspace_id
+            )
     except service.NotFound as exc:
         raise HTTPException(404, "No Google Ads connection for this workspace") from exc
     except service.Forbidden as exc:
