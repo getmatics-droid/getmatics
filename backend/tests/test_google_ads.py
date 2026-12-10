@@ -300,7 +300,7 @@ async def test_connect_select_refresh_disconnect(client, google):
     async with system_session() as s:
         cred = await s.scalar(
             select(IntegrationCredential).where(
-                IntegrationCredential.workspace_id == uuid.UUID(ws_id)
+                IntegrationCredential.organization_id == uuid.UUID(conn["organization_id"])
             )
         )
     assert cred is not None and b"refresh-" not in cred.refresh_token_encrypted
@@ -356,14 +356,15 @@ async def test_connect_select_refresh_disconnect(client, google):
     assert any(a["selected"] for a in conn["accounts"])
 
     # Disconnect: revoked at Google, credential deleted, nothing selected.
-    r = await client.delete(f"/api/workspaces/{ws_id}/google-ads")
+    login = conn["logins"][0]["id"]
+    r = await client.delete(f"/api/workspaces/{ws_id}/google-ads/logins/{login}")
     assert r.json()["status"] == "disconnected"
     assert not any(a["selected"] for a in r.json()["accounts"])
     assert google.revoked and google.revoked[-1].startswith("refresh-")
     async with system_session() as s:
         n = await s.scalar(
-            text("SELECT count(*) FROM integration_credentials WHERE workspace_id = :ws"),
-            {"ws": ws_id},
+            text("SELECT count(*) FROM integration_credentials WHERE organization_id = :o"),
+            {"o": conn["organization_id"]},
         )
     assert n == 0
 
@@ -408,13 +409,15 @@ async def test_cancelled_and_forged_callbacks(client, google):
 async def test_other_tenant_cannot_see_or_change_connection(client, google):
     ws_id = await _new_workspace(client)
     await _connect(client, google, ws_id)
+    conn = (await client.get(f"/api/workspaces/{ws_id}/google-ads")).json()
+    org_id, login = conn["organization_id"], conn["logins"][0]["id"]
 
     alpha = SEED[0]
     await sign_in(client, client.idp, alpha["user"][0], alpha["user"][1])
     base = f"/api/workspaces/{ws_id}/google-ads"
     assert (await client.get(base)).status_code == 404
     assert (await client.post(base + "/refresh")).status_code == 404
-    assert (await client.delete(base)).status_code == 404
+    assert (await client.delete(f"{base}/logins/{login}")).status_code == 404
     r = await client.put(base + "/accounts", json={"accounts": []})
     assert r.status_code == 404
     r = await client.get("/integrations/google-ads/connect", params={"workspace_id": ws_id})
@@ -423,12 +426,14 @@ async def test_other_tenant_cannot_see_or_change_connection(client, google):
     async with tenant_session(alpha["user_id"]) as s:
         assert (
             await s.execute(
-                text("SELECT count(*) FROM integrations WHERE workspace_id = :w"), {"w": ws_id}
+                text("SELECT count(*) FROM integrations WHERE organization_id = :o"),
+                {"o": org_id},
             )
         ).scalar() == 0
         assert (
             await s.execute(
-                text("SELECT count(*) FROM ad_accounts WHERE workspace_id = :w"), {"w": ws_id}
+                text("SELECT count(*) FROM ad_accounts WHERE organization_id = :o"),
+                {"o": org_id},
             )
         ).scalar() == 0
         # Even its own credentials are invisible to a tenant session.

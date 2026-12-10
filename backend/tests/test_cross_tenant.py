@@ -101,7 +101,10 @@ async def test_rest_other_organization_sees_nothing():
         assert (await b.post(f"/api/workspaces/{ws_a}/sync")).status_code in (403, 404)
         r = await b.put(f"/api/workspaces/{ws_a}/google-ads/accounts", json={"accounts": []})
         assert r.status_code in (403, 404)
-        assert (await b.delete(f"/api/workspaces/{ws_a}/google-ads")).status_code in (403, 404)
+        login = (await a.get(f"/api/workspaces/{ws_a}/google-ads")).json()["logins"][0]["id"]
+        for ws in (ws_a, ws_b):  # neither through A's workspace nor through B's own
+            r = await b.delete(f"/api/workspaces/{ws}/google-ads/logins/{login}")
+            assert r.status_code in (403, 404), r.text
         r = await b.post(f"/api/organizations/{await _org_of(ws_a)}/workspaces", json={"name": "x"})
         assert r.status_code in (403, 404)
         # Their own workspace still works, and A's account ids are not found in it.

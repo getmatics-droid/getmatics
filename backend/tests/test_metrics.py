@@ -67,6 +67,7 @@ async def seed_metrics(client) -> uuid.UUID:
     await sign_in(client, client.idp, f"user_{uuid.uuid4().hex}", "m@example.com")
     org = (await client.post("/api/organizations", json={"name": "Metrics shop"})).json()
     ws = uuid.UUID(org["workspaces"][0]["id"])
+    org_id = uuid.UUID(org["id"])
     integ_id = uuid.uuid4()
     acc = {USD: uuid.uuid4(), EUR: uuid.uuid4()}
     now = datetime.now(UTC)
@@ -74,7 +75,7 @@ async def seed_metrics(client) -> uuid.UUID:
         s.add(
             Integration(
                 id=integ_id,
-                workspace_id=ws,
+                organization_id=org_id,
                 provider="google_ads",
                 status=IntegrationStatus.CONNECTED,
             )
@@ -84,6 +85,7 @@ async def seed_metrics(client) -> uuid.UUID:
             s.add(
                 AdAccount(
                     id=acc[cid],
+                    organization_id=org_id,
                     workspace_id=ws,
                     integration_id=integ_id,
                     customer_id=cid,

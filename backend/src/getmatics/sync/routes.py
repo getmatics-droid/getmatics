@@ -24,7 +24,7 @@ from getmatics.auth.routes import current_user_id
 from getmatics.config import get_settings
 from getmatics.db import system_session, tenant_session
 from getmatics.integrations import service as integrations
-from getmatics.integrations.models import AdAccount, Integration
+from getmatics.integrations.models import AdAccount
 from getmatics.integrations.routes import format_customer_id, parse_customer_id
 from getmatics.sync import export, planner, status
 from getmatics.sync import tables as t
@@ -120,11 +120,7 @@ async def build_status(user_id: uuid.UUID, workspace_id: uuid.UUID) -> SyncStatu
     async with tenant_session(user_id) as s:
         await _require_read(s, workspace_id)
         manage = await integrations.can_manage(s, workspace_id)
-        connection = await s.scalar(
-            select(Integration.status).where(
-                Integration.workspace_id == workspace_id, Integration.provider == "google_ads"
-            )
-        )
+        connection = await integrations.workspace_status(s, workspace_id)
         accounts = (
             await s.scalars(
                 select(AdAccount)

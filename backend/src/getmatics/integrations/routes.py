@@ -5,10 +5,14 @@ Browser redirects (not JSON):
   GET /integrations/google-ads/callback                    Google returns here
 
 Portal API (JSON):
-  GET    /api/workspaces/{id}/google-ads            connection state and accounts
-  POST   /api/workspaces/{id}/google-ads/refresh    re-read the account list
-  PUT    /api/workspaces/{id}/google-ads/accounts   choose accounts and history
-  DELETE /api/workspaces/{id}/google-ads            disconnect (revokes at Google)
+  GET    /api/workspaces/{id}/google-ads                     state, accounts, org logins
+  POST   /api/workspaces/{id}/google-ads/refresh             re-read the account lists
+  PUT    /api/workspaces/{id}/google-ads/accounts            choose (or move in) accounts
+  POST   /api/workspaces/{id}/google-ads/accounts/{cid}/keep-here   resolve a duplicate
+  DELETE /api/workspaces/{id}/google-ads/logins/{login_id}   disconnect a Google login
+
+Google logins belong to the organization; connecting from a workspace adds the login
+to its organization (or reconnects it, matched by email).
 """
 
 from __future__ import annotations
@@ -39,7 +43,6 @@ from getmatics.integrations.models import (
     DEFAULT_HISTORY_MONTHS,
     MAX_DAILY_HISTORY_MONTHS,
     MAX_HISTORY_MONTHS,
-    AdAccount,
     Integration,
 )
 from getmatics.sync import planner
@@ -149,7 +152,6 @@ async def callback(
             await audit.record(
                 session, "google_ads.connected", actor=user_id, workspace_id=workspace_id
             )
-        await service.store_credential(integration_id, workspace_id, grant)
     except (service.NotFound, service.Forbidden):
         await gateway.revoke(grant.refresh_token)
         return done(google_ads_error="forbidden")
@@ -159,7 +161,7 @@ async def callback(
         return done(google_ads_error="failed")
 
     log.info("google ads connected", extra={"workspace_id": str(workspace_id)})
-    outcome = await service.refresh_accounts(gateway, workspace_id)
+    outcome = await service.refresh_accounts(gateway, integration_id)
     if outcome.status == "connected":
         await planner.plan("manual", workspace_id=workspace_id)  # e.g. after a reconnect
     return done(google_ads="connected")
@@ -182,10 +184,28 @@ class AdAccountOut(BaseModel):
     selectable: bool
     selected: bool
     history_months: int
+    # Where else the account is. Moving it here brings its imported history along.
+    other_workspace_id: uuid.UUID | None = None
+    other_workspace_name: str | None = None
+    other_selected: bool = False
+    # Also imported in these workspaces (from before one account = one workspace).
+    also_in: list[str] = []
+    google_email: str | None = None
+
+
+class LoginOut(BaseModel):
+    id: uuid.UUID
+    google_email: str | None
+    status: Literal["connected", "needs_reconnect", "error", "disconnected"]
+    connected_at: datetime | None
+    accounts_refreshed_at: datetime | None
+    last_error: str | None
+    can_manage: bool
 
 
 class ConnectionOut(BaseModel):
     workspace_id: uuid.UUID
+    organization_id: uuid.UUID
     configured: bool
     # Names of the server settings that are still empty (never their values).
     missing_settings: list[str]
@@ -199,6 +219,8 @@ class ConnectionOut(BaseModel):
     max_daily_history_months: int = MAX_DAILY_HISTORY_MONTHS
     max_history_months: int = MAX_HISTORY_MONTHS
     accounts: list[AdAccountOut]
+    # The organization's Google logins (shared by all its workspaces).
+    logins: list[LoginOut] = []
 
 
 def format_customer_id(value: int | None) -> str | None:
@@ -215,7 +237,9 @@ def parse_customer_id(value: str) -> int:
     return int(digits)
 
 
-def _account_out(a: AdAccount) -> AdAccountOut:
+def _account_out(v: service.AccountView, names: dict, emails: dict, internal: bool) -> AdAccountOut:
+    a = v.account
+    other = v.other_workspace_id
     return AdAccountOut(
         customer_id=format_customer_id(a.customer_id) or "",
         name=a.name,
@@ -228,33 +252,56 @@ def _account_out(a: AdAccount) -> AdAccountOut:
         level=a.level,
         accessible=a.accessible,
         selectable=a.accessible and not a.is_manager,
-        selected=a.selected,
+        selected=v.here and a.selected,
         history_months=a.history_months,
+        other_workspace_id=other,
+        other_workspace_name=names.get(other) if other else None,
+        other_selected=v.other_selected,
+        also_in=[names.get(w, "another workspace") for w in v.also_selected_in],
+        google_email=emails.get(a.integration_id) if internal else None,
     )
 
 
 async def _connection_out(user_id: uuid.UUID, workspace_id: uuid.UUID) -> ConnectionOut:
     try:
         async with tenant_session(user_id) as session:
-            integration, accounts = await service.get_connection(session, workspace_id)
+            conn = await service.get_connection(session, user_id, workspace_id)
             manage = await service.can_manage(session, workspace_id)
             role = await permissions.workspace_role(session, workspace_id)
     except service.NotFound as exc:
         raise HTTPException(404, "Workspace not found") from exc
-    i: Integration | None = integration
-    # Client viewers see that data is connected, not whose Google login it is.
+    # Client viewers see that data is connected, not whose Google login it is, and
+    # only the accounts in their workspace.
     internal = permissions.can(role, "view_integrations")
+    i: Integration | None = conn.primary
+    emails = {x.id: x.external_user_email for x in conn.integrations}
+    views = conn.accounts if manage else [v for v in conn.accounts if v.here and v.account.selected]
     return ConnectionOut(
         workspace_id=workspace_id,
+        organization_id=conn.organization_id,
         configured=get_settings().google_ads_configured,
         missing_settings=get_settings().google_ads_missing_settings,
         can_manage=manage,
-        status=i.status.value if i else "not_connected",
+        status=conn.status.value if conn.status else "not_connected",
         google_email=i.external_user_email if i and internal else None,
         connected_at=i.connected_at if i else None,
         accounts_refreshed_at=i.accounts_refreshed_at if i else None,
         last_error=i.last_error if i else None,
-        accounts=[_account_out(a) for a in accounts] if i else [],
+        accounts=[_account_out(v, conn.workspace_names, emails, internal) for v in views],
+        logins=[
+            LoginOut(
+                id=x.id,
+                google_email=x.external_user_email,
+                status=x.status.value,
+                connected_at=x.connected_at,
+                accounts_refreshed_at=x.accounts_refreshed_at,
+                last_error=x.last_error,
+                can_manage=x.id in conn.can_manage_ids,
+            )
+            for x in conn.integrations
+        ]
+        if internal
+        else [],
     )
 
 
@@ -268,8 +315,11 @@ async def refresh(workspace_id: uuid.UUID, user_id: UserId, gateway: Gateway) ->
     _require_configured()
     try:
         async with tenant_session(user_id) as session:
-            await service.require_manage(session, workspace_id)
-        await service.refresh_accounts(gateway, workspace_id)
+            ids = await service.refreshable(session, user_id, workspace_id)
+        if not ids:
+            raise service.NotFound("google ads connection")
+        for integration_id in ids:
+            await service.refresh_accounts(gateway, integration_id)
     except service.NotFound as exc:
         raise HTTPException(404, "No Google Ads connection for this workspace") from exc
     except service.Forbidden as exc:
@@ -284,6 +334,8 @@ class AccountChoiceIn(BaseModel):
     customer_id: str
     selected: bool
     history_months: int = Field(default=DEFAULT_HISTORY_MONTHS, ge=1, le=MAX_HISTORY_MONTHS)
+    # Confirms taking the account (and its history) from the workspace it is in.
+    move: bool = False
 
 
 class SelectionIn(BaseModel):
@@ -299,25 +351,29 @@ async def update_accounts(
             customer_id=parse_customer_id(c.customer_id),
             selected=c.selected,
             history_months=c.history_months,
+            move=c.move,
         )
         for c in body.accounts
     ]
     try:
         async with tenant_session(user_id) as session:
-            await service.update_selection(session, workspace_id, choices)
+            moved = await service.update_selection(session, user_id, workspace_id, choices)
             await audit.record(
                 session,
                 "google_ads.accounts_updated",
                 actor=user_id,
                 workspace_id=workspace_id,
                 details={
-                    "selected": [format_customer_id(c.customer_id) for c in choices if c.selected]
+                    "selected": [format_customer_id(c.customer_id) for c in choices if c.selected],
+                    "moved_in": moved,
                 },
             )
     except service.NotFound as exc:
         raise HTTPException(404, "No Google Ads connection for this workspace") from exc
     except service.Forbidden as exc:
         raise HTTPException(403, str(exc)) from exc
+    except service.InOtherWorkspace as exc:
+        raise HTTPException(409, str(exc)) from exc
     except service.InvalidSelection as exc:
         raise HTTPException(422, str(exc)) from exc
     # Start importing newly picked accounts right away (the sync worker picks it up).
@@ -325,16 +381,53 @@ async def update_accounts(
     return await _connection_out(user_id, workspace_id)
 
 
-@api_router.delete("", response_model=ConnectionOut)
-async def disconnect(workspace_id: uuid.UUID, user_id: UserId, gateway: Gateway) -> ConnectionOut:
+@api_router.post("/accounts/{customer_id}/keep-here", response_model=ConnectionOut)
+async def keep_here(workspace_id: uuid.UUID, customer_id: str, user_id: UserId) -> ConnectionOut:
+    cid = parse_customer_id(customer_id)
     try:
         async with tenant_session(user_id) as session:
-            await service.disconnect(session, gateway, workspace_id)
+            others = await service.keep_here(session, user_id, workspace_id, cid)
             await audit.record(
-                session, "google_ads.disconnected", actor=user_id, workspace_id=workspace_id
+                session,
+                "google_ads.accounts_updated",
+                actor=user_id,
+                workspace_id=workspace_id,
+                details={"kept_here": format_customer_id(cid), "removed_from": len(others)},
             )
     except service.NotFound as exc:
-        raise HTTPException(404, "No Google Ads connection for this workspace") from exc
+        raise HTTPException(404, "Workspace not found") from exc
+    except service.Forbidden as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except service.InvalidSelection as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return await _connection_out(user_id, workspace_id)
+
+
+@api_router.delete("/logins/{integration_id}", response_model=ConnectionOut)
+async def disconnect(
+    workspace_id: uuid.UUID, integration_id: uuid.UUID, user_id: UserId, gateway: Gateway
+) -> ConnectionOut:
+    """Disconnect one of the organization's Google logins (every workspace using it
+    stops importing; imported data stays)."""
+    try:
+        async with tenant_session(user_id) as session:
+            if not await service.can_read(session, workspace_id):
+                raise service.NotFound("workspace")
+            org = await service.organization_of(session, workspace_id)
+            login = await session.get(Integration, integration_id)
+            if login is None or login.organization_id != org:
+                raise service.NotFound("google ads connection")
+            affected = await service.disconnect(session, user_id, gateway, integration_id)
+            await audit.record(
+                session,
+                "google_ads.disconnected",
+                actor=user_id,
+                organization_id=org,
+                workspace_id=workspace_id,
+                details={"workspaces_affected": len(affected)},
+            )
+    except service.NotFound as exc:
+        raise HTTPException(404, "No such Google login in this organization") from exc
     except service.Forbidden as exc:
         raise HTTPException(403, str(exc)) from exc
     return await _connection_out(user_id, workspace_id)
