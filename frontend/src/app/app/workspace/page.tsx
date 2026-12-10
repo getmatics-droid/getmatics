@@ -15,10 +15,11 @@ import { Dashboard } from "./Dashboard";
 import { InsightsView } from "./Insights";
 import { DataSources } from "./DataSources";
 import { ReportsPanel } from "./ReportsPanel";
+import { SettingsView } from "./Settings";
 import { AccountsStep, ConnectStep, ImportStep, RETURN_MESSAGES } from "./Setup";
 
 // Old links (?tab=overview / performance) keep working.
-const LEGACY: Record<string, Tab> = { overview: "data", performance: "dashboard" };
+const LEGACY: Record<string, Tab> = { overview: "data", performance: "dashboard", goals: "settings" };
 
 function readRange(params: URLSearchParams): Range {
   const p = params.get("range") as Preset | null;
@@ -194,6 +195,7 @@ function WorkspacePage() {
         <DataSources workspaceId={workspace.id} conn={conn} status={status} setConn={setConn} reloadStatus={loadStatus} head={head} returnedNote={returnedNote} />
       )}
       {tab === "ai" && <AiConnections workspaceId={workspace.id} head={head} />}
+      {tab === "settings" && <SettingsView me={me} workspace={workspace} accounts={accounts} head={head} />}
     </AppShell>
   );
 }

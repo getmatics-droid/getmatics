@@ -13,7 +13,7 @@ import { Chip, Note } from "@/components/ui";
 
 const num = (v: string) => (v.trim() === "" ? null : Number(v));
 
-export function TargetsCard({ workspaceId, currency, onSaved }: { workspaceId: string; currency: string | null; onSaved: () => void }) {
+export function TargetsCard({ workspaceId, currency, onSaved }: { workspaceId: string; currency: string | null; onSaved: (t: Targets) => void }) {
   const [t, setT] = useState<Targets | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -51,9 +51,10 @@ export function TargetsCard({ workspaceId, currency, onSaved }: { workspaceId: s
       currency: form.currency ? form.currency.toUpperCase() : null,
     };
     try {
-      setT(await api.saveTargets(workspaceId, body));
+      const saved = await api.saveTargets(workspaceId, body);
+      setT(saved);
       setMsg({ tone: "good", text: "Saved. Insights now use these targets." });
-      onSaved();
+      onSaved(saved);
     } catch (err) {
       setMsg({ tone: "bad", text: handleError(err, "Could not save targets.") ?? "Could not save targets." });
     } finally {

@@ -32,7 +32,7 @@ HISTORY_KINDS = ("backfill", "monthly")
 
 CONNECTION_BLOCKS = {
     "needs_reconnect": "Google refused the saved sign-in. Reconnect Google Ads to resume.",
-    "error": "Google Ads refused access for this login. See Data sources.",
+    "error": "Google Ads refused access for this login. See Integrations.",
     "disconnected": "Google Ads is disconnected, so nothing new is imported.",
 }
 

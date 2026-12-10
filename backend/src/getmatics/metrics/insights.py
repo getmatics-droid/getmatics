@@ -854,7 +854,7 @@ def _alerts(ctx: _Ctx, campaigns: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 if reports
                 else "Google Ads refused the last import."
             ),
-            action="Open Data sources and press Sync now, or reconnect Google Ads.",
+            action="Open Integrations and press Sync now, or reconnect Google Ads.",
             evidence=[{"label": "Failed reports", "value": ", ".join(reports)}] if reports else [],
             confidence="high",
             basis="observed",
@@ -1029,7 +1029,7 @@ def _alerts(ctx: _Ctx, campaigns: list[dict[str, Any]]) -> list[dict[str, Any]]:
             confidence=ctx.confidence(ctx.conv),
             basis="observed",
             limitations=ctx.limitations(ctx.conv),
-            link={"tab": "insights", "section": "targets"},
+            link={"tab": "settings"},
         )
     if (
         ctx.use_value

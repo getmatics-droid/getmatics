@@ -19,9 +19,9 @@ function Preview() {
     <div className="preview" aria-hidden="true">
       <div className="spread" style={{ marginBottom: 12 }}>
         <span className="small" style={{ fontWeight: 500 }}>
-          Dashboard
+          Overview
         </span>
-        <span className="chip">Sample</span>
+        <span className="chip">Sample data</span>
       </div>
       <div className="card" style={{ boxShadow: "none" }}>
         <div className="kpis" style={{ gridTemplateColumns: "repeat(3, 1fr)" }}>
@@ -58,6 +58,7 @@ export default function Home() {
       <section className="landing-hero">
         <Brand />
         <div>
+          <span className="eyebrow">Business intelligence for owners and agencies</span>
           <h1>Your entire business. One intelligence.</h1>
           <p className="lede">
             Connect your business data, understand performance and make smarter decisions with AI. Google Ads

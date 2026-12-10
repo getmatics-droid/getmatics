@@ -17,20 +17,23 @@ import {
   IconPlus,
   IconReports,
   IconSelector,
+  IconSettings,
   LogoMark,
 } from "./icons";
 import { Popover } from "./Popover";
 import { initials } from "./ui";
 
-export type Tab = "dashboard" | "insights" | "campaigns" | "reports" | "data" | "ai";
+export type Tab = "dashboard" | "insights" | "campaigns" | "reports" | "data" | "ai" | "settings";
 
 export const TABS: { id: Tab; label: string; icon: (p: { size?: number }) => ReactNode }[] = [
-  { id: "dashboard", label: "Dashboard", icon: IconDashboard },
+  // Module names from the Developer Guidelines; the URL ids stay the same so old links keep working.
+  { id: "dashboard", label: "Overview", icon: IconDashboard },
   { id: "insights", label: "Insights", icon: IconBulb },
-  { id: "campaigns", label: "Campaigns", icon: IconCampaigns },
+  { id: "campaigns", label: "Advertising", icon: IconCampaigns },
   { id: "reports", label: "Reports", icon: IconReports },
-  { id: "data", label: "Data sources", icon: IconDatabase },
+  { id: "data", label: "Integrations", icon: IconDatabase },
   { id: "ai", label: "AI connections", icon: IconChat },
+  { id: "settings", label: "Settings", icon: IconSettings },
 ];
 
 export function workspaceHref(id: string, tab?: Tab, extra = ""): string {
