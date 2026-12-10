@@ -1,4 +1,46 @@
-export type Role = "owner" | "admin" | "analyst";
+/** Organization role. Owners and admins see and manage every workspace. */
+export type Role = "owner" | "admin" | "member";
+/** Effective role in one workspace. */
+export type WorkspaceRole = "owner" | "admin" | "manager" | "analyst" | "viewer" | "client_viewer";
+export type Capability = "read" | "export" | "ai" | "view_integrations" | "view_team" | "manage" | "invite";
+export type AccountType = "business" | "agency";
+export type BusinessModel = "ecommerce" | "lead_generation" | "local" | "saas" | "other";
+
+export const ROLE_LABEL: Record<string, string> = {
+  owner: "Owner",
+  admin: "Admin",
+  member: "Member",
+  manager: "Manager",
+  analyst: "Analyst",
+  viewer: "Viewer",
+  client_viewer: "Client viewer",
+};
+
+export const ROLE_HELP: Record<string, string> = {
+  owner: "Full access to every workspace, the team and the organization.",
+  admin: "Full access to every workspace and the team.",
+  manager: "Manages this workspace: accounts, goals, profile and invitations.",
+  analyst: "Reads everything, downloads reports and connects AI.",
+  viewer: "Reads dashboards, insights and reports.",
+  client_viewer: "For your client: reads dashboards and reports; no internal pages.",
+};
+
+export const BUSINESS_MODELS: Record<BusinessModel, string> = {
+  ecommerce: "E-commerce",
+  lead_generation: "Services and lead generation",
+  local: "Local business",
+  saas: "SaaS or subscriptions",
+  other: "Other",
+};
+
+export interface Profile {
+  website: string | null;
+  industry: string | null;
+  business_model: BusinessModel | null;
+  country: string | null;
+  currency: string | null;
+  time_zone: string | null;
+}
 
 export type GoogleAdsStatus =
   | "not_connected"
@@ -7,11 +49,52 @@ export type GoogleAdsStatus =
   | "error"
   | "disconnected";
 
-export interface Workspace {
+export interface Workspace extends Profile {
   id: string;
   organization_id: string;
   name: string;
   google_ads_status: GoogleAdsStatus;
+  role: WorkspaceRole | null;
+  capabilities: Capability[];
+}
+
+export interface TeamMember {
+  user_id: string;
+  email: string;
+  name: string | null;
+  role: string;
+  org_role: string;
+  workspaces: { id: string; name: string; role: string }[];
+  is_you: boolean;
+}
+
+export interface Invitation {
+  id: string;
+  email: string;
+  role: string;
+  workspace_id: string | null;
+  workspace_name: string | null;
+  status: "pending" | "expired" | "accepted" | "revoked";
+  created_at: string;
+  expires_at: string;
+  emailed: boolean;
+  link: string | null;
+}
+
+export interface Team {
+  members: TeamMember[];
+  invitations: Invitation[];
+  can_invite: boolean;
+  can_manage_admins: boolean;
+}
+
+export interface PendingInvitation {
+  id: string;
+  organization_name: string;
+  workspace_name: string | null;
+  role: string;
+  invited_by: string | null;
+  expires_at: string;
 }
 
 export interface AdAccount {
@@ -56,6 +139,8 @@ export interface Organization {
   id: string;
   name: string;
   role: Role;
+  account_type: AccountType;
+  onboarding_complete: boolean;
   workspaces: Workspace[];
 }
 
@@ -220,8 +305,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (res.status === 204) return undefined as T;
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
+    // FastAPI validation errors arrive as a list; show the first message.
     const detail =
-      typeof body.detail === "string" ? body.detail : "Something went wrong.";
+      typeof body.detail === "string"
+        ? body.detail
+        : Array.isArray(body.detail) && typeof body.detail[0]?.msg === "string"
+          ? body.detail[0].msg.replace(/^Value error, /, "")
+          : "Something went wrong.";
     throw new Error(detail);
   }
   return res.json() as Promise<T>;
@@ -233,16 +323,51 @@ function googleAds(workspaceId: string) {
 
 export const api = {
   me: () => request<Me>("/api/me"),
-  createOrganization: (name: string) =>
+  createOrganization: (
+    name: string,
+    opts: { workspace_name?: string; account_type?: AccountType; profile?: Partial<Profile>; onboarding_complete?: boolean } = {},
+  ) =>
     request<Organization>("/api/organizations", {
       method: "POST",
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, ...opts }),
     }),
-  createWorkspace: (organizationId: string, name: string) =>
+  updateOrganization: (organizationId: string, body: { name?: string; account_type?: AccountType; onboarding_complete?: boolean }) =>
+    request<Organization>(`/api/organizations/${organizationId}`, { method: "PATCH", body: JSON.stringify(body) }),
+  createWorkspace: (organizationId: string, name: string, profile?: Partial<Profile>) =>
     request<Workspace>(`/api/organizations/${organizationId}/workspaces`, {
       method: "POST",
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, profile }),
     }),
+  updateWorkspace: (workspaceId: string, body: Partial<Profile> & { name?: string }) =>
+    request<Workspace>(`/api/workspaces/${encodeURIComponent(workspaceId)}`, { method: "PATCH", body: JSON.stringify(body) }),
+  workspaceTeam: (workspaceId: string) => request<Team>(`/api/workspaces/${encodeURIComponent(workspaceId)}/team`),
+  organizationTeam: (organizationId: string) => request<Team>(`/api/organizations/${organizationId}/team`),
+  invite: (workspaceId: string, email: string, role: string) =>
+    request<Invitation>(`/api/workspaces/${encodeURIComponent(workspaceId)}/invitations`, {
+      method: "POST",
+      body: JSON.stringify({ email, role }),
+    }),
+  inviteAdmin: (organizationId: string, email: string) =>
+    request<Invitation>(`/api/organizations/${organizationId}/invitations`, { method: "POST", body: JSON.stringify({ email }) }),
+  resendInvitation: (id: string) => request<Invitation>(`/api/invitations/${id}/resend`, { method: "POST" }),
+  revokeInvitation: (id: string) => request<void>(`/api/invitations/${id}/revoke`, { method: "POST" }),
+  pendingInvitations: () => request<PendingInvitation[]>("/api/invitations/pending"),
+  acceptInvitation: (body: { id?: string; token?: string }) =>
+    request<{ organization_id: string; workspace_id: string | null }>("/api/invitations/accept", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  setWorkspaceRole: (workspaceId: string, userId: string, role: string) =>
+    request<TeamMember>(`/api/workspaces/${encodeURIComponent(workspaceId)}/members/${userId}`, {
+      method: "PUT",
+      body: JSON.stringify({ role }),
+    }),
+  removeFromWorkspace: (workspaceId: string, userId: string) =>
+    request<void>(`/api/workspaces/${encodeURIComponent(workspaceId)}/members/${userId}`, { method: "DELETE" }),
+  setOrgRole: (organizationId: string, userId: string, role: "admin" | "member") =>
+    request<TeamMember>(`/api/organizations/${organizationId}/members/${userId}`, { method: "PUT", body: JSON.stringify({ role }) }),
+  removeFromOrganization: (organizationId: string, userId: string) =>
+    request<void>(`/api/organizations/${organizationId}/members/${userId}`, { method: "DELETE" }),
   workspace: (workspaceId: string) =>
     request<Workspace>(`/api/workspaces/${encodeURIComponent(workspaceId)}`),
   googleAds: (workspaceId: string) =>

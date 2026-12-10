@@ -5,8 +5,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { api, GoogleAdsConnection, SyncStatus, Workspace } from "@/lib/api";
 import { ago } from "@/lib/format";
 import { handleError, useMe } from "@/lib/session";
-import { AppShell, FullPageLoading, PageHead, Tab, TABS } from "@/components/AppShell";
-import { IconAlert, IconCheckCircle } from "@/components/icons";
+import { AppShell, FullPageLoading, PageHead, Tab, TABS, visibleTabs } from "@/components/AppShell";
+import { IconAlert, IconCheckCircle, IconInfo } from "@/components/icons";
 import { presetRange, Preset, Range, RangePicker } from "@/components/RangePicker";
 import { AccountFilter, Note } from "@/components/ui";
 import { AiConnections } from "./AiConnections";
@@ -37,7 +37,7 @@ function WorkspacePage() {
   const id = params.get("id");
   const returnedParam = params.get("google_ads_error") ?? params.get("google_ads");
   const requested = params.get("tab") ?? (returnedParam ? "data" : "");
-  const tab: Tab = (LEGACY[requested] ?? (TABS.some((t) => t.id === requested) ? requested : "dashboard")) as Tab;
+  const urlTab: Tab = (LEGACY[requested] ?? (TABS.some((t) => t.id === requested) ? requested : "dashboard")) as Tab;
   const returned = params.get("google_ads_error") ?? params.get("google_ads");
   const setup = params.get("setup");
 
@@ -116,11 +116,14 @@ function WorkspacePage() {
   if (!me || !workspace || !conn) return <FullPageLoading />;
 
   // ---------- onboarding: connect -> choose accounts -> first import ----------
+  // Only people who can manage the workspace are walked through setup; everyone
+  // else, and anyone who chose "Skip for now", sees the app with a short note.
   const anySelected = conn.accounts.some((a) => a.selected);
-  if (conn.status === "not_connected" && !anySelected) {
+  const skipped = setup === "skip" || (typeof window !== "undefined" && sessionStorage.getItem(`gm-skip-connect-${workspace.id}`) === "1");
+  if (conn.status === "not_connected" && !anySelected && conn.can_manage && !skipped) {
     return <ConnectStep me={me} workspace={workspace} conn={conn} returned={returned} />;
   }
-  if ((conn.status === "connected" || conn.status === "error") && !anySelected) {
+  if ((conn.status === "connected" || conn.status === "error") && !anySelected && conn.can_manage) {
     return (
       <AccountsStep
         me={me}
@@ -136,6 +139,8 @@ function WorkspacePage() {
   if (setup === "import") return <ImportStep me={me} workspace={workspace} />;
 
   // ---------- the app ----------
+  // A tab this role may not open (e.g. Integrations for a client viewer) falls back to Overview.
+  const tab: Tab = visibleTabs(workspace).some((t) => t.id === urlTab) ? urlTab : "dashboard";
   const accounts = status?.accounts ?? [];
   // One source of truth (GET /sync summary): the toolbar, dashboard and Data sources agree.
   const importing = status?.summary.importing ?? false;
@@ -164,6 +169,26 @@ function WorkspacePage() {
     </PageHead>
   );
 
+  const notConnectedNote =
+    tab !== "data" && tab !== "settings" && conn.status === "not_connected" ? (
+      <div style={{ marginBottom: 16 }}>
+        <Note
+          tone="neutral"
+          icon={<IconInfo />}
+          title="Google Ads is not connected yet"
+          action={
+            conn.can_manage ? (
+              <a className="btn btn-primary btn-sm" href={api.googleAdsConnectUrl(workspace.id)}>
+                Connect
+              </a>
+            ) : undefined
+          }
+        >
+          {conn.can_manage ? "Nothing to show until data is imported." : "Ask a manager or admin to connect it. Nothing to show until then."}
+        </Note>
+      </div>
+    ) : null;
+
   const reconnectNote =
     tab !== "data" && conn.status === "needs_reconnect" ? (
       <div style={{ marginBottom: 16 }}>
@@ -182,6 +207,7 @@ function WorkspacePage() {
 
   return (
     <AppShell me={me} workspace={workspace} tab={tab} attention={{ data: needsAttention }} wide={tab === "dashboard" || tab === "insights" || tab === "campaigns"}>
+      {notConnectedNote}
       {reconnectNote}
       {tab === "dashboard" && (
         <Dashboard workspaceId={workspace.id} range={range} setRange={setRange} account={account} setAccount={setAccount} head={head} importing={importing} />

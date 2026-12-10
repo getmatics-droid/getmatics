@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ReactNode, useEffect, useState } from "react";
+import { ROLE_LABEL } from "@/lib/api";
 import type { Me, Workspace } from "@/lib/api";
 import {
   IconBuilding,
@@ -36,6 +37,16 @@ export const TABS: { id: Tab; label: string; icon: (p: { size?: number }) => Rea
   { id: "settings", label: "Settings", icon: IconSettings },
 ];
 
+/** Tabs this person's role may open: client viewers skip internal pages, AI needs the ai capability. */
+export function visibleTabs(workspace?: Workspace | null) {
+  const caps = workspace?.capabilities ?? [];
+  return TABS.filter((t) => {
+    if (t.id === "data") return caps.includes("view_integrations");
+    if (t.id === "ai") return caps.includes("ai");
+    return true;
+  });
+}
+
 export function workspaceHref(id: string, tab?: Tab, extra = ""): string {
   return `/app/workspace/?id=${encodeURIComponent(id)}${tab ? `&tab=${tab}` : ""}${extra}`;
 }
@@ -65,7 +76,13 @@ function Switcher({ me, workspace }: { me: Me; workspace?: Workspace }) {
               {workspace?.name ?? "Choose a workspace"}
             </span>
             <span className="xsmall muted truncate" style={{ display: "block" }}>
-              {org ? (org.name !== workspace?.name ? org.name : `Business · ${org.role}`) : `${me.organizations.length} business${me.organizations.length === 1 ? "" : "es"}`}
+              {org
+                ? org.account_type === "agency"
+                  ? `Client of ${org.name}`
+                  : org.name !== workspace?.name
+                    ? org.name
+                    : `Business · ${ROLE_LABEL[workspace?.role ?? org.role] ?? org.role}`
+                : `${me.organizations.length} organization${me.organizations.length === 1 ? "" : "s"}`}
             </span>
           </span>
           <IconSelector />
@@ -76,7 +93,10 @@ function Switcher({ me, workspace }: { me: Me; workspace?: Workspace }) {
         <div style={{ width: 260, maxHeight: 420, overflowY: "auto" }}>
           {me.organizations.map((o) => (
             <div key={o.id}>
-              <div className="menu-head">{o.name}</div>
+              <div className="menu-head">
+                {o.name}
+                {o.account_type === "agency" ? " · clients" : ""}
+              </div>
               {o.workspaces.map((w) => (
                 <Link key={w.id} className="menu-item" href={workspaceHref(w.id)} onClick={close}>
                   <span className="avatar" style={{ width: 22, height: 22, fontSize: 10, borderRadius: 6 }}>
@@ -93,7 +113,7 @@ function Switcher({ me, workspace }: { me: Me; workspace?: Workspace }) {
             <IconBuilding /> All workspaces
           </Link>
           <Link className="menu-item" href="/app/onboarding/" onClick={close}>
-            <IconPlus /> New business
+            <IconPlus /> New organization
           </Link>
         </div>
       )}
@@ -153,7 +173,7 @@ export function AppShell({
         <Switcher me={me} workspace={workspace} />
         {workspace && (
           <nav className="nav" aria-label="Workspace">
-            {TABS.map((t) => (
+            {visibleTabs(workspace).map((t) => (
               <Link key={t.id} href={workspaceHref(workspace.id, t.id)} aria-current={tab === t.id ? "page" : undefined}>
                 <t.icon />
                 {t.label}
@@ -189,7 +209,7 @@ export function AppShell({
             </div>
             {workspace && (
               <nav className="menu-grid" aria-label="Workspace">
-                {TABS.map((t) => (
+                {visibleTabs(workspace).map((t) => (
                   <Link key={t.id} href={workspaceHref(workspace.id, t.id)} aria-current={tab === t.id ? "page" : undefined} onClick={() => setMenu(false)}>
                     <t.icon size={20} />
                     {t.label}
