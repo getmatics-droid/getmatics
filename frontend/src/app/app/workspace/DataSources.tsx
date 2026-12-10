@@ -165,6 +165,108 @@ function AccountStatusRow({
   );
 }
 
+type Act = (fn: () => Promise<void>) => Promise<void>;
+
+/** The organization's Google logins: shared by every workspace in it. */
+function Logins({ workspaceId, conn, busy, act, setConn }: { workspaceId: string; conn: GoogleAdsConnection; busy: boolean; act: Act; setConn: (c: GoogleAdsConnection) => void }) {
+  const [confirm, setConfirm] = useState<string | null>(null);
+  return (
+    <div style={{ borderTop: "1px solid var(--line)" }}>
+      <div className="card-head" style={{ paddingBottom: 6 }}>
+        <span className="small" style={{ fontWeight: 500 }}>
+          Google logins <span className="muted" style={{ fontWeight: 400 }}>· shared by every workspace in this organization</span>
+        </span>
+        {conn.can_manage && conn.configured && (
+          <a className="btn-link small" href={api.googleAdsConnectUrl(workspaceId)}>
+            Add another login
+          </a>
+        )}
+      </div>
+      <div className="login-list">
+        {conn.logins.map((l) => {
+          const [label, tone] = CONNECTION[l.status];
+          const reconnect = l.status === "needs_reconnect" || l.status === "disconnected";
+          return (
+            <div className="login-row" key={l.id}>
+              <span className="grow truncate">
+                <span className="small">{l.google_email ?? "Google login"}</span>
+                <span className="xsmall muted" style={{ display: "block" }}>
+                  {l.connected_at ? `connected ${fmtDay(l.connected_at.slice(0, 10), true)}` : "not connected"}
+                  {l.accounts_refreshed_at ? ` · list refreshed ${ago(l.accounts_refreshed_at)}` : ""}
+                </span>
+              </span>
+              <Chip tone={tone} dot>
+                {label}
+              </Chip>
+              {conn.can_manage && reconnect && (
+                <a className="btn btn-secondary btn-sm" href={api.googleAdsConnectUrl(workspaceId)}>
+                  Reconnect
+                </a>
+              )}
+              {l.can_manage && l.status !== "disconnected" &&
+                (confirm === l.id ? (
+                  <span className="row">
+                    <button
+                      className="btn btn-danger btn-sm"
+                      disabled={busy}
+                      onClick={() =>
+                        act(async () => {
+                          setConn(await api.disconnectGoogleLogin(workspaceId, l.id));
+                          setConfirm(null);
+                        })
+                      }
+                    >
+                      Disconnect everywhere
+                    </button>
+                    <button className="btn btn-ghost btn-sm" onClick={() => setConfirm(null)}>
+                      Keep
+                    </button>
+                  </span>
+                ) : (
+                  <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setConfirm(l.id)}>
+                    Disconnect
+                  </button>
+                ))}
+            </div>
+          );
+        })}
+      </div>
+      {confirm && (
+        <p className="xsmall muted" style={{ padding: "0 22px 14px" }}>
+          Every workspace that uses this login stops importing. Data already imported stays. Access is revoked at Google.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Accounts imported in more than one workspace (set up before the one-workspace rule). */
+function Duplicates({ workspaceId, conn, busy, act, setConn }: { workspaceId: string; conn: GoogleAdsConnection; busy: boolean; act: Act; setConn: (c: GoogleAdsConnection) => void }) {
+  const dups = conn.accounts.filter((a) => a.selected && a.also_in.length > 0);
+  if (dups.length === 0) return null;
+  return (
+    <Note tone="warn" icon={<IconAlert />} title={dups.length === 1 ? "One account is imported twice" : `${dups.length} accounts are imported twice`}>
+      <p className="small" style={{ margin: "0 0 8px" }}>
+        An ad account now belongs to one workspace. Choose where each one stays. The other workspace keeps what it already imported but stops importing it.
+      </p>
+      <ul className="failed-jobs">
+        {dups.map((a) => (
+          <li key={a.customer_id}>
+            <span className="grow">
+              <strong>{a.name ?? a.customer_id}</strong> <span className="muted">is also in {a.also_in.join(", ")}</span>
+            </span>
+            {conn.can_manage && (
+              <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act(async () => setConn(await api.keepAccountHere(workspaceId, a.customer_id)))}>
+                Keep it here only
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Note>
+  );
+}
+
 export function DataSources({
   workspaceId,
   conn,
@@ -183,7 +285,6 @@ export function DataSources({
   returnedNote?: ReactNode;
 }) {
   const [managing, setManaging] = useState(false);
-  const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [label, tone] = CONNECTION[conn.status];
@@ -250,6 +351,7 @@ export function DataSources({
         {returnedNote}
         <ServerSetupNote conn={conn} />
         {overall}
+        <Duplicates workspaceId={workspaceId} conn={conn} busy={busy} act={act} setConn={setConn} />
         {error && (
           <Note tone="bad" icon={<IconAlert />} title="That didn't work">
             {error}
@@ -269,7 +371,7 @@ export function DataSources({
                 </Chip>
               </div>
               <div className="small muted">
-                {conn.google_email ? `${conn.google_email} · ` : ""}
+                {conn.google_email && conn.logins.length === 0 ? `${conn.google_email} · ` : ""}
                 {conn.connected_at ? `connected ${fmtDay(conn.connected_at.slice(0, 10), true)}` : "not connected"}
                 {conn.accounts_refreshed_at ? ` · list refreshed ${ago(conn.accounts_refreshed_at)}` : ""}
               </div>
@@ -294,30 +396,6 @@ export function DataSources({
                     </button>
                   </>
                 )}
-                {conn.status !== "not_connected" && conn.status !== "disconnected" &&
-                  (confirm ? (
-                    <>
-                      <button
-                        className="btn btn-danger"
-                        disabled={busy}
-                        onClick={() =>
-                          act(async () => {
-                            setConn(await api.disconnectGoogleAds(workspaceId));
-                            setConfirm(false);
-                          })
-                        }
-                      >
-                        Disconnect and revoke access
-                      </button>
-                      <button className="btn btn-ghost" onClick={() => setConfirm(false)}>
-                        Keep connected
-                      </button>
-                    </>
-                  ) : (
-                    <button className="btn btn-ghost" onClick={() => setConfirm(true)} disabled={busy}>
-                      Disconnect
-                    </button>
-                  ))}
               </div>
             )}
           </div>
@@ -327,6 +405,9 @@ export function DataSources({
                 {conn.last_error}
               </Note>
             </div>
+          )}
+          {conn.logins.length > 0 && (
+            <Logins workspaceId={workspaceId} conn={conn} busy={busy} act={act} setConn={setConn} />
           )}
         </section>
 

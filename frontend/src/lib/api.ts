@@ -111,10 +111,31 @@ export interface AdAccount {
   selectable: boolean;
   selected: boolean;
   history_months: number;
+  /** The workspace that has this account otherwise (moving it brings its history). */
+  other_workspace_id: string | null;
+  other_workspace_name: string | null;
+  /** True: it is being imported there now; false: it was there before. */
+  other_selected: boolean;
+  /** Also imported in these workspaces (set up before one account = one workspace). */
+  also_in: string[];
+  google_email: string | null;
+}
+
+/** A Google login connected to the organization (shared by all its workspaces). */
+export interface GoogleLogin {
+  id: string;
+  google_email: string | null;
+  status: Exclude<GoogleAdsStatus, "not_connected">;
+  connected_at: string | null;
+  accounts_refreshed_at: string | null;
+  last_error: string | null;
+  can_manage: boolean;
 }
 
 export interface GoogleAdsConnection {
   workspace_id: string;
+  organization_id: string;
+  logins: GoogleLogin[];
   configured: boolean;
   missing_settings: string[];
   can_manage: boolean;
@@ -133,6 +154,8 @@ export interface AccountChoice {
   customer_id: string;
   selected: boolean;
   history_months: number;
+  /** Confirms taking the account (and its history) from another workspace. */
+  move?: boolean;
 }
 
 export interface Organization {
@@ -381,8 +404,10 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ accounts }),
     }),
-  disconnectGoogleAds: (workspaceId: string) =>
-    request<GoogleAdsConnection>(googleAds(workspaceId), { method: "DELETE" }),
+  disconnectGoogleLogin: (workspaceId: string, loginId: string) =>
+    request<GoogleAdsConnection>(`${googleAds(workspaceId)}/logins/${encodeURIComponent(loginId)}`, { method: "DELETE" }),
+  keepAccountHere: (workspaceId: string, customerId: string) =>
+    request<GoogleAdsConnection>(`${googleAds(workspaceId)}/accounts/${encodeURIComponent(customerId)}/keep-here`, { method: "POST" }),
   syncStatus: (workspaceId: string) =>
     request<SyncStatus>(
       `/api/workspaces/${encodeURIComponent(workspaceId)}/sync`,

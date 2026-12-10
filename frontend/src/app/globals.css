@@ -772,3 +772,8 @@ table.data tr.sev-row td:first-child { box-shadow: inset 3px 0 0 var(--sev, var(
 .ranked-row .grow > * { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .ranked-row .val, .ranked-row .share { flex-shrink: 0; }
 .ranked { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+
+/* ---------- Google logins (organization level) ---------- */
+.login-list { display: grid; padding: 0 12px 10px; }
+.login-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px; min-width: 0; }
+.login-row + .login-row { border-top: 1px solid var(--line); }

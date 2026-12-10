@@ -47,7 +47,10 @@ function AccountLine({
     account.is_test_account && "Test account",
     account.google_status && account.google_status !== "ENABLED" && account.google_status.toLowerCase(),
     !account.accessible && "No access",
+    account.other_selected && `In ${account.other_workspace_name ?? "another workspace"}`,
+    !account.other_selected && account.other_workspace_id && `Was in ${account.other_workspace_name ?? "another workspace"}`,
   ].filter(Boolean) as string[];
+  const movesIn = choice.selected && !account.selected && !!account.other_workspace_id;
   const facts = [account.customer_id, account.currency_code, account.time_zone].filter(Boolean).join(" · ");
   const selectable = account.selectable;
   return (
@@ -74,6 +77,11 @@ function AccountLine({
               <Chip key={c}>{c}</Chip>
             ))}
           </span>
+          {movesIn && (
+            <span className="xsmall" style={{ display: "block", color: "var(--warn-ink)", marginTop: 2 }}>
+              Moves here from {account.other_workspace_name ?? "the other workspace"}, with its imported history. It stops showing there.
+            </span>
+          )}
         </span>
       </label>
       {selectable && choice.selected && (
@@ -119,7 +127,8 @@ export function AccountPicker({
         {
           customer_id: a.customer_id,
           // First run: tick every account that can be imported, so the common case is one click.
-          selected: firstRun ? a.selectable && !a.is_test_account : a.selected,
+          // Accounts that belong to another workspace are never ticked for you.
+          selected: firstRun ? a.selectable && !a.is_test_account && !a.other_workspace_id : a.selected,
           history_months: a.history_months || conn.default_history_months,
         },
       ]),
@@ -132,7 +141,8 @@ export function AccountPicker({
   const months = new Set(selected.map((c) => c.history_months));
   const common = months.size === 1 ? [...months][0] : null;
   const selectable = conn.accounts.filter((a) => a.selectable);
-  const allOn = selectable.length > 0 && selectable.every((a) => choices[a.customer_id]?.selected);
+  const free = selectable.filter((a) => a.selected || !a.other_workspace_id);
+  const allOn = free.length > 0 && free.every((a) => choices[a.customer_id]?.selected);
 
   function setAll(patch: Partial<AccountChoice>, onlySelected = false) {
     setChoices((prev) =>
@@ -140,6 +150,7 @@ export function AccountPicker({
         Object.entries(prev).map(([id, c]) => {
           const a = conn.accounts.find((x) => x.customer_id === id);
           if (!a?.selectable || (onlySelected && !c.selected)) return [id, c];
+          if (patch.selected && !a.selected && a.other_workspace_id) return [id, c]; // never moved in bulk
           return [id, { ...c, ...patch }];
         }),
       ),
@@ -150,7 +161,12 @@ export function AccountPicker({
     setBusy(true);
     setError(null);
     try {
-      onSaved(await api.saveGoogleAdsAccounts(workspaceId, Object.values(choices)));
+      const byId = Object.fromEntries(conn.accounts.map((a) => [a.customer_id, a]));
+      const out = Object.values(choices).map((c) => {
+        const a = byId[c.customer_id];
+        return { ...c, move: c.selected && !!a && !a.selected && !!a.other_workspace_id };
+      });
+      onSaved(await api.saveGoogleAdsAccounts(workspaceId, out));
     } catch (err) {
       setError(handleError(err));
     } finally {
@@ -209,7 +225,7 @@ export function AccountPicker({
             Ad accounts <span className="muted" style={{ fontWeight: 400 }}>{selectable.length}</span>
           </h2>
           <div className="row">
-            {selectable.length > 1 && (
+            {free.length > 1 && (
               <button className="btn btn-ghost btn-sm" disabled={disabled} onClick={() => setAll({ selected: !allOn })}>
                 {allOn ? "Clear all" : "Select all"}
               </button>
@@ -249,7 +265,7 @@ export function AccountPicker({
           </div>
         </div>
       </section>
-      {!conn.can_manage && <span className="hint">Only owners and admins can change which accounts are imported.</span>}
+      {!conn.can_manage && <span className="hint">Only owners, admins and managers can change which accounts are imported.</span>}
       {error && <span className="error-text">{error}</span>}
     </div>
   );
