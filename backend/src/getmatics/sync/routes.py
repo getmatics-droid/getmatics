@@ -86,6 +86,8 @@ class AccountSync(BaseModel):
     data_from: date | None
     data_to: date | None
     last_synced_at: datetime | None
+    # Most recent import attempt (finished, failed or running), last 30 days.
+    last_attempt_at: datetime | None = None
     queued: int
     running: int
     failed: int  # unresolved failed jobs
@@ -107,6 +109,8 @@ class SyncStatus(BaseModel):
     summary: Summary
     operations_today: int
     operation_limit: int
+    # When the scheduler next refreshes recent data (None: not scheduled yet).
+    next_run_at: datetime | None = None
     accounts: list[AccountSync]
 
 
@@ -176,6 +180,19 @@ async def build_status(user_id: uuid.UUID, workspace_id: uuid.UUID) -> SyncStatu
         used = await s.scalar(
             select(t.api_usage.c.operations).where(t.api_usage.c.day == now.date())
         )
+        planned = dict(
+            (
+                await s.execute(select(t.sync_schedule.c.mode, t.sync_schedule.c.last_planned_at))
+            ).all()
+        )
+    next_run = min(
+        (
+            planned[m] + planner.MODES[m].every
+            for m in planner.SCHEDULED
+            if planned.get(m) is not None
+        ),
+        default=None,
+    )
 
     conn = str(connection.value) if connection is not None else None
     out = []
@@ -214,6 +231,10 @@ async def build_status(user_id: uuid.UUID, workspace_id: uuid.UUID) -> SyncStatu
                 data_from=main["first_date"] if main else None,
                 data_to=main["last_date"] if main else None,
                 last_synced_at=max(synced) if synced else None,
+                last_attempt_at=max(
+                    (x.finished_at or x.created_at for x in jobs if x.status != "queued"),
+                    default=None,
+                ),
                 queued=sum(1 for x in jobs if x.status == "queued"),
                 running=sum(1 for x in jobs if x.status == "running"),
                 failed=len(st["failed_jobs"]),
@@ -233,6 +254,7 @@ async def build_status(user_id: uuid.UUID, workspace_id: uuid.UUID) -> SyncStatu
         summary=Summary(**status.summarize([{"state": x.state} for x in out])),
         operations_today=used or 0,
         operation_limit=get_settings().google_ads_daily_operation_limit,
+        next_run_at=next_run if accounts else None,
         accounts=out,
     )
 

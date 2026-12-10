@@ -21,6 +21,7 @@ from getmatics.integrations.google_ads.gateway import GoogleAdsGateway, GoogleAd
 from getmatics.integrations.routes import api_router as google_ads_api_router
 from getmatics.integrations.routes import oauth_router as google_ads_oauth_router
 from getmatics.logging_setup import configure_logging
+from getmatics.metrics.portfolio import router as portfolio_router
 from getmatics.metrics.routes import router as metrics_router
 from getmatics.oauth.routes import api_router as ai_connections_router
 from getmatics.oauth.routes import router as oauth_router
@@ -109,6 +110,7 @@ def create_app(
     app.include_router(oauth_router)
     app.include_router(ai_connections_router)
     app.include_router(team_router)
+    app.include_router(portfolio_router)
 
     portal = settings.portal_path
     if (portal / "index.html").is_file():

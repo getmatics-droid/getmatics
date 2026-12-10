@@ -13,7 +13,7 @@ import { handleError } from "@/lib/session";
 import { CONNECTION, HISTORY_STATE, RECENT_STATE, SYNC_STATE } from "@/lib/status";
 import { IconAlert, IconCampaigns, IconCheckCircle, IconChevronRight, IconRefresh } from "@/components/icons";
 import { Chip, Note, Progress, Tone } from "@/components/ui";
-import { SOURCES } from "@/lib/modules";
+import { CATEGORY_LABEL, SourceCategory, SOURCES } from "@/lib/modules";
 import { AccountPicker } from "./AccountPicker";
 import { ServerSetupNote } from "./Setup";
 
@@ -45,12 +45,15 @@ function AccountStatusRow({
   busy,
   onRetry,
   onPause,
+  onDelete,
 }: {
   a: AccountSync;
   canManage: boolean;
   busy: boolean;
   onRetry: (jobId: string) => void;
   onPause: (paused: boolean) => void;
+  /** Owners and admins only: permanently delete this account's imported data. */
+  onDelete?: (confirm: string) => Promise<void>;
 }) {
   const [label, tone] = SYNC_STATE[a.state];
   const [rLabel, rTone] = RECENT_STATE[a.recent.state];
@@ -72,6 +75,11 @@ function AccountStatusRow({
         <div className="small">
           <div className="tabular">{ago(a.last_synced_at)}</div>
           <div className="xsmall muted">{open ? `${open} job${open === 1 ? "" : "s"} queued` : a.failed ? `${a.failed} failed` : "Nothing queued"}</div>
+          {a.last_attempt_at && a.last_attempt_at !== a.last_synced_at && (
+            <div className="xsmall muted" title={fmtDateTime(a.last_attempt_at)}>
+              Last attempt {ago(a.last_attempt_at)}
+            </div>
+          )}
         </div>
         <div className="stack" style={{ gap: 6, justifyItems: "end" }}>
           <Chip tone={tone} dot>
@@ -162,8 +170,64 @@ function AccountStatusRow({
           &quot;Not used&quot; reports don&apos;t apply to this account&apos;s campaign types. History is complete only when every used report reaches the requested start date.
         </p>
       </details>
+      {onDelete && <DeleteData a={a} busy={busy} onDelete={onDelete} />}
     </>
   );
+}
+
+/** Permanently delete one account's imported data. The person types the account ID to confirm. */
+function DeleteData({ a, busy, onDelete }: { a: AccountSync; busy: boolean; onDelete: (confirm: string) => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  const match = typed.replace(/-/g, "").trim() === a.customer_id.replace(/-/g, "");
+  if (!open) {
+    return (
+      <div style={{ padding: "0 20px 14px" }}>
+        <button className="btn-link xsmall muted" onClick={() => setOpen(true)}>
+          Delete imported data…
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div style={{ padding: "0 20px 14px" }}>
+      <Note
+        tone="bad"
+        icon={<IconAlert />}
+        title={`Delete everything imported for ${a.name ?? a.customer_id}?`}
+      >
+        <p style={{ margin: "0 0 8px" }}>
+          This permanently removes its reports, settings, import history and conversion mapping from this workspace, and stops importing it. Nothing changes in Google
+          Ads. You can choose the account again later to re-import what Google still keeps. This cannot be undone.
+        </p>
+        <div className="row wrap" style={{ gap: 8 }}>
+          <input
+            className="input"
+            style={{ maxWidth: 220, height: 34 }}
+            placeholder={`Type ${a.customer_id}`}
+            aria-label="Type the account ID to confirm"
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+          />
+          <button className="btn btn-danger btn-sm" disabled={!match || busy} onClick={() => onDelete(typed)}>
+            Delete data
+          </button>
+          <button className="btn btn-ghost btn-sm" onClick={() => setOpen(false)}>
+            Cancel
+          </button>
+        </div>
+      </Note>
+    </div>
+  );
+}
+
+/** "in 3 h" / "shortly" for a time in the future. */
+function until(s: string): string {
+  const mins = Math.round((new Date(s).getTime() - Date.now()) / 60000);
+  if (mins <= 5) return "shortly";
+  if (mins < 60) return `in ${mins} min`;
+  const h = Math.round(mins / 60);
+  return h < 48 ? `in ${h} h` : `in ${Math.round(h / 24)} days`;
 }
 
 type Act = (fn: () => Promise<void>) => Promise<void>;
@@ -276,6 +340,7 @@ export function DataSources({
   reloadStatus,
   head,
   returnedNote,
+  isAdmin = false,
 }: {
   workspaceId: string;
   conn: GoogleAdsConnection;
@@ -284,6 +349,7 @@ export function DataSources({
   reloadStatus: (fn?: () => Promise<SyncStatus>) => Promise<void>;
   head: ReactNode;
   returnedNote?: ReactNode;
+  isAdmin?: boolean;
 }) {
   const [managing, setManaging] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -376,6 +442,10 @@ export function DataSources({
                 {conn.connected_at ? `connected ${fmtDay(conn.connected_at.slice(0, 10), true)}` : "not connected"}
                 {conn.accounts_refreshed_at ? ` · list refreshed ${ago(conn.accounts_refreshed_at)}` : ""}
               </div>
+              <div className="xsmall muted" style={{ marginTop: 2 }}>
+                Read-only: getmatics reads reports and settings and never changes your campaigns.
+                {status?.next_run_at && conn.status === "connected" ? ` Next refresh ${until(status.next_run_at)}.` : ""}
+              </div>
             </div>
             {conn.can_manage && (
               <div className="row wrap">
@@ -456,6 +526,15 @@ export function DataSources({
                     busy={busy}
                     onRetry={(jobId) => act(() => reloadStatus(() => api.retrySyncJob(workspaceId, jobId)))}
                     onPause={(paused) => act(() => reloadStatus(() => api.setHistoryPaused(workspaceId, a.customer_id, paused)))}
+                    onDelete={
+                      isAdmin
+                        ? (confirm) =>
+                            act(async () => {
+                              setConn(await api.deleteAccountData(workspaceId, a.customer_id, confirm));
+                              await reloadStatus();
+                            })
+                        : undefined
+                    }
                   />
                 </div>
               ))}
@@ -484,28 +563,36 @@ export function DataSources({
   );
 }
 
-/** Every source the product knows about. Planned ones are labelled and have no buttons. */
+/** Every source the product knows about, by category. Planned ones are labelled and have no buttons. */
 function IntegrationCatalog({ googleLabel, googleTone }: { googleLabel: string; googleTone: Tone }) {
+  const cats = Object.keys(CATEGORY_LABEL) as SourceCategory[];
   return (
     <section className="card">
       <div className="card-head">
         <h2>All integrations</h2>
-        <span className="xsmall muted">Only connected sources feed numbers</span>
+        <span className="xsmall muted">Only connected sources feed numbers. Planned ones are not available yet.</span>
       </div>
-      <div className="catalog">
-        {SOURCES.map((src) => (
-          <div key={src.id} className={`catalog-item ${src.status}`}>
-            <div className="spread">
-              <strong>{src.name}</strong>
-              {src.status === "available" ? (
-                <Chip tone={googleTone} dot>
-                  {googleLabel}
-                </Chip>
-              ) : (
-                <Chip>Planned</Chip>
-              )}
+      <div className="catalog-groups">
+        {cats.map((cat) => (
+          <div key={cat} className="catalog-group">
+            <div className="xsmall muted catalog-cat">{CATEGORY_LABEL[cat]}</div>
+            <div className="catalog">
+              {SOURCES.filter((src) => src.category === cat).map((src) => (
+                <div key={src.id} className={`catalog-item ${src.status}`}>
+                  <div className="spread">
+                    <strong>{src.name}</strong>
+                    {src.status === "available" ? (
+                      <Chip tone={googleTone} dot>
+                        {googleLabel}
+                      </Chip>
+                    ) : (
+                      <Chip>Planned</Chip>
+                    )}
+                  </div>
+                  <span className="small muted">{src.provides}</span>
+                </div>
+              ))}
             </div>
-            <span className="small muted">{src.provides}</span>
           </div>
         ))}
       </div>

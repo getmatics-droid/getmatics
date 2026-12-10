@@ -578,6 +578,55 @@ async def keep_here(
     return view.also_selected_in
 
 
+class ImportRunning(Exception):
+    pass
+
+
+async def delete_account_data(
+    session: AsyncSession, user_id: uuid.UUID, workspace_id: uuid.UUID, customer_id: int
+) -> tuple[str, int]:
+    """Owners and admins: permanently delete everything imported for one account in
+    this workspace (reports, settings, coverage, job history, outcome mapping) and
+    stop importing it. The account stays listed, so it can be chosen and imported
+    again. Returns the account's name and how many rows were deleted."""
+    if not await can_read(session, workspace_id):
+        raise NotFound("workspace")
+    org = await organization_of(session, workspace_id)
+    if not await is_org_admin(session, org):
+        raise Forbidden("Only owners and admins can delete imported data")
+    account = await session.scalar(
+        select(AdAccount).where(
+            AdAccount.workspace_id == workspace_id, AdAccount.customer_id == customer_id
+        )
+    )
+    if account is None:
+        raise NotFound("ad account")
+    tables = _owned_tables()
+    jobs = next(t for t in tables if t.name == "sync_jobs")
+    deleted = 0
+    async with system_session() as sys:
+        running = await sys.scalar(
+            select(func.count())
+            .select_from(jobs)
+            .where(jobs.c.ad_account_id == account.id, jobs.c.status == "running")
+        )
+        if running:
+            raise ImportRunning(
+                "An import is running for this account. Try again in a few minutes."
+            )
+        await sys.execute(
+            update(AdAccount).where(AdAccount.id == account.id).values(selected=False)
+        )
+        for tbl in reversed(tables):  # children before parents
+            result = await sys.execute(
+                delete(tbl).where(
+                    tbl.c.ad_account_id == account.id, tbl.c.workspace_id == workspace_id
+                )
+            )
+            deleted += result.rowcount or 0
+    return account.name or str(customer_id), deleted
+
+
 # --- Disconnecting -----------------------------------------------------------------
 
 

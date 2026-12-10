@@ -862,3 +862,16 @@ table.data thead th { z-index: 1; }
 @media (min-width: 901px) {
   .page-head { position: sticky; top: 0; z-index: 20; background: var(--page); padding: var(--space-3) 0; margin-top: calc(-1 * var(--space-3)); }
 }
+
+/* ---------- Agency overview ---------- */
+.agency-summary { display: flex; gap: var(--space-6); align-items: flex-start; flex-wrap: wrap; }
+.agency-figure { font-size: var(--text-xl); font-weight: 600; font-variant-numeric: tabular-nums; }
+.agency-table td { height: 64px; vertical-align: middle; }
+.agency-table td .chip { white-space: nowrap; }
+.ws-tile.inline-add { max-width: 360px; }
+@media (max-width: 900px) {
+  .agency-summary { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
+  .agency-summary > .grow { grid-column: 1 / -1; }
+}
+.catalog-groups { display: grid; gap: var(--space-4); padding-bottom: var(--space-1); }
+.catalog-cat { padding: 0 var(--space-5) var(--space-2); font-weight: 500; }
