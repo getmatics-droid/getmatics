@@ -320,7 +320,10 @@ export function Dashboard({
       </Note>,
     );
   }
-  if (importing || quality.status === "pending" || quality.status === "partial") {
+  // Import state comes from the same summary as Data sources. A period that only
+  // lacks settled conversions (last 14 days) is not "importing".
+  const missingDays = quality.warnings.some((w) => w.includes("missing"));
+  if (importing || quality.status === "pending") {
     notes.push(
       <Note
         key="imp"
@@ -334,6 +337,22 @@ export function Dashboard({
         }
       >
         Numbers for older days may be incomplete until it finishes.
+      </Note>,
+    );
+  } else if (missingDays) {
+    notes.push(
+      <Note
+        key="miss"
+        tone="neutral"
+        icon={<IconInfo />}
+        title="Some days in this period are not imported"
+        action={
+          <Link className="btn btn-secondary btn-sm" href={workspaceHref(workspaceId, "data")}>
+            See coverage
+          </Link>
+        }
+      >
+        {quality.warnings.filter((w) => w.includes("missing")).join(" ")} Missing days are not counted as zero.
       </Note>,
     );
   }

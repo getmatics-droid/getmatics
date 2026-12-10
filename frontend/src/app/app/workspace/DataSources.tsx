@@ -10,7 +10,7 @@ import { ReactNode, useState } from "react";
 import { AccountSync, api, GoogleAdsConnection, SyncStatus } from "@/lib/api";
 import { ago, daysBetween, fmtDateTime, fmtDay, historyLabel, iso } from "@/lib/format";
 import { handleError } from "@/lib/session";
-import { CONNECTION, SYNC_STATE } from "@/lib/status";
+import { CONNECTION, HISTORY_STATE, RECENT_STATE, SYNC_STATE } from "@/lib/status";
 import { IconAlert, IconCampaigns, IconCheckCircle, IconChevronRight, IconRefresh } from "@/components/icons";
 import { Chip, Note, Progress } from "@/components/ui";
 import { AccountPicker } from "./AccountPicker";
@@ -38,9 +38,24 @@ function Coverage({ a }: { a: AccountSync }) {
   );
 }
 
-function AccountStatusRow({ a }: { a: AccountSync }) {
+function AccountStatusRow({
+  a,
+  canManage,
+  busy,
+  onRetry,
+  onPause,
+}: {
+  a: AccountSync;
+  canManage: boolean;
+  busy: boolean;
+  onRetry: (jobId: string) => void;
+  onPause: (paused: boolean) => void;
+}) {
   const [label, tone] = SYNC_STATE[a.state];
-  const busy = a.queued + a.running;
+  const [rLabel, rTone] = RECENT_STATE[a.recent.state];
+  const [hLabel, hTone] = HISTORY_STATE[a.history.state];
+  const open = a.queued + a.running;
+  const historyOpen = a.history.state !== "complete" && a.history.state !== "waiting";
   return (
     <>
       <div className="status-row">
@@ -55,52 +70,96 @@ function AccountStatusRow({ a }: { a: AccountSync }) {
         <Coverage a={a} />
         <div className="small">
           <div className="tabular">{ago(a.last_synced_at)}</div>
-          <div className="xsmall muted">{busy ? `${busy} job${busy === 1 ? "" : "s"} queued` : a.failed ? `${a.failed} failed` : "Nothing queued"}</div>
+          <div className="xsmall muted">{open ? `${open} job${open === 1 ? "" : "s"} queued` : a.failed ? `${a.failed} failed` : "Nothing queued"}</div>
         </div>
         <div className="stack" style={{ gap: 6, justifyItems: "end" }}>
           <Chip tone={tone} dot>
             {label}
           </Chip>
-          {a.state === "importing" && (
+          {a.history.state === "importing" && (
             <div style={{ width: 110 }}>
               <Progress value={a.progress} />
             </div>
           )}
         </div>
       </div>
-      {a.errors.length > 0 && (
+      <div className="sync-lines">
+        <div>
+          <span className="xsmall muted">Recent data</span>
+          <Chip tone={rTone}>{rLabel}</Chip>
+          <span className="xsmall ink-2">{a.recent.detail}</span>
+        </div>
+        <div>
+          <span className="xsmall muted">Historical import</span>
+          <Chip tone={hTone}>{hLabel}</Chip>
+          <span className="xsmall ink-2">{a.history.detail}</span>
+          {canManage && historyOpen && (
+            <button className="btn-link xsmall" disabled={busy} onClick={() => onPause(!a.history.paused)}>
+              {a.history.paused ? "Resume history import" : "Pause history import"}
+            </button>
+          )}
+        </div>
+      </div>
+      {a.failed_jobs.length > 0 && (
         <div style={{ padding: "0 20px 14px" }}>
-          <Note tone="warn" icon={<IconAlert />} title="Google returned an error for this account">
-            {a.errors.join(" · ")}
+          <Note tone="warn" icon={<IconAlert />} title={`${a.failed_jobs.length} import${a.failed_jobs.length === 1 ? "" : "s"} failed`}>
+            <ul className="failed-jobs">
+              {a.failed_jobs.map((f) => (
+                <li key={f.id}>
+                  <span className="grow">
+                    <strong>{f.title}</strong>{" "}
+                    <span className="muted tabular">
+                      {f.kind === "recent" || f.kind === "entities" ? "recent" : "history"} · {fmtDay(f.date_from, true)} – {fmtDay(f.date_to, true)}
+                    </span>
+                    {f.error && <span className="xsmall muted" style={{ display: "block" }}>{f.error}</span>}
+                  </span>
+                  {canManage && (
+                    <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => onRetry(f.id)}>
+                      <IconRefresh /> Retry
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
           </Note>
         </div>
       )}
       <details className="disclose" style={{ padding: "0 20px 14px" }}>
         <summary>
-          <IconChevronRight size={14} /> Coverage by report
+          <IconChevronRight size={14} /> Coverage by report ({a.history.complete_reports} of {a.history.applicable_reports} complete)
         </summary>
         <div className="table-wrap" style={{ marginTop: 8 }}>
           <table className="data">
             <thead>
               <tr>
                 <th>Report</th>
-                <th>From</th>
-                <th>To</th>
+                <th>Requested from</th>
+                <th>Imported</th>
                 <th>Synced</th>
+                <th>State</th>
               </tr>
             </thead>
             <tbody>
-              {a.reports.map((r) => (
-                <tr key={r.report}>
-                  <td>{r.title}</td>
-                  <td className="tabular">{fmtDay(r.first_date, true)}</td>
-                  <td className="tabular">{fmtDay(r.last_date, true)}</td>
-                  <td className="tabular muted">{fmtDateTime(r.last_synced_at)}</td>
-                </tr>
-              ))}
+              {a.reports.map((r) => {
+                const [rl, rt] = HISTORY_STATE[r.state];
+                return (
+                  <tr key={r.report} className={r.applies ? "" : "muted"}>
+                    <td>{r.title}</td>
+                    <td className="tabular">{fmtDay(r.requested_from, true)}</td>
+                    <td className="tabular">{r.first_date ? `${fmtDay(r.first_date, true)} – ${fmtDay(r.last_date, true)}` : "—"}</td>
+                    <td className="tabular muted">{fmtDateTime(r.last_synced_at)}</td>
+                    <td>
+                      <Chip tone={rt}>{rl}</Chip>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
+        <p className="xsmall muted" style={{ marginTop: 6 }}>
+          &quot;Not used&quot; reports don&apos;t apply to this account&apos;s campaign types. History is complete only when every used report reaches the requested start date.
+        </p>
       </details>
     </>
   );
@@ -129,8 +188,7 @@ export function DataSources({
   const [error, setError] = useState<string | null>(null);
   const [label, tone] = CONNECTION[conn.status];
   const accounts = status?.accounts ?? [];
-  const attention = accounts.filter((a) => a.state === "attention").length;
-  const importing = accounts.filter((a) => a.state === "importing" || a.state === "waiting").length;
+  const summary = status?.summary;
   const lastSync = accounts.map((a) => a.last_synced_at).filter(Boolean).sort().reverse()[0] ?? null;
   const needsConnect = conn.status === "needs_reconnect" || conn.status === "disconnected" || conn.status === "not_connected";
 
@@ -159,22 +217,28 @@ export function DataSources({
         Imported data stays available, but nothing new is imported.
       </Note>
     );
-  } else if (attention) {
+  } else if (summary?.state === "attention") {
     overall = (
-      <Note tone="warn" icon={<IconAlert />} title={`${attention} account${attention === 1 ? " needs" : "s need"} attention`}>
-        See the account rows below.
+      <Note tone="warn" icon={<IconAlert />} title="Needs attention">
+        {summary.message} See the account rows below.
       </Note>
     );
-  } else if (importing) {
+  } else if (summary?.state === "importing" || summary?.state === "waiting") {
     overall = (
-      <Note tone="busy" icon={<IconRefresh />} title={`Importing ${importing} of ${accounts.length} account${accounts.length === 1 ? "" : "s"}`}>
-        Recent days first, then older history.
+      <Note tone="busy" icon={<IconRefresh />} title="Importing">
+        {summary.message} Recent days first, then older history.
       </Note>
     );
-  } else if (accounts.length) {
+  } else if (summary?.state === "partial") {
     overall = (
-      <Note tone="good" icon={<IconCheckCircle />} title="All accounts up to date">
-        Last refreshed {ago(lastSync)}.
+      <Note tone="neutral" icon={<IconAlert />} title="Some data is incomplete">
+        {summary.message} See &quot;Recent data&quot; and &quot;Historical import&quot; below.
+      </Note>
+    );
+  } else if (summary?.state === "up_to_date") {
+    overall = (
+      <Note tone="good" icon={<IconCheckCircle />} title="Up to date">
+        {summary.message} Last refreshed {ago(lastSync)}.
       </Note>
     );
   }
@@ -304,7 +368,13 @@ export function DataSources({
               </div>
               {accounts.map((a) => (
                 <div key={a.customer_id} style={{ borderTop: "1px solid var(--line)" }}>
-                  <AccountStatusRow a={a} />
+                  <AccountStatusRow
+                    a={a}
+                    canManage={status?.can_manage ?? false}
+                    busy={busy}
+                    onRetry={(jobId) => act(() => reloadStatus(() => api.retrySyncJob(workspaceId, jobId)))}
+                    onPause={(paused) => act(() => reloadStatus(() => api.setHistoryPaused(workspaceId, a.customer_id, paused)))}
+                  />
                 </div>
               ))}
             </div>

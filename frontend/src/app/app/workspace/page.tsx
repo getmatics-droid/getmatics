@@ -136,8 +136,9 @@ function WorkspacePage() {
 
   // ---------- the app ----------
   const accounts = status?.accounts ?? [];
-  const importing = accounts.some((a) => a.state === "importing" || a.state === "waiting");
-  const needsAttention = conn.status === "needs_reconnect" || conn.status === "error" || accounts.some((a) => a.state === "attention");
+  // One source of truth (GET /sync summary): the toolbar, dashboard and Data sources agree.
+  const importing = status?.summary.importing ?? false;
+  const needsAttention = conn.status === "needs_reconnect" || conn.status === "error" || status?.summary.state === "attention";
   const lastSync = accounts.map((a) => a.last_synced_at).filter(Boolean).sort().reverse()[0] ?? null;
   const usesRange = tab === "dashboard" || tab === "insights" || tab === "campaigns" || tab === "reports";
 

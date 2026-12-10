@@ -106,3 +106,5 @@ class AdAccount(Timestamps, Base):
     accessible: Mapped[bool] = mapped_column(Boolean, default=True)
     selected: Mapped[bool] = mapped_column(Boolean, default=False)
     history_months: Mapped[int] = mapped_column(Integer, default=DEFAULT_HISTORY_MONTHS)
+    # True: the historical import is paused (recent data keeps syncing).
+    history_paused: Mapped[bool] = mapped_column(Boolean, default=False)

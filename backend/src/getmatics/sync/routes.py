@@ -2,6 +2,8 @@
 
 GET  /api/workspaces/{id}/sync                     status per selected account
 POST /api/workspaces/{id}/sync                     queue a sync now (owners, admins)
+POST /api/workspaces/{id}/sync/jobs/{job}/retry    retry a failed import (owners, admins)
+POST /api/workspaces/{id}/sync/history             pause or resume history (owners, admins)
 GET  /api/workspaces/{id}/reports                  reports that can be exported
 GET  /api/workspaces/{id}/reports/{name}/export    CSV download
 """
@@ -15,16 +17,16 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select, update
 
 from getmatics import audit
 from getmatics.auth.routes import current_user_id
 from getmatics.config import get_settings
 from getmatics.db import system_session, tenant_session
 from getmatics.integrations import service as integrations
-from getmatics.integrations.models import AdAccount
+from getmatics.integrations.models import AdAccount, Integration
 from getmatics.integrations.routes import format_customer_id, parse_customer_id
-from getmatics.sync import dates, export, planner
+from getmatics.sync import export, planner, status
 from getmatics.sync import tables as t
 from getmatics.sync.reports import DAILY_REPORTS, ENTITY_REPORTS, MONTHLY_REPORTS, REPORTS
 
@@ -35,9 +37,37 @@ UserId = Annotated[uuid.UUID, Depends(current_user_id)]
 class ReportCoverage(BaseModel):
     report: str
     title: str
+    kind: str
+    applies: bool
+    requested_from: date
     first_date: date | None
     last_date: date | None
     last_synced_at: datetime | None
+    state: Literal[
+        "complete", "importing", "incomplete", "paused", "failed", "waiting", "not_applicable"
+    ]
+
+
+class LineState(BaseModel):
+    state: str
+    detail: str
+
+
+class HistoryState(LineState):
+    paused: bool
+    complete_reports: int
+    applicable_reports: int
+
+
+class FailedJob(BaseModel):
+    id: uuid.UUID
+    report: str
+    title: str
+    kind: str
+    date_from: date
+    date_to: date
+    finished_at: datetime | None
+    error: str | None
 
 
 class AccountSync(BaseModel):
@@ -46,7 +76,10 @@ class AccountSync(BaseModel):
     currency_code: str | None
     time_zone: str | None
     history_months: int
-    state: Literal["waiting", "importing", "up_to_date", "attention"]
+    # attention | waiting | importing | partial | up_to_date (see sync/status.py)
+    state: Literal["waiting", "importing", "partial", "up_to_date", "attention"]
+    recent: LineState
+    history: HistoryState
     progress: int  # percent of the requested daily history imported (campaign level)
     target_from: date
     data_from: date | None
@@ -54,14 +87,23 @@ class AccountSync(BaseModel):
     last_synced_at: datetime | None
     queued: int
     running: int
-    failed: int
+    failed: int  # unresolved failed jobs
     errors: list[str]
+    failed_jobs: list[FailedJob]
     reports: list[ReportCoverage]
+
+
+class Summary(BaseModel):
+    state: str
+    importing: bool
+    message: str
 
 
 class SyncStatus(BaseModel):
     workspace_id: uuid.UUID
     can_manage: bool
+    connection: str | None
+    summary: Summary
     operations_today: int
     operation_limit: int
     accounts: list[AccountSync]
@@ -73,9 +115,15 @@ async def _require_read(session, workspace_id: uuid.UUID) -> None:
 
 
 async def build_status(user_id: uuid.UUID, workspace_id: uuid.UUID) -> SyncStatus:
+    now = datetime.now(UTC)
     async with tenant_session(user_id) as s:
         await _require_read(s, workspace_id)
         manage = await integrations.can_manage(s, workspace_id)
+        connection = await s.scalar(
+            select(Integration.status).where(
+                Integration.workspace_id == workspace_id, Integration.provider == "google_ads"
+            )
+        )
         accounts = (
             await s.scalars(
                 select(AdAccount)
@@ -93,60 +141,66 @@ async def build_status(user_id: uuid.UUID, workspace_id: uuid.UUID) -> SyncStatu
             .mappings()
             .all()
         )
-        counts = (
-            await s.execute(
-                select(t.sync_jobs.c.ad_account_id, t.sync_jobs.c.status, func.count())
-                .where(
-                    t.sync_jobs.c.ad_account_id.in_(ids),
-                    t.sync_jobs.c.status.in_(["queued", "running", "failed"]),
+        j = t.sync_jobs.c
+        job_rows = (
+            (
+                await s.execute(
+                    select(
+                        j.id,
+                        j.ad_account_id,
+                        j.report,
+                        j.kind,
+                        j.status,
+                        j.date_from,
+                        j.date_to,
+                        j.created_at,
+                        j.finished_at,
+                        j.last_error,
+                    ).where(
+                        j.ad_account_id.in_(ids),
+                        or_(
+                            j.status.in_(["queued", "running"]),
+                            j.created_at >= now - status.FAILED_LOOKBACK,
+                        ),
+                    )
                 )
-                .group_by(t.sync_jobs.c.ad_account_id, t.sync_jobs.c.status)
             )
-        ).all()
-        recent_errors = (
+            .mappings()
+            .all()
+        )
+        channel_rows = (
             await s.execute(
-                select(t.sync_jobs.c.ad_account_id, t.sync_jobs.c.report, t.sync_jobs.c.last_error)
-                .where(
-                    t.sync_jobs.c.ad_account_id.in_(ids),
-                    t.sync_jobs.c.status == "failed",
-                )
-                .order_by(t.sync_jobs.c.finished_at.desc())
-                .limit(50)
+                select(t.campaigns.c.ad_account_id, t.campaigns.c.channel_type)
+                .where(t.campaigns.c.ad_account_id.in_(ids))
+                .distinct()
             )
         ).all()
     async with system_session() as s:
         used = await s.scalar(
-            select(t.api_usage.c.operations).where(t.api_usage.c.day == datetime.now(UTC).date())
+            select(t.api_usage.c.operations).where(t.api_usage.c.day == now.date())
         )
 
+    conn = str(connection.value) if connection is not None else None
     out = []
     for a in accounts:
         cov = {c["report"]: c for c in coverage if c["ad_account_id"] == a.id}
-        n = {status: cnt for acc, status, cnt in counts if acc == a.id}
-        errors = list(
-            dict.fromkeys(
-                f"{REPORTS[r].title if r in REPORTS else r}: {e}"
-                for acc, r, e in recent_errors
-                if acc == a.id and e
-            )
-        )[:5]
-        today = dates.account_today(a.time_zone)
-        target = dates.daily_start(today, a.history_months)
+        jobs = [
+            status.Job(**{k: r[k] for k in r.keys() if k != "ad_account_id"})
+            for r in job_rows
+            if r["ad_account_id"] == a.id
+        ]
+        st = status.account_status(
+            history_months=a.history_months,
+            history_paused=a.history_paused,
+            time_zone=a.time_zone,
+            accessible=a.accessible,
+            connection=conn,
+            channels={c for acc, c in channel_rows if acc == a.id and c},
+            coverage=cov,
+            jobs=jobs,
+            now=now,
+        )
         main = cov.get("campaign_daily")
-        progress = 0
-        if main:
-            wanted = (today - target).days + 1
-            have = (min(main["last_date"], today) - max(main["first_date"], target)).days + 1
-            progress = max(0, min(100, round(100 * have / wanted)))
-        busy = n.get("queued", 0) + n.get("running", 0)
-        if n.get("failed"):
-            state = "attention"
-        elif busy and not main:
-            state = "waiting"
-        elif busy:
-            state = "importing"
-        else:
-            state = "up_to_date" if main else "waiting"
         synced = [c["last_synced_at"] for c in cov.values()]
         out.append(
             AccountSync(
@@ -155,35 +209,131 @@ async def build_status(user_id: uuid.UUID, workspace_id: uuid.UUID) -> SyncStatu
                 currency_code=a.currency_code,
                 time_zone=a.time_zone,
                 history_months=a.history_months,
-                state=state,
-                progress=progress,
-                target_from=target,
+                state=st["state"],
+                recent=LineState(**st["recent"]),
+                history=HistoryState(**st["history"]),
+                progress=st["progress"],
+                target_from=st["target_from"],
                 data_from=main["first_date"] if main else None,
                 data_to=main["last_date"] if main else None,
                 last_synced_at=max(synced) if synced else None,
-                queued=n.get("queued", 0),
-                running=n.get("running", 0),
-                failed=n.get("failed", 0),
-                errors=errors,
-                reports=[
-                    ReportCoverage(
-                        report=r.name,
-                        title=r.title,
-                        first_date=cov[r.name]["first_date"] if r.name in cov else None,
-                        last_date=cov[r.name]["last_date"] if r.name in cov else None,
-                        last_synced_at=cov[r.name]["last_synced_at"] if r.name in cov else None,
+                queued=sum(1 for x in jobs if x.status == "queued"),
+                running=sum(1 for x in jobs if x.status == "running"),
+                failed=len(st["failed_jobs"]),
+                errors=list(
+                    dict.fromkeys(
+                        f"{f['title']}: {f['error']}" for f in st["failed_jobs"] if f["error"]
                     )
-                    for r in [*DAILY_REPORTS, *MONTHLY_REPORTS]
-                ],
+                )[:5],
+                failed_jobs=[FailedJob(**f) for f in st["failed_jobs"]],
+                reports=[ReportCoverage(**r) for r in st["reports"]],
             )
         )
     return SyncStatus(
         workspace_id=workspace_id,
         can_manage=manage,
+        connection=conn,
+        summary=Summary(**status.summarize([{"state": x.state} for x in out])),
         operations_today=used or 0,
         operation_limit=get_settings().google_ads_daily_operation_limit,
         accounts=out,
     )
+
+
+async def _require_manage(s, workspace_id: uuid.UUID) -> None:
+    try:
+        await integrations.require_manage(s, workspace_id)
+    except integrations.NotFound as exc:
+        raise HTTPException(404, "Workspace not found") from exc
+    except integrations.Forbidden as exc:
+        raise HTTPException(403, "Only owners and admins can manage imports") from exc
+
+
+@router.post("/sync/jobs/{job_id}/retry", response_model=SyncStatus)
+async def retry_job(workspace_id: uuid.UUID, job_id: uuid.UUID, user_id: UserId) -> SyncStatus:
+    """Queue a failed import again (same report and dates)."""
+    async with tenant_session(user_id) as s:
+        await _require_manage(s, workspace_id)
+        job = (
+            (
+                await s.execute(
+                    select(t.sync_jobs).where(
+                        t.sync_jobs.c.id == job_id,
+                        t.sync_jobs.c.workspace_id == workspace_id,
+                        t.sync_jobs.c.status == "failed",
+                    )
+                )
+            )
+            .mappings()
+            .first()
+        )
+        if job is None:
+            raise HTTPException(404, "No failed import with that id")
+        await audit.record(
+            s,
+            "sync.retried",
+            actor=user_id,
+            workspace_id=workspace_id,
+            target=job["report"],
+            details={"from": str(job["date_from"]), "to": str(job["date_to"])},
+        )
+    async with system_session() as s:
+        account = await s.get(AdAccount, job["ad_account_id"])
+        report = REPORTS.get(job["report"])
+        if account is not None and report is not None:
+            await planner.enqueue(s, account, report, job["kind"], job["date_from"], job["date_to"])
+    return await build_status(user_id, workspace_id)
+
+
+class HistoryChange(BaseModel):
+    account: str
+    paused: bool
+
+
+@router.post("/sync/history", response_model=SyncStatus)
+async def pause_history(
+    workspace_id: uuid.UUID, body: HistoryChange, user_id: UserId
+) -> SyncStatus:
+    """Pause (cancel queued history jobs) or resume an account's historical import."""
+    async with tenant_session(user_id) as s:
+        await _require_manage(s, workspace_id)
+        account_id = await s.scalar(
+            select(AdAccount.id).where(
+                AdAccount.workspace_id == workspace_id,
+                AdAccount.customer_id == parse_customer_id(body.account),
+                AdAccount.selected.is_(True),
+            )
+        )
+        if account_id is None:
+            raise HTTPException(404, "Ad account not found")
+        await audit.record(
+            s,
+            "sync.history_paused" if body.paused else "sync.history_resumed",
+            actor=user_id,
+            workspace_id=workspace_id,
+            target=body.account,
+        )
+    async with system_session() as s:
+        account = await s.get(AdAccount, account_id)
+        account.history_paused = body.paused
+        await s.flush()
+        if body.paused:
+            await s.execute(
+                update(t.sync_jobs)
+                .where(
+                    t.sync_jobs.c.ad_account_id == account_id,
+                    t.sync_jobs.c.kind.in_(status.HISTORY_KINDS),
+                    t.sync_jobs.c.status == "queued",
+                )
+                .values(
+                    status="cancelled",
+                    last_error="History import paused",
+                    finished_at=func.now(),
+                )
+            )
+        else:
+            await planner.queue_history(s, account)
+    return await build_status(user_id, workspace_id)
 
 
 @router.get("/sync", response_model=SyncStatus)
