@@ -1,7 +1,7 @@
 "use client";
 
 /*
- * Dashboard: "Is my Google Ads spend turning into sales, and which campaign needs me?"
+ * Dashboard: "Is my Google Ads spend turning into conversions, and which campaign needs me?"
  * Layout: Classic strip (dashboard-design skill). Selected KPI tile drives the main chart
  * and the day / hour bars. What needs attention (flagged tiles, the attention strip and
  * flagged campaigns) comes from the insights engine (GET /metrics/insights), the same

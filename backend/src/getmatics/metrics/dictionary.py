@@ -34,7 +34,8 @@ METRICS: dict[str, Metric] = {
             "conversions_value",
             "Conversion value",
             "money",
-            "Google-reported value of those conversions (platform-reported, not sales).",
+            "Google-reported value of those conversions (platform-reported, not verified sales "
+            "or revenue).",
         ),
         Metric("all_conversions", "All conversions", "number", "All conversion actions."),
         Metric(
@@ -44,13 +45,23 @@ METRICS: dict[str, Metric] = {
         Metric("avg_cpc", "Avg. CPC", "money", "cost / clicks"),
         Metric("cpm", "CPM", "money", "cost / impressions x 1,000"),
         Metric("conversion_rate", "Conversion rate", "ratio", "conversions / clicks"),
-        Metric("cost_per_conversion", "Cost per conversion", "money", "cost / conversions"),
-        Metric("roas", "ROAS (platform-reported)", "multiple", "conversions_value / cost"),
+        Metric(
+            "cost_per_conversion",
+            "Cost per conversion",
+            "money",
+            "cost / conversions. Not customer acquisition cost (CAC).",
+        ),
+        Metric(
+            "roas",
+            "ROAS (platform-reported)",
+            "multiple",
+            "conversions_value / cost. Not profit or margin.",
+        ),
         Metric(
             "value_per_conversion",
             "Value per conversion",
             "money",
-            "conversions_value / conversions",
+            "conversions_value / conversions. Not average order value (AOV).",
         ),
         Metric(
             "search_impression_share",

@@ -60,7 +60,7 @@ RULE_TEXT = [
     "under half the account's ROAS (or over twice its cost per conversion).",
     "Estimated waste is all spend of non-converting campaigns, plus for low-return "
     "campaigns the spend above what the account average needs for the same result.",
-    "A campaign is performing well when it took at least 5% of spend at 1.2x or better the "
+    "A campaign is above the account average when it took at least 5% of spend at 1.2x or better the "
     "account's ROAS (or cost per conversion).",
     "Waste of 15% or more of all spend is critical.",
     "Spend up 15% or more while ROAS fell (or cost per conversion rose) 15% or more versus "
@@ -69,7 +69,7 @@ RULE_TEXT = [
     "conversion's cost without converting.",
     "Devices, countries, days and hours are flagged when they carry a meaningful share of "
     "spend at under 60% of the account's efficiency.",
-    "All conversions and values are Google-reported, not verified store sales.",
+    "All conversions and values are Google-reported: not verified sales, revenue, customers or profit.",
 ]
 
 SEVERITY = ["critical", "warning", "opportunity", "info", "good", "none"]
@@ -548,9 +548,8 @@ def _alerts(ctx: _Ctx, campaigns: list[dict[str, Any]], wasted: float) -> list[d
             "wasted_spend",
             "critical" if share >= RULES["critical_waste_share"] else "warning",
             f"{f.money(wasted)} likely wasted",
-            f"{f.pct(share)} of spend went to {n} campaign{'s' if n != 1 else ''} that "
-            + ("isn't" if n == 1 else "aren't")
-            + " paying back.",
+            f"{f.pct(share)} of spend went to {n} campaign{'s' if n != 1 else ''} with "
+            "no conversions or a return well below the account.",
             ["cost"],
             "Review the campaigns wasting budget.",
         )
@@ -660,7 +659,7 @@ def _recommendations(ctx: _Ctx, campaigns: list[dict[str, Any]]) -> list[dict[st
         else:
             action = (
                 "Lower its budget, or set a target ROAS / target CPA so Google bids less "
-                "for clicks that don't pay back. Check its weakest ad groups and products."
+                "for clicks that don't convert. Check its weakest ad groups and products."
             )
             title = f"Rein in “{c['campaign']}”"
         add(
@@ -908,8 +907,8 @@ net_revenue | Sales and revenue | How much revenue did I generate after discount
 best_sellers | Sales and revenue | What are my best-selling products? | shopify |
 gads_spend_last_month | Advertising performance | How much did I spend on Google Ads last month? | google_ads |
 top_conversion_campaigns | Advertising performance | Which campaigns generated the most conversions? | google_ads |
-cac | Advertising performance | What is my customer acquisition cost? | google_ads | shopify
-converting_keywords | Advertising performance | Which keywords are generating sales? | google_ads |
+cac | Advertising performance | What is my customer acquisition cost? | shopify |
+converting_keywords | Advertising performance | Which keywords generate the most conversions? | google_ads |
 wasting_campaigns | Advertising performance | Which campaigns are wasting advertising budget? | google_ads |
 google_vs_meta | Advertising performance | Compare Google Ads and Meta Ads performance. | google_ads meta_ads |
 profit | Business profitability | How much estimated profit did my business generate? | shopify product_costs |
@@ -917,11 +916,11 @@ margin | Business profitability | What is my profit margin? | shopify product_co
 ad_spend_total | Business profitability | How much did I spend on advertising? | google_ads | meta_ads
 profitable_products | Business profitability | Which products are most profitable? | shopify product_costs |
 profit_vs_last_month | Business profitability | Is my business more profitable than last month? | shopify product_costs |
-top_countries | Customer and audience | Which countries generate the most sales? | google_ads | shopify
+top_countries | Customer and audience | Which countries generate the most conversions? | google_ads | shopify
 returning_customers | Customer and audience | How many customers are returning customers? | shopify |
-mobile_sales | Customer and audience | How many sales came from mobile devices? | google_ads | shopify
+mobile_sales | Customer and audience | How many conversions came from mobile devices? | google_ads | shopify
 best_segments | Customer and audience | Which audience segments perform best? | google_ads | meta_ads
-region_aov | Customer and audience | Which regions have the highest average order value? | google_ads | shopify
+region_aov | Customer and audience | Which regions have the highest value per conversion? | google_ads | shopify
 organic_traffic | SEO and organic | How much organic traffic did my website receive? | search_console |
 organic_keywords | SEO and organic | Which keywords generate the most organic clicks? | search_console |
 landing_pages | SEO and organic | Which landing pages perform best? | google_analytics |
@@ -1030,23 +1029,6 @@ def _answer(
                 "No campaign recorded a conversion in this period.",
                 "critical" if ctx.cost else "info",
             )
-    elif qid == "cac":
-        ans = (
-            f"Cost per conversion is {f.money(ctx.cpa)}"
-            f"{_vs(_pct(ctx.t, 'cost_per_conversion'), 'versus the previous period')}. "
-            "That counts every Google-reported conversion, not "
-            "only new customers."
-            if ctx.cpa
-            else "No conversions recorded, so there is no cost per conversion yet."
-        )
-        ch = _pct(ctx.t, "cost_per_conversion")
-        prio = (
-            "critical"
-            if not ctx.cpa and ctx.cost
-            else "warning"
-            if ch and ch >= RULES["cpa_up_pct"]
-            else "info"
-        )
     elif qid == "converting_keywords":
         kws = sorted(
             [k for k in inp.get("keywords", []) if _f(k.get("conversions")) > 0],
@@ -1307,6 +1289,22 @@ def _questions(ctx: _Ctx, camps, alerts, recs) -> list[dict[str, Any]]:
             continue
         partial = [s for s in q["complete_with"] if s not in ctx.connected]
         a = _answer(q, ctx, camps, alerts, recs)
+        if not a["answer"]:
+            # The source is connected but getmatics can't read it yet: say so rather
+            # than show an empty (or zero) answer.
+            out.append(
+                {
+                    **q,
+                    "status": "unavailable",
+                    "priority": "none",
+                    "answer": None,
+                    "details": [],
+                    "missing": [],
+                    "hint": None,
+                    "note": "getmatics can't answer this from the connected data yet.",
+                }
+            )
+            continue
         out.append(
             {
                 **q,
@@ -1375,7 +1373,7 @@ def build(inp: dict[str, Any]) -> dict[str, Any]:
     else:
         summary += " and Google reports no conversions."
     if wasted > 0:
-        summary += f" About {f.money(wasted)} ({f.pct(wasted / ctx.cost)}) went to campaigns that aren't paying back."
+        summary += f" About {f.money(wasted)} ({f.pct(wasted / ctx.cost)}) went to campaigns with no conversions or a weak return."
     elif ctx.conv:
         summary += " No campaign crosses the waste thresholds."
 

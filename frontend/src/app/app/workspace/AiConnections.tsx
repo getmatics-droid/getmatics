@@ -7,7 +7,7 @@ import { AiConnection, AiConnections as Connections, api } from "@/lib/api";
 import { ago, fmtDay } from "@/lib/format";
 
 const EXAMPLES = [
-  "Which campaigns spent the most last week without a sale?",
+  "Which campaigns spent the most last week without a conversion?",
   "How did ROAS change this month compared with last month?",
   "Which search terms should I add as negatives?",
 ];

@@ -12,7 +12,7 @@ function Preview() {
   // An illustration with made-up numbers, marked as a sample.
   const tiles = [
     { label: "Spend", value: "$12.4K", delta: "▲ 4.2%", tone: "neutral" },
-    { label: "Conv. value", value: "$48.9K", delta: "▲ 12.8%", tone: "good" },
+    { label: "Conv. value (Google)", value: "$48.9K", delta: "▲ 12.8%", tone: "good" },
     { label: "ROAS", value: "3.94×", delta: "▲ 8.3%", tone: "good" },
   ];
   return (
@@ -58,10 +58,10 @@ export default function Home() {
       <section className="landing-hero">
         <Brand />
         <div>
-          <h1>See what your ad spend is really earning.</h1>
+          <h1>Your entire business. One intelligence.</h1>
           <p className="lede">
-            Connect Google Ads once. getmatics keeps every account up to date and shows spend, sales and
-            return in one calm dashboard, ready for ChatGPT to answer questions about it.
+            Connect your business data, understand performance and make smarter decisions with AI. Google Ads
+            works today; more data sources are on the way.
           </p>
         </div>
         <ul className="checklist">

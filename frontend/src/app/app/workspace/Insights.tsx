@@ -466,7 +466,7 @@ export function InsightsView({
             </Section>
           </div>
           <div className="span-6">
-            <Section title="Performing well" extra={<span className="xsmall muted">Best {h.value_tracking ? "ROAS" : "cost per conversion"}</span>}>
+            <Section title="Above the account average" extra={<span className="xsmall muted">Best {h.value_tracking ? "ROAS" : "cost per conversion"}</span>}>
               {data.campaigns.top.length ? (
                 <CampaignTable rows={data.campaigns.top} kind="top" cur={cur} valueTracking={h.value_tracking} />
               ) : (

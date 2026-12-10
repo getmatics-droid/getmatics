@@ -69,7 +69,8 @@ async def test_questions_follow_connected_sources_and_priority(client, ws):  # n
     assert qs["profit"]["note"] == "Needs Shopify and Product costs."
     assert qs["gads_spend_last_month"]["status"] == "answered"
     assert "$450" in qs["gads_spend_last_month"]["answer"]
-    assert qs["cac"]["status"] == "partial" and qs["cac"]["hint"].startswith("Connect Shopify")
+    # CAC needs real customers: cost per Google-reported conversion is not CAC.
+    assert qs["cac"]["status"] == "unavailable" and qs["cac"]["hint"].startswith("Connect Shopify")
     assert qs["wasting_campaigns"]["priority"] == "critical"
     assert qs["top_conversion_campaigns"]["answer"].startswith("“Brand Search”")
     assert qs["mobile_sales"]["status"] == "partial"
@@ -85,7 +86,9 @@ async def test_questions_follow_connected_sources_and_priority(client, ws):  # n
     _, inputs = await _insights(client, ws)
     inputs["connected"] = ["google_ads", "shopify"]
     more = {q["id"]: q for q in insights.build(inputs)["questions"]}
-    assert more["cac"]["status"] == "answered"
+    # Shopify isn't read yet, so its questions stay unanswered instead of empty.
+    assert more["cac"]["status"] == "unavailable" and more["cac"]["answer"] is None
+    assert more["mobile_sales"]["status"] == "answered"
     assert more["profit"]["missing"] == ["product_costs"]
 
 
@@ -156,3 +159,64 @@ def test_country_names():
     assert geo.country("2840") == ("US", "United States")
     assert geo.country(2586) == ("PK", "Pakistan")
     assert geo.country("9999999") == (None, "Location 9999999")
+
+
+# Words that describe store, CRM or accounting data. Google Ads only reports
+# conversions and conversion value, so text built from Google Ads data must not use them
+# as if they were the same thing (P0-D terminology).
+BUSINESS_WORDS = (
+    "sale",
+    "sold",
+    "sell",
+    "revenue",
+    "profit",
+    "customer",
+    "order value",
+    "cac",
+    "pay back",
+    "paying back",
+)
+
+
+def _uses_business_words(text: str) -> bool:
+    t = text.lower()
+    return any(w in t for w in BUSINESS_WORDS)
+
+
+def test_google_ads_only_questions_use_platform_terms():
+    for q in insights.QUESTIONS:
+        if q["requires"] == ["google_ads"]:
+            assert not _uses_business_words(q["question"]), q["question"]
+
+
+def test_rule_text_and_dictionary_do_not_equate_conversions_with_sales():
+    from getmatics.metrics.dictionary import METRICS
+
+    for line in insights.RULE_TEXT:
+        if _uses_business_words(line):
+            assert "not" in line.lower(), line
+    assert "not" in METRICS["roas"].definition.lower()
+    assert "CAC" in METRICS["cost_per_conversion"].definition
+    assert "AOV" in METRICS["value_per_conversion"].definition
+    for m in METRICS.values():
+        assert "sales" not in m.label.lower() and "revenue" not in m.label.lower()
+
+
+async def test_answers_from_google_ads_use_platform_terms(client, ws):  # noqa: F811
+    out, _ = await _insights(client, ws)
+    texts = [str(out["headline"]["summary"])]
+    for q in out["questions"]:
+        if q["answer"]:
+            texts.append(q["answer"])
+            texts += [str(d.get("label", "")) + " " + str(d.get("value", "")) for d in q["details"]]
+    for item in out.get("alerts", []) + out.get("recommendations", []):
+        texts += [str(item.get(k, "")) for k in ("title", "detail", "action")]
+    for t in texts:
+        assert not _uses_business_words(t), t
+
+
+def test_mcp_instructions_forbid_business_terms():
+    from getmatics.mcp_service.main import INSTRUCTIONS
+
+    for term in ('"sales"', '"revenue"', '"CAC"', '"AOV"', '"profit"', "Shopify"):
+        assert term in INSTRUCTIONS
