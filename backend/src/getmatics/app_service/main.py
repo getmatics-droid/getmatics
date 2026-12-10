@@ -26,6 +26,7 @@ from getmatics.oauth.routes import api_router as ai_connections_router
 from getmatics.oauth.routes import router as oauth_router
 from getmatics.ratelimit import APP_LIMITS, RateLimitMiddleware
 from getmatics.sync.routes import router as sync_router
+from getmatics.tenancy.team import router as team_router
 
 log = logging.getLogger(__name__)
 
@@ -107,6 +108,7 @@ def create_app(
     app.include_router(metrics_router)
     app.include_router(oauth_router)
     app.include_router(ai_connections_router)
+    app.include_router(team_router)
 
     portal = settings.portal_path
     if (portal / "index.html").is_file():

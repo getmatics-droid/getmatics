@@ -26,7 +26,13 @@ from getmatics.integrations.google_ads.gateway import (
 )
 from getmatics.integrations.models import IntegrationCredential
 from getmatics.seed import SEED
-from getmatics.tenancy.models import OrganizationMember, Role, User, WorkspaceMember
+from getmatics.tenancy.models import (
+    OrganizationMember,
+    Role,
+    User,
+    WorkspaceMember,
+    WorkspaceRole,
+)
 
 MANAGER, CLIENT_A, CLIENT_B, SUB_MANAGER, CLIENT_C, CANCELLED = (
     1110000001,
@@ -440,10 +446,10 @@ async def test_analyst_can_view_but_not_manage(client, google):
         await s.flush()
         s.add(
             OrganizationMember(
-                organization_id=alpha["org_id"], user_id=analyst_id, role=Role.ANALYST
+                organization_id=alpha["org_id"], user_id=analyst_id, role=Role.MEMBER
             )
         )
-        s.add(WorkspaceMember(workspace_id=ws_id, user_id=analyst_id, role=Role.ANALYST))
+        s.add(WorkspaceMember(workspace_id=ws_id, user_id=analyst_id, role=WorkspaceRole.ANALYST))
 
     await sign_in(client, client.idp, workos_id, "analyst@example.com")
     conn = (await client.get(f"/api/workspaces/{ws_id}/google-ads")).json()

@@ -44,9 +44,11 @@ async def client(idp):
         yield c
 
 
-async def sign_in(client, idp, workos_user_id: str, email: str) -> None:
+async def sign_in(client, idp, workos_user_id: str, email: str, verified: bool = True) -> None:
     code = uuid.uuid4().hex
-    idp.codes[code] = IdentityProfile(workos_user_id=workos_user_id, email=email)
+    idp.codes[code] = IdentityProfile(
+        workos_user_id=workos_user_id, email=email, email_verified=verified
+    )
     r = await client.get("/auth/login")
     assert r.status_code == 302
     state = parse_qs(urlparse(r.headers["location"]).query)["state"][0]

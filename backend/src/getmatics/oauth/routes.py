@@ -35,6 +35,7 @@ from getmatics.config import get_settings
 from getmatics.db import system_session, tenant_session
 from getmatics.oauth import SCOPE, clients, service
 from getmatics.oauth.models import AiConnection, OAuthClient
+from getmatics.tenancy import permissions
 from getmatics.tenancy import service as tenancy
 
 log = logging.getLogger(__name__)
@@ -196,7 +197,13 @@ async def authorize(
 
     async with tenant_session(user_id) as s:
         orgs = await tenancy.list_organizations(s, user_id)
-    workspaces = [(o.name, w) for o in orgs for w in o.workspaces]
+    # Only workspaces where the person's role allows AI access (not viewers).
+    workspaces = [
+        (o.name, w)
+        for o in orgs
+        for w in o.workspaces
+        if permissions.can(o.workspace_roles.get(w.id), "ai")
+    ]
     app_name = escape(client.client_name or "An app")
     if not workspaces:
         return _page(
@@ -263,8 +270,11 @@ async def decide(
     try:
         async with tenant_session(user_id) as s:
             await tenancy.get_workspace(s, workspace_id)  # Row Level Security decides
+            role = await permissions.workspace_role(s, workspace_id)
     except tenancy.NotFound:
         return _error_page("You do not have access to that workspace.")
+    if not permissions.can(role, "ai"):
+        return _error_page("Your role in that workspace does not include AI access.")
     async with system_session() as s:
         client = await s.get(OAuthClient, req["cid"])
         if client is None or redirect_uri not in client.redirect_uris:

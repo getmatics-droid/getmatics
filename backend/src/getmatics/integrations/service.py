@@ -67,7 +67,7 @@ async def require_manage(session: AsyncSession, workspace_id: uuid.UUID) -> None
     if not await can_read(session, workspace_id):
         raise NotFound("workspace")
     if not await can_manage(session, workspace_id):
-        raise Forbidden("Only owners and admins can manage the Google Ads connection")
+        raise Forbidden("Only owners, admins and managers can manage the Google Ads connection")
 
 
 async def get_connection(

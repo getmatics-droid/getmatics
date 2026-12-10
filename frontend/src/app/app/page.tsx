@@ -2,12 +2,55 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { api, Organization } from "@/lib/api";
+import { api, Organization, PendingInvitation, ROLE_LABEL } from "@/lib/api";
 import { CONNECTION } from "@/lib/status";
 import { allWorkspaces, handleError, useMe } from "@/lib/session";
 import { AppShell, FullPageLoading, PageHead, workspaceHref } from "@/components/AppShell";
-import { IconPlus } from "@/components/icons";
+import { IconMail, IconPlus } from "@/components/icons";
 import { Chip, initials, Note } from "@/components/ui";
+
+/** Invitations waiting for the signed-in person (matched by verified email). */
+export function PendingInvitations({ items, onDone }: { items: PendingInvitation[]; onDone: (workspaceId: string | null) => void }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div className="stack" style={{ gap: 10 }}>
+      {items.map((i) => (
+        <div key={i.id} className="card card-pad row wrap" style={{ gap: 14 }}>
+          <span className="icon-sq accent">
+            <IconMail />
+          </span>
+          <div className="grow">
+            <strong>
+              {i.workspace_name ? `${i.workspace_name} · ${i.organization_name}` : i.organization_name}
+            </strong>
+            <div className="small muted">
+              {i.invited_by ? `${i.invited_by} invited you` : "You are invited"} as {ROLE_LABEL[i.role] ?? i.role}.
+            </div>
+          </div>
+          <button
+            className="btn btn-primary btn-sm"
+            disabled={busy !== null}
+            onClick={async () => {
+              setBusy(i.id);
+              setError(null);
+              try {
+                const r = await api.acceptInvitation({ id: i.id });
+                onDone(r.workspace_id);
+              } catch (err) {
+                setError(handleError(err));
+                setBusy(null);
+              }
+            }}
+          >
+            {busy === i.id ? "Joining…" : "Accept"}
+          </button>
+        </div>
+      ))}
+      {error && <span className="error-text">{error}</span>}
+    </div>
+  );
+}
 
 function AddWorkspace({ org, onAdded }: { org: Organization; onAdded: (id: string) => void }) {
   const [open, setOpen] = useState(false);
@@ -18,7 +61,7 @@ function AddWorkspace({ org, onAdded }: { org: Organization; onAdded: (id: strin
     return (
       <button className="ws-tile add" onClick={() => setOpen(true)}>
         <IconPlus />
-        <span className="small">Add workspace</span>
+        <span className="small">{org.account_type === "agency" ? "Add client" : "Add workspace"}</span>
       </button>
     );
   }
@@ -39,8 +82,8 @@ function AddWorkspace({ org, onAdded }: { org: Organization; onAdded: (id: strin
       }}
     >
       <div className="field">
-        <label htmlFor={`ws-${org.id}`}>Workspace name</label>
-        <input id={`ws-${org.id}`} className="input" autoFocus value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder="e.g. EU store" />
+        <label htmlFor={`ws-${org.id}`}>{org.account_type === "agency" ? "Client name" : "Workspace name"}</label>
+        <input id={`ws-${org.id}`} className="input" autoFocus value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder={org.account_type === "agency" ? "e.g. Northwind Outdoor" : "e.g. EU store"} />
       </div>
       {error && <span className="error-text">{error}</span>}
       <div className="row">
@@ -58,22 +101,37 @@ function AddWorkspace({ org, onAdded }: { org: Organization; onAdded: (id: strin
 export default function Home() {
   const { me, error } = useMe();
   const [showAll, setShowAll] = useState(false);
+  const [pending, setPending] = useState<PendingInvitation[] | null>(null);
 
   useEffect(() => {
     setShowAll(new URLSearchParams(window.location.search).has("all"));
+    api
+      .pendingInvitations()
+      .then(setPending)
+      .catch(() => setPending([]));
   }, []);
 
   useEffect(() => {
-    if (!me) return;
+    if (!me || pending === null) return;
+    if (pending.length > 0) return; // show them first
     if (me.organizations.length === 0) {
       window.location.replace("/app/onboarding/");
+      return;
+    }
+    const unfinished = me.organizations.find((o) => !o.onboarding_complete && o.role === "owner");
+    if (unfinished && me.organizations.length === 1) {
+      window.location.replace(`/app/onboarding/?org=${unfinished.id}`);
       return;
     }
     const all = allWorkspaces(me);
     if (all.length === 1 && !new URLSearchParams(window.location.search).has("all")) {
       window.location.replace(workspaceHref(all[0].id));
     }
-  }, [me]);
+  }, [me, pending]);
+
+  const joined = (workspaceId: string | null) => {
+    window.location.href = workspaceId ? workspaceHref(workspaceId) : "/app/?all=1";
+  };
 
   if (error) {
     return (
@@ -84,23 +142,36 @@ export default function Home() {
       </div>
     );
   }
-  if (!me || me.organizations.length === 0 || (!showAll && allWorkspaces(me).length === 1)) return <FullPageLoading />;
+  if (me && pending && pending.length > 0 && me.organizations.length === 0) {
+    return (
+      <div style={{ maxWidth: 640, margin: "64px auto", padding: "0 20px" }} className="stack">
+        <PageHead title="You have an invitation" />
+        <PendingInvitations items={pending} onDone={joined} />
+        <a className="small muted" href="/app/onboarding/">
+          Or set up your own business instead
+        </a>
+      </div>
+    );
+  }
+  if (!me || pending === null || me.organizations.length === 0 || (!showAll && !pending.length && allWorkspaces(me).length === 1)) return <FullPageLoading />;
 
   return (
     <AppShell me={me}>
       <PageHead title="Workspaces">
         <Link className="btn btn-secondary" href="/app/onboarding/">
-          <IconPlus /> New business
+          <IconPlus /> New organization
         </Link>
       </PageHead>
       <div className="stack" style={{ gap: 28 }}>
+        {pending.length > 0 && <PendingInvitations items={pending} onDone={joined} />}
         {me.organizations.map((org) => {
           const canManage = org.role === "owner" || org.role === "admin";
           return (
             <section key={org.id} className="stack" style={{ gap: 12 }}>
               <div className="row">
                 <h2>{org.name}</h2>
-                <Chip>{org.role}</Chip>
+                <Chip>{ROLE_LABEL[org.role] ?? org.role}</Chip>
+                {org.account_type === "agency" && <Chip tone="neutral">Agency · {org.workspaces.length} client{org.workspaces.length === 1 ? "" : "s"}</Chip>}
               </div>
               <div className="ws-grid">
                 {org.workspaces.map((ws) => {

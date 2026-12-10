@@ -20,7 +20,13 @@ from getmatics.db import system_session
 from getmatics.integrations.models import AdAccount
 from getmatics.oauth.models import OAuthToken
 from getmatics.sync import tables as t
-from getmatics.tenancy.models import OrganizationMember, Role, Workspace, WorkspaceMember
+from getmatics.tenancy.models import (
+    OrganizationMember,
+    Role,
+    Workspace,
+    WorkspaceMember,
+    WorkspaceRole,
+)
 
 pytestmark = pytest.mark.usefixtures("database")
 
@@ -55,10 +61,12 @@ async def _accounts(ws: uuid.UUID) -> list[str]:
     return [f"{i:010d}"[:3] + "-" + f"{i:010d}"[3:6] + "-" + f"{i:010d}"[6:] for i in ids]
 
 
-async def _add_member(org, ws, user_id, role=Role.ANALYST) -> None:
+async def _add_member(org, ws, user_id, role=WorkspaceRole.ANALYST) -> None:
     async with system_session() as s:
         await s.execute(
-            insert(OrganizationMember).values(organization_id=org, user_id=user_id, role=role)
+            insert(OrganizationMember).values(
+                organization_id=org, user_id=user_id, role=Role.MEMBER
+            )
         )
         await s.execute(insert(WorkspaceMember).values(workspace_id=ws, user_id=user_id, role=role))
 
@@ -201,9 +209,15 @@ async def test_mcp_stops_when_member_is_removed_or_token_expires():
                 await s.execute(
                     delete(OrganizationMember).where(OrganizationMember.user_id == analyst_id)
                 )
-            gone = await call_tool(c, tok["access_token"], "get_performance_summary", period)
-            assert gone["isError"] is True
-            assert "Brand Search" not in str(gone) and "450" not in str(gone)
+            # Losing the workspace role now invalidates the token itself.
+            gone = await rpc(
+                c,
+                tok["access_token"],
+                "tools/call",
+                {"name": "get_performance_summary", "arguments": period},
+            )
+            assert gone.status_code == 401
+            assert "Brand Search" not in gone.text and "450" not in gone.text
 
             async with system_session() as s:
                 await s.execute(

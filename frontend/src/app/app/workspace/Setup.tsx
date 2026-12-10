@@ -88,13 +88,17 @@ export function ConnectStep({
             Continue with Google <IconArrowRight />
           </a>
         ) : (
-          <Note icon={<IconLock />} title="Ask an owner or admin to connect">
+          <Note icon={<IconLock />} title="Ask a manager or admin to connect">
             Your role in this business can view data but not connect accounts.
           </Note>
         )}
       </section>
-      <a className="small muted" href="/app/?all=1">
-        Skip for now
+      <a
+        className="small muted"
+        href={`/app/workspace/?id=${encodeURIComponent(workspace.id)}&setup=skip`}
+        onClick={() => sessionStorage.setItem(`gm-skip-connect-${workspace.id}`, "1")}
+      >
+        Skip for now: look around first and connect later from Integrations
       </a>
     </OnboardingLayout>
   );

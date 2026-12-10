@@ -87,14 +87,47 @@ function newConn() {
   };
 }
 
-function createOrg(name) {
-  const org = { id: `org${state.orgs.length + 1}`, name, role: "owner", workspaces: [] };
+// DEMO_ROLE=viewer|client_viewer|analyst|manager shows the portal as that role.
+const DEMO_ROLE = process.env.DEMO_ROLE ?? "owner";
+const CAPS = {
+  read: ["owner", "admin", "manager", "analyst", "viewer", "client_viewer"],
+  export: ["owner", "admin", "manager", "analyst"],
+  ai: ["owner", "admin", "manager", "analyst"],
+  view_integrations: ["owner", "admin", "manager", "analyst", "viewer"],
+  view_team: ["owner", "admin", "manager", "analyst", "viewer"],
+  manage: ["owner", "admin", "manager"],
+  invite: ["owner", "admin", "manager"],
+};
+const caps = (role) => Object.keys(CAPS).filter((c) => CAPS[c].includes(role)).sort();
+const PROFILE = { website: null, industry: null, business_model: null, country: null, currency: null, time_zone: null };
+const team = {
+  members: [
+    { user_id: "u1", email: "demo@example.com", name: "Sam Rivera", role: "owner", org_role: "owner", workspaces: [], is_you: true },
+    { user_id: "u2", email: "priya@northwind.example", name: "Priya Shah", role: "manager", org_role: "member", workspaces: [], is_you: false },
+    { user_id: "u3", email: "leo@northwind.example", name: "Leo Park", role: "analyst", org_role: "member", workspaces: [], is_you: false },
+    { user_id: "u4", email: "owner@client.example", name: null, role: "client_viewer", org_role: "member", workspaces: [], is_you: false },
+  ],
+  invitations: [],
+};
+function invOut(i, withLink) {
+  return { ...i, link: withLink ? `http://localhost:4000/app/invite/?token=demo-${i.id}` : null };
+}
+
+function createOrg(name, opts = {}) {
+  const org = {
+    id: `org${state.orgs.length + 1}`,
+    name,
+    role: DEMO_ROLE === "owner" || DEMO_ROLE === "admin" ? DEMO_ROLE : "member",
+    account_type: opts.account_type ?? "business",
+    onboarding_complete: opts.onboarding_complete ?? true,
+    workspaces: [],
+  };
   state.orgs.push(org);
-  createWs(org, name);
+  createWs(org, opts.workspace_name || name, opts.profile);
   return org;
 }
-function createWs(org, name) {
-  const ws = { id: `ws${Object.keys(state.workspaces).length + 1}`, organization_id: org.id, name };
+function createWs(org, name, profile) {
+  const ws = { id: `ws${Object.keys(state.workspaces).length + 1}`, organization_id: org.id, name, ...PROFILE, ...(profile ?? {}), role: DEMO_ROLE, capabilities: caps(DEMO_ROLE) };
   org.workspaces.push(ws.id);
   state.workspaces[ws.id] = ws;
   state.conns[ws.id] = newConn();
@@ -130,7 +163,7 @@ function connOut(id) {
     workspace_id: id,
     configured: true,
     missing_settings: [],
-    can_manage: true,
+    can_manage: CAPS.manage.includes(DEMO_ROLE),
     default_history_months: 6,
     max_daily_history_months: 37,
     max_history_months: 48,
@@ -552,13 +585,41 @@ async function api(req, res, url) {
     return json(res, { ...user, organizations: state.orgs.map((o) => ({ ...o, workspaces: o.workspaces.map(wsOut) })) });
   }
   if (p === "/api/organizations" && req.method === "POST") {
-    const { name } = await body(req);
-    const org = createOrg(name);
+    const b = await body(req);
+    const org = createOrg(b.name, b);
     return json(res, { ...org, workspaces: org.workspaces.map(wsOut) }, 201);
   }
   if ((m = p.match(/^\/api\/organizations\/([^/]+)\/workspaces$/))) {
-    const { name } = await body(req);
-    return json(res, wsOut(createWs(state.orgs.find((o) => o.id === m[1]), name).id), 201);
+    const { name, profile } = await body(req);
+    return json(res, wsOut(createWs(state.orgs.find((o) => o.id === m[1]), name, profile).id), 201);
+  }
+  if ((m = p.match(/^\/api\/organizations\/([^/]+)$/)) && req.method === "PATCH") {
+    const org = state.orgs.find((o) => o.id === m[1]);
+    const b = await body(req);
+    if (b.name) org.name = b.name;
+    if (b.account_type) org.account_type = b.account_type;
+    if (b.onboarding_complete) org.onboarding_complete = true;
+    return json(res, { ...org, workspaces: org.workspaces.map(wsOut) });
+  }
+  if ((m = p.match(/^\/api\/organizations\/([^/]+)\/team$/))) {
+    return json(res, { ...team, invitations: team.invitations.map((i) => invOut(i)), can_invite: true, can_manage_admins: true });
+  }
+  if ((m = p.match(/^\/api\/organizations\/([^/]+)\/invitations$/))) {
+    const { email } = await body(req);
+    const inv = { id: `inv${team.invitations.length + 1}`, email, role: "admin", workspace_id: null, workspace_name: null, status: "pending", created_at: new Date().toISOString(), expires_at: addDays(iso(today), 14) + "T00:00:00Z", emailed: true };
+    team.invitations.unshift(inv);
+    return json(res, invOut(inv, true), 201);
+  }
+  if (p === "/api/invitations/pending") return json(res, process.env.DEMO_INVITE ? [{ id: "pi1", organization_name: "Bright Ads Studio", workspace_name: "Northwind Outdoor", role: "client_viewer", invited_by: "maya@brightads.example", expires_at: addDays(iso(today), 12) + "T00:00:00Z" }] : []);
+  if (p === "/api/invitations/accept") return json(res, { organization_id: "org1", workspace_id: "ws1" });
+  if ((m = p.match(/^\/api\/invitations\/([^/]+)\/(resend|revoke)$/))) {
+    const inv = team.invitations.find((i) => i.id === m[1]);
+    if (m[2] === "revoke") {
+      team.invitations = team.invitations.filter((i) => i.id !== m[1]);
+      res.writeHead(204);
+      return res.end();
+    }
+    return json(res, invOut(inv, true));
   }
   if ((m = p.match(/^\/api\/ai-connections\/([^/]+)$/)) && req.method === "DELETE") {
     aiConnections = aiConnections.filter((c) => c.id !== m[1]);
@@ -568,7 +629,33 @@ async function api(req, res, url) {
   if (!(m = p.match(/^\/api\/workspaces\/([^/]+)(\/.*)?$/)) || !state.workspaces[m[1]]) return json(res, { detail: "Not found" }, 404);
   const ws = m[1];
   const rest = m[2] ?? "";
+  if (rest === "" && req.method === "PATCH") {
+    Object.assign(state.workspaces[ws], await body(req));
+    return json(res, wsOut(ws));
+  }
   if (rest === "") return json(res, wsOut(ws));
+  if (rest === "/team") {
+    const role = DEMO_ROLE;
+    if (!CAPS.view_team.includes(role)) return json(res, { detail: "Your role cannot see the team" }, 403);
+    const can = CAPS.invite.includes(role);
+    return json(res, { members: team.members, invitations: can ? team.invitations.filter((i) => i.workspace_id).map((i) => invOut(i)) : [], can_invite: can, can_manage_admins: role === "owner" || role === "admin" });
+  }
+  if (rest === "/invitations") {
+    const { email, role } = await body(req);
+    const inv = { id: `inv${team.invitations.length + 1}`, email, role, workspace_id: ws, workspace_name: state.workspaces[ws].name, status: "pending", created_at: new Date().toISOString(), expires_at: addDays(iso(today), 14) + "T00:00:00Z", emailed: true };
+    team.invitations.unshift(inv);
+    return json(res, invOut(inv, true), 201);
+  }
+  if ((m = rest.match(/^\/members\/([^/]+)$/))) {
+    const mem = team.members.find((x) => x.user_id === m[1]);
+    if (req.method === "DELETE") {
+      team.members = team.members.filter((x) => x.user_id !== m[1]);
+      res.writeHead(204);
+      return res.end();
+    }
+    mem.role = (await body(req)).role;
+    return json(res, mem);
+  }
   if (rest === "/ai-connections") {
     return json(res, { mcp_url: "http://localhost:8001/mcp", connections: aiConnections });
   }

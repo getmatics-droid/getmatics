@@ -6,11 +6,13 @@ import { Brand } from "./AppShell";
 import { IconCheck, IconLock, IconLogout } from "./icons";
 import { Progress } from "./ui";
 
-export type OnboardingStep = "account" | "business" | "connect" | "accounts" | "import";
+export type OnboardingStep = "account" | "type" | "business" | "goals" | "connect" | "accounts" | "import";
 
 const STEPS: { id: OnboardingStep; title: string; sub: string }[] = [
   { id: "account", title: "Create your account", sub: "Signed in" },
-  { id: "business", title: "Name your business", sub: "One minute" },
+  { id: "type", title: "How you'll use it", sub: "Own business or clients" },
+  { id: "business", title: "Business profile", sub: "Edit any time" },
+  { id: "goals", title: "Goals", sub: "Optional" },
   { id: "connect", title: "Connect Google Ads", sub: "Read-only access" },
   { id: "accounts", title: "Choose ad accounts", sub: "And how much history" },
   { id: "import", title: "Import your data", sub: "Runs in the background" },
@@ -51,7 +53,7 @@ export function OnboardingLayout({
         <div style={{ marginTop: "auto", display: "grid", gap: 14 }}>
           <div className="row small muted" style={{ alignItems: "flex-start" }}>
             <IconLock style={{ marginTop: 2, flex: "none" }} />
-            <span>We only read your Google Ads data. We never change campaigns, budgets or bids.</span>
+            <span>We only read your data. We never change campaigns, budgets or bids.</span>
           </div>
           {me && (
             <div className="spread small">

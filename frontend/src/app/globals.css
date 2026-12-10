@@ -735,3 +735,21 @@ table.data tr.sev-row td:first-child { box-shadow: inset 3px 0 0 var(--sev, var(
 .irow-head { box-sizing: border-box; min-width: 0; }
 .irow .rec-impact { color: var(--ink-2); }
 .irow.sev-critical .rec-impact, .irow.sev-warning .rec-impact { color: var(--down); }
+
+/* ---------- Business profile, account type, team ---------- */
+
+.profile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px 16px; align-items: start; }
+.type-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.type-card { display: grid; gap: 6px; padding: 18px; text-align: left; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--card); cursor: pointer; color: inherit; font: inherit; }
+.type-card:hover { border-color: var(--accent); }
+.type-card[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+.type-card strong { font-size: 15px; }
+@media (max-width: 640px) { .type-cards { grid-template-columns: 1fr; } }
+.team-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.team-list li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.team-list li:last-child { border-bottom: 0; }
+.team-list .grow { min-width: 0; }
+.invite-form { display: grid; grid-template-columns: minmax(0, 1fr) 200px auto; gap: 10px; align-items: end; }
+@media (max-width: 720px) { .invite-form { grid-template-columns: 1fr; } }
+.copy-link { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border: 1px dashed var(--line-strong); border-radius: 10px; background: var(--soft); }
+.copy-link code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
