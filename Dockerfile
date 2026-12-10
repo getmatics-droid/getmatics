@@ -25,4 +25,6 @@ ENV PORTAL_DIR=/srv/portal SERVICE=app PORT=8080
 RUN useradd --system --uid 10001 app
 USER app
 EXPOSE 8080
-CMD ["sh", "-c", "exec uvicorn getmatics.${SERVICE}_service.main:app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips='*'"]
+# Keep idle connections open longer than proxies and tunnels do (uvicorn's default is
+# 5 s). Otherwise a proxy can reuse a connection uvicorn already closed and answer 504.
+CMD ["sh", "-c", "exec uvicorn getmatics.${SERVICE}_service.main:app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips='*' --timeout-keep-alive 75"]

@@ -8,7 +8,8 @@ Two ways a client identifies itself:
 - Dynamic Client Registration (RFC 7591): the client POSTs its metadata to
   /oauth/register once and gets a random client_id back (MCP Inspector, others).
 
-Every client is public (PKCE, no client secret).
+Every client is treated as public: PKCE protects the code, and any client
+authentication a client sends (secret or signed assertion) is not needed.
 """
 
 from __future__ import annotations
@@ -123,9 +124,11 @@ def _from_metadata_document(client_id: str, doc: dict[str, Any]) -> dict[str, An
         raise ClientError("client metadata document has a different client_id")
     if "client_secret" in doc:
         raise ClientError("client metadata document must not contain a secret")
+    # ChatGPT's document declares private_key_jwt. We advertise only "none", so the
+    # client uses PKCE without client authentication (the intersection of methods).
     method = doc.get("token_endpoint_auth_method", "none")
-    if method != "none":
-        raise ClientError("only public clients (token_endpoint_auth_method none) are supported")
+    if method.startswith("client_secret"):
+        raise ClientError("a metadata document cannot use a client secret")
     return {
         "client_name": _text(doc, "client_name") or urlsplit(client_id).hostname,
         "client_uri": _https(doc, "client_uri"),
@@ -162,10 +165,9 @@ async def get_client(
 
 
 async def register_client(session: AsyncSession, meta: dict[str, Any]) -> OAuthClient:
-    """RFC 7591 registration of a public client."""
-    method = meta.get("token_endpoint_auth_method", "none")
-    if method != "none":
-        raise ClientError("only token_endpoint_auth_method none is supported")
+    """RFC 7591 registration. Every client is registered as public (PKCE, no secret);
+    the response says token_endpoint_auth_method "none", which RFC 7591 lets the
+    server decide whatever the client asked for."""
     grants = meta.get("grant_types", ["authorization_code"])
     if not isinstance(grants, list) or "authorization_code" not in grants:
         raise ClientError("grant_types must include authorization_code")
