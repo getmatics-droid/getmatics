@@ -46,6 +46,8 @@ ACTIONS = {
     "workspace.created",
     "organization.updated",
     "workspace.updated",
+    "workspace.archived",
+    "workspace.restored",
     "invitation.sent",
     "invitation.resent",
     "invitation.revoked",

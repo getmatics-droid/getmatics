@@ -92,6 +92,7 @@ class WorkspaceOut(Profile):
     # The caller's effective role here and what it allows (see tenancy/permissions.py).
     role: str | None = None
     capabilities: list[str] = []
+    archived_at: datetime | None = None
 
 
 class OrganizationOut(BaseModel):
@@ -119,6 +120,7 @@ def _ws(ws, google_ads_status: str = "not_connected", role: str | None = None) -
         google_ads_status=google_ads_status,
         role=role,
         capabilities=permissions.capabilities(role),
+        archived_at=ws.archived_at,
         **{f: getattr(ws, f) for f in service.PROFILE_FIELDS},
     )
 
@@ -291,6 +293,51 @@ async def update_workspace(
     except service.Forbidden as exc:
         raise HTTPException(403, str(exc)) from exc
     return _ws(ws, role=role)
+
+
+async def _set_archived(workspace_id: uuid.UUID, user_id: uuid.UUID, archived: bool):
+    try:
+        async with tenant_session(user_id) as session:
+            ws = await service.set_archived(session, user_id, workspace_id, archived)
+            await audit.record(
+                session,
+                "workspace.archived" if archived else "workspace.restored",
+                actor=user_id,
+                workspace_id=ws.id,
+                target=ws.name,
+            )
+            role = await permissions.workspace_role(session, workspace_id)
+    except service.NotFound as exc:
+        raise HTTPException(404, "Workspace not found") from exc
+    except service.Forbidden as exc:
+        raise HTTPException(403, str(exc)) from exc
+    return _ws(ws, role=role)
+
+
+@router.post("/workspaces/{workspace_id}/archive", response_model=WorkspaceOut)
+async def archive_workspace(workspace_id: uuid.UUID, user_id: UserId) -> WorkspaceOut:
+    """Owners and admins: hide a client workspace. Data, members and history are kept;
+    syncing stops and AI connections are refused until it is restored."""
+    return await _set_archived(workspace_id, user_id, True)
+
+
+@router.post("/workspaces/{workspace_id}/restore", response_model=WorkspaceOut)
+async def restore_workspace(workspace_id: uuid.UUID, user_id: UserId) -> WorkspaceOut:
+    return await _set_archived(workspace_id, user_id, False)
+
+
+@router.get(
+    "/organizations/{organization_id}/archived-workspaces", response_model=list[WorkspaceOut]
+)
+async def archived_workspaces(organization_id: uuid.UUID, user_id: UserId) -> list[WorkspaceOut]:
+    try:
+        async with tenant_session(user_id) as session:
+            rows = await service.archived_workspaces(session, user_id, organization_id)
+    except service.NotFound as exc:
+        raise HTTPException(404, "Organization not found") from exc
+    except service.Forbidden as exc:
+        raise HTTPException(403, str(exc)) from exc
+    return [_ws(w) for w in rows]
 
 
 class AuditEventOut(BaseModel):

@@ -37,6 +37,7 @@ from getmatics.sync.reports import (
     MONTHLY_REPORTS,
     Report,
 )
+from getmatics.tenancy.models import Workspace
 
 log = logging.getLogger(__name__)
 
@@ -137,7 +138,9 @@ async def active_accounts(
     stmt = (
         select(AdAccount)
         .join(Integration, Integration.id == AdAccount.integration_id)
+        .join(Workspace, Workspace.id == AdAccount.workspace_id)
         .where(
+            Workspace.archived_at.is_(None),  # archived workspaces stop syncing
             AdAccount.selected.is_(True),
             AdAccount.accessible.is_(True),
             Integration.status == IntegrationStatus.CONNECTED,

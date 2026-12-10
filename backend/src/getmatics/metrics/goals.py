@@ -473,5 +473,10 @@ async def progress(session: AsyncSession, scope: service.Scope) -> dict[str, Any
         "previous_period": {"start": ps.isoformat(), "end": pe.isoformat()},
         "outcomes_mapped": outcomes is not None,
         "leads": leads,
+        # Month-to-date figures in `currency` (None when accounts mix currencies).
+        "month": {
+            k: {"current": cur(k), "previous": prev(k)}
+            for k in ("cost", "conversions", "conversions_value", "clicks", "impressions")
+        },
         "lines": lines,
     }

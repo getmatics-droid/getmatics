@@ -56,6 +56,7 @@ export interface Workspace extends Profile {
   google_ads_status: GoogleAdsStatus;
   role: WorkspaceRole | null;
   capabilities: Capability[];
+  archived_at?: string | null;
 }
 
 export interface TeamMember {
@@ -391,6 +392,10 @@ export const api = {
     request<TeamMember>(`/api/organizations/${organizationId}/members/${userId}`, { method: "PUT", body: JSON.stringify({ role }) }),
   removeFromOrganization: (organizationId: string, userId: string) =>
     request<void>(`/api/organizations/${organizationId}/members/${userId}`, { method: "DELETE" }),
+  overview: (organizationId: string) => request<AgencyOverview>(`/api/organizations/${organizationId}/overview`),
+  archivedWorkspaces: (organizationId: string) => request<Workspace[]>(`/api/organizations/${organizationId}/archived-workspaces`),
+  archiveWorkspace: (workspaceId: string) => request<Workspace>(`/api/workspaces/${encodeURIComponent(workspaceId)}/archive`, { method: "POST" }),
+  restoreWorkspace: (workspaceId: string) => request<Workspace>(`/api/workspaces/${encodeURIComponent(workspaceId)}/restore`, { method: "POST" }),
   workspace: (workspaceId: string) =>
     request<Workspace>(`/api/workspaces/${encodeURIComponent(workspaceId)}`),
   googleAds: (workspaceId: string) =>
@@ -690,4 +695,41 @@ export interface Insights {
   rules: string[];
   data_quality: DataQuality;
   warnings: string[];
+}
+
+// ---------- agency overview (backend getmatics/metrics/portfolio.py) ----------
+export interface ClientKpi {
+  key: "roas" | "cpl" | "cpc" | "cpm" | "cpa";
+  label: string;
+  unit: "ratio" | "money";
+  higher_is_better: boolean;
+  value: number | null;
+  reason: string | null;
+  target: number | null;
+  state: GoalState | null;
+}
+
+export interface ClientRow {
+  id: string;
+  name: string;
+  role: string | null;
+  objective: Objective;
+  connection: GoogleAdsStatus;
+  accounts: number;
+  currency: string | null;
+  mixed_currency: boolean;
+  spend: number | null;
+  spend_previous: number | null;
+  period: { start: string; end: string; days_elapsed: number; days_in_month: number } | null;
+  kpi: ClientKpi | null;
+  goals: Record<GoalState, number>;
+  last_synced_at: string | null;
+  data_to: string | null;
+  importing: boolean;
+}
+
+export interface AgencyOverview {
+  organization: { id: string; name: string | null; account_type: AccountType | null; can_manage: boolean };
+  clients: ClientRow[];
+  spend_by_currency: { currency: string; spend: number; clients: number }[];
 }

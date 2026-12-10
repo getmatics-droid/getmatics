@@ -199,3 +199,47 @@ async def get_workspace(session: AsyncSession, workspace_id: uuid.UUID) -> Works
     if workspace is None:
         raise NotFound("workspace")
     return workspace
+
+
+async def _org_admin_role(session: AsyncSession, user_id: uuid.UUID, organization_id) -> OrgRole:
+    role = await session.scalar(
+        select(OrganizationMember.role).where(
+            OrganizationMember.organization_id == organization_id,
+            OrganizationMember.user_id == user_id,
+        )
+    )
+    if role is None:
+        raise NotFound("organization")
+    if role not in (OrgRole.OWNER, OrgRole.ADMIN):
+        raise Forbidden("Only owners and admins can archive or restore workspaces")
+    return role
+
+
+async def set_archived(
+    session: AsyncSession, user_id: uuid.UUID, workspace_id: uuid.UUID, archived: bool
+) -> Workspace:
+    """Archive (or restore) a workspace. Its data, members and history are kept;
+    archived workspaces drop out of lists, stop syncing and refuse AI access."""
+    workspace = await get_workspace(session, workspace_id)
+    await _org_admin_role(session, user_id, workspace.organization_id)
+    workspace.archived_at = datetime.now(UTC) if archived else None
+    await session.flush()
+    return workspace
+
+
+async def archived_workspaces(
+    session: AsyncSession, user_id: uuid.UUID, organization_id: uuid.UUID
+) -> list[Workspace]:
+    await _org_admin_role(session, user_id, organization_id)
+    return list(
+        (
+            await session.scalars(
+                select(Workspace)
+                .where(
+                    Workspace.organization_id == organization_id,
+                    Workspace.archived_at.is_not(None),
+                )
+                .order_by(Workspace.archived_at.desc())
+            )
+        ).all()
+    )

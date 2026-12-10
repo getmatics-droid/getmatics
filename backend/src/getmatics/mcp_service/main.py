@@ -19,6 +19,7 @@ from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
+from sqlalchemy import select
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -32,6 +33,7 @@ from getmatics.oauth import SCOPE
 from getmatics.oauth.service import check_access_token
 from getmatics.ratelimit import MCP_LIMITS, RateLimitMiddleware
 from getmatics.tenancy import permissions
+from getmatics.tenancy.models import Workspace
 
 INSTRUCTIONS = """\
 getmatics answers questions about the user's Google Ads performance from data it has
@@ -68,7 +70,11 @@ class DatabaseTokenVerifier:
         # and people removed from the workspace lose AI access at once.
         async with tenant_session(grant.user_id) as s:
             role = await permissions.workspace_role(s, grant.workspace_id)
-        if not permissions.can(role, "ai"):
+            archived = await s.scalar(
+                select(Workspace.archived_at).where(Workspace.id == grant.workspace_id)
+            )
+        # Archived workspaces refuse AI access until restored.
+        if not permissions.can(role, "ai") or archived is not None:
             return None
         return AccessToken(
             token=token,

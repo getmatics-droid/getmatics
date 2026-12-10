@@ -150,6 +150,36 @@ if (SCENARIO === "ready") {
   if (process.env.DEMO_DUP) Object.assign(state.conns[eu.id].accounts.find((a) => !a.is_manager), { selected: true, history_months: 12 });
 }
 
+// DEMO=agency: an agency with several clients in different states (agency overview).
+if (SCENARIO === "agency") {
+  const org = createOrg("Bright Ads Studio", { account_type: "agency", workspace_name: "Northwind Outdoor" });
+  const h = (hours) => new Date(Date.now() - hours * 3600e3).toISOString();
+  const yday = addDays(iso(today), -1);
+  const clients = [
+    { name: "Northwind Outdoor", status: "connected", demo: { objective: "sales", currency: "USD", spend: 13293, prev: 12100, kpi: ["roas", "ROAS (Google-reported)", "ratio", true, 2.33, null, 2.5, "at_risk"], goals: { on_track: 3, at_risk: 2, off_track: 1, unavailable: 1, no_data: 0 }, synced: h(2), alerts: { critical: 1, warning: 2 } } },
+    { name: "Harbor Dental", status: "connected", demo: { objective: "leads", currency: "USD", spend: 4210, prev: 4480, kpi: ["cpl", "Cost per lead", "money", false, 38.6, null, 45, "on_track"], goals: { on_track: 2, at_risk: 0, off_track: 0, unavailable: 0, no_data: 0 }, synced: h(3), alerts: { critical: 0, warning: 0 } } },
+    { name: "Velo City Bikes", status: "connected", demo: { objective: "traffic", currency: "EUR", spend: 2875, prev: 2310, kpi: ["cpc", "Cost per click", "money", false, 0.41, null, null, null], goals: { on_track: 0, at_risk: 0, off_track: 0, unavailable: 0, no_data: 0 }, synced: h(1), alerts: { critical: 0, warning: 1 } } },
+    { name: "Pine & Co Legal", status: "needs_reconnect", demo: { objective: "leads", currency: "USD", spend: 1980, prev: 2600, kpi: ["cpl", "Cost per lead", "money", false, null, "Map conversion actions to count leads.", 120, "unavailable"], goals: { on_track: 0, at_risk: 0, off_track: 0, unavailable: 2, no_data: 0 }, synced: h(52), alerts: { critical: 0, warning: 1 } } },
+    { name: "Maple Street Cafe", status: "not_connected", demo: null },
+  ];
+  clients.forEach((c, i) => {
+    const ws = i === 0 ? state.workspaces[org.workspaces[0]] : createWs(org, c.name);
+    state.conns[ws.id].status = c.status;
+    ws.demo = c.demo ? { ...c.demo, data_to: yday } : null;
+  });
+  const old = createWs(org, "Summit Ski Rentals");
+  old.archived_at = addDays(iso(today), -40) + "T10:00:00Z";
+}
+
+function clientRow(id) {
+  const ws = state.workspaces[id];
+  const d = ws.demo;
+  const base = { id, name: ws.name, role: DEMO_ROLE, objective: d?.objective ?? "not_set", connection: state.conns[id].status, accounts: d ? 1 : 0, currency: d?.currency ?? null, mixed_currency: false, importing: false };
+  if (!d) return { ...base, spend: null, spend_previous: null, period: null, kpi: null, goals: { on_track: 0, at_risk: 0, off_track: 0, unavailable: 0, no_data: 0 }, last_synced_at: null, data_to: null };
+  const [key, label, unit, higher, value, reason, target, st] = d.kpi;
+  return { ...base, spend: d.spend, spend_previous: d.prev, period: null, kpi: { key, label, unit, higher_is_better: higher, value, reason, target, state: st }, goals: d.goals, last_synced_at: d.synced, data_to: d.data_to };
+}
+
 // ---------- helpers ----------
 
 const progressOf = (wsId) => {
@@ -668,7 +698,7 @@ async function api(req, res, url) {
   const q = Object.fromEntries(url.searchParams);
   let m;
   if (p === "/api/me") {
-    return json(res, { ...user, organizations: state.orgs.map((o) => ({ ...o, workspaces: o.workspaces.map(wsOut) })) });
+    return json(res, { ...user, organizations: state.orgs.map((o) => ({ ...o, workspaces: o.workspaces.filter((w) => !state.workspaces[w].archived_at).map(wsOut) })) });
   }
   if (p === "/api/organizations" && req.method === "POST") {
     const b = await body(req);
@@ -686,6 +716,17 @@ async function api(req, res, url) {
     if (b.account_type) org.account_type = b.account_type;
     if (b.onboarding_complete) org.onboarding_complete = true;
     return json(res, { ...org, workspaces: org.workspaces.map(wsOut) });
+  }
+  if ((m = p.match(/^\/api\/organizations\/([^/]+)\/overview$/))) {
+    const org = state.orgs.find((o) => o.id === m[1]);
+    const rows = org.workspaces.filter((w) => !state.workspaces[w].archived_at).map(clientRow);
+    const by = {};
+    for (const r of rows) if (r.currency && r.spend !== null) (by[r.currency] ??= { currency: r.currency, spend: 0, clients: 0 }), (by[r.currency].spend += r.spend), by[r.currency].clients++;
+    return json(res, { organization: { id: org.id, name: org.name, account_type: org.account_type, can_manage: DEMO_ROLE === "owner" || DEMO_ROLE === "admin" }, clients: rows, spend_by_currency: Object.values(by).sort((a, b) => b.spend - a.spend) });
+  }
+  if ((m = p.match(/^\/api\/organizations\/([^/]+)\/archived-workspaces$/))) {
+    const org = state.orgs.find((o) => o.id === m[1]);
+    return json(res, org.workspaces.filter((w) => state.workspaces[w].archived_at).map(wsOut));
   }
   if ((m = p.match(/^\/api\/organizations\/([^/]+)\/team$/))) {
     return json(res, { ...team, invitations: team.invitations.map((i) => invOut(i)), can_invite: true, can_manage_admins: true });
@@ -720,6 +761,10 @@ async function api(req, res, url) {
     return json(res, wsOut(ws));
   }
   if (rest === "") return json(res, wsOut(ws));
+  if (rest === "/archive" || rest === "/restore") {
+    state.workspaces[ws].archived_at = rest === "/archive" ? new Date().toISOString() : null;
+    return json(res, wsOut(ws));
+  }
   if (rest === "/team") {
     const role = DEMO_ROLE;
     if (!CAPS.view_team.includes(role)) return json(res, { detail: "Your role cannot see the team" }, 403);
@@ -809,6 +854,11 @@ async function api(req, res, url) {
   if (rest === "/metrics/trend") return json(res, trend(sc, q.granularity ?? "day"));
   if ((m = rest.match(/^\/metrics\/breakdown\/(\w+)$/))) return json(res, breakdown(sc, m[1]));
   if ((m = rest.match(/^\/metrics\/rank\/(\w+)$/))) return json(res, rank(sc, m[1], q));
+  if (rest === "/metrics/insights" && SCENARIO === "agency" && state.workspaces[ws].demo) {
+    const a = state.workspaces[ws].demo.alerts;
+    const mk = (severity, n) => Array.from({ length: n }, (_, i) => ({ id: `${severity}${i}`, severity, title: "Demo alert" }));
+    return json(res, { alerts: [...mk("critical", a.critical), ...mk("warning", a.warning)] });
+  }
   if (rest === "/metrics/insights") {
     try {
       const out = await runInsights(insightInputs(ws, q));

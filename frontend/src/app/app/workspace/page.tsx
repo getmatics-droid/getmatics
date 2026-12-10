@@ -212,6 +212,24 @@ function WorkspacePage() {
 
   return (
     <AppShell me={me} workspace={workspace} tab={tab} attention={{ data: needsAttention }} wide={tab === "dashboard" || tab === "insights" || tab === "campaigns"}>
+      {workspace.archived_at && (
+        <div style={{ marginBottom: 16 }}>
+          <Note
+            tone="warn"
+            icon={<IconAlert />}
+            title="This workspace is archived"
+            action={
+              me.organizations.some((o) => o.id === workspace.organization_id && (o.role === "owner" || o.role === "admin")) ? (
+                <button className="btn btn-secondary btn-sm" onClick={async () => setWorkspace(await api.restoreWorkspace(workspace.id))}>
+                  Restore
+                </button>
+              ) : undefined
+            }
+          >
+            Its data is kept, but it no longer syncs and AI apps cannot read it.
+          </Note>
+        </div>
+      )}
       {notConnectedNote}
       {reconnectNote}
       {staleNote}
