@@ -107,11 +107,11 @@ function KpiTile({
         title={`${def.tip}\nExact: ${def.fmt(c?.current, currency)}${flagged ? `\n${SEVERITY_LABEL[flagged.severity]}: ${flagged.reason}` : ""}`}
       >
         <span className="kpi-label">
-          {def.label}
+          <span className="truncate">{def.label}</span>
           {flagged && (
             <span className="kpi-flag">
               <IconAlert size={12} />
-              {flagged.severity === "critical" ? "Attention" : "Check"}
+              <span className="kpi-flag-text">{flagged.severity === "critical" ? "Attention" : "Check"}</span>
             </span>
           )}
         </span>
