@@ -14,7 +14,7 @@ from sqlalchemy import select
 from getmatics import audit
 from getmatics.auth.routes import current_user_id
 from getmatics.db import tenant_session
-from getmatics.integrations.models import Integration
+from getmatics.integrations import service as integrations_service
 from getmatics.tenancy import permissions, service
 from getmatics.tenancy.models import Organization, OrganizationMember, Role
 
@@ -146,13 +146,7 @@ async def me(user_id: UserId) -> MeOut:
         orgs = await service.list_organizations(session, user_id)
         statuses = {
             ws_id: status.value
-            for ws_id, status in (
-                await session.execute(
-                    select(Integration.workspace_id, Integration.status).where(
-                        Integration.provider == "google_ads"
-                    )
-                )
-            ).all()
+            for ws_id, status in (await integrations_service.workspace_statuses(session)).items()
         }
     return MeOut(
         id=user.id,

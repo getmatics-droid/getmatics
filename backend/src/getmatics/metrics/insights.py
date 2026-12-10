@@ -26,7 +26,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from getmatics.integrations.models import Integration, IntegrationStatus
+from getmatics.integrations import service as integrations_service
+from getmatics.integrations.models import IntegrationStatus
 from getmatics.metrics import quality, service, targets
 from getmatics.sync import dates
 from getmatics.sync import tables as t
@@ -153,14 +154,8 @@ def _rows(env: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 async def connected_sources(session: AsyncSession, scope: service.Scope) -> list[str]:
-    providers = (
-        await session.scalars(
-            select(Integration.provider).where(
-                Integration.workspace_id == scope.workspace_id,
-                Integration.status == IntegrationStatus.CONNECTED,
-            )
-        )
-    ).all()
+    status = await integrations_service.workspace_status(session, scope.workspace_id)
+    providers = ["google_ads"] if status == IntegrationStatus.CONNECTED else []
     out = {p for p in providers if p in SOURCES}
     if scope.accounts:
         out.add("google_ads")
@@ -204,11 +199,7 @@ async def sync_health(session: AsyncSession, scope: service.Scope) -> dict[str, 
             .distinct()
         )
     ).scalars()
-    connection = await session.scalar(
-        select(Integration.status).where(
-            Integration.workspace_id == scope.workspace_id, Integration.provider == "google_ads"
-        )
-    )
+    connection = await integrations_service.workspace_status(session, scope.workspace_id)
     return {
         "failed_reports": sorted(failed),
         "connection": str(connection.value) if connection is not None else None,

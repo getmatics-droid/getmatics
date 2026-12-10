@@ -196,9 +196,16 @@ CREATE POLICY orgs_delete ON organizations FOR DELETE
 """
 
 
+# Row Level Security is forced on these tables, even for their owner: data fixes in
+# this migration must run with the system bypass, or they would touch no rows.
+BYPASS = "SELECT set_config('app.bypass_rls', 'on', true)"
+
+
 def upgrade() -> None:
+    op.execute(BYPASS)
     op.execute(UPGRADE)
 
 
 def downgrade() -> None:
+    op.execute(BYPASS)
     op.execute(DOWNGRADE)

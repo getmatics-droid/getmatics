@@ -1,5 +1,6 @@
-"""Integration tables: a workspace's connection to a platform, its encrypted
-credential, and the ad accounts it can reach."""
+"""Integration tables: an organization's connection to a platform (one per Google
+login), its encrypted credential, and the ad accounts it can reach. Each ad account
+belongs to at most one workspace (``workspace_id``; NULL while unassigned)."""
 
 from __future__ import annotations
 
@@ -17,7 +18,6 @@ from sqlalchemy import (
     LargeBinary,
     String,
     Text,
-    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -45,11 +45,10 @@ MAX_HISTORY_MONTHS = 48  # beyond 37 months: monthly totals only
 
 class Integration(Timestamps, Base):
     __tablename__ = "integrations"
-    __table_args__ = (UniqueConstraint("workspace_id", "provider"),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    workspace_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
     )
     provider: Mapped[str] = mapped_column(String(32))
     status: Mapped[IntegrationStatus] = mapped_column(integration_status_enum)
@@ -72,8 +71,8 @@ class IntegrationCredential(Timestamps, Base):
     integration_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("integrations.id", ondelete="CASCADE"), primary_key=True
     )
-    workspace_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE")
     )
     refresh_token_encrypted: Mapped[bytes] = mapped_column(LargeBinary)
     scopes: Mapped[str] = mapped_column(Text)
@@ -81,10 +80,14 @@ class IntegrationCredential(Timestamps, Base):
 
 class AdAccount(Timestamps, Base):
     __tablename__ = "ad_accounts"
-    __table_args__ = (UniqueConstraint("integration_id", "customer_id"),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    workspace_id: Mapped[uuid.UUID] = mapped_column(
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    # The workspace the account belongs to. NULL: in the organization's catalog only.
+    # With selected=False and a workspace: it was removed there; its history stays.
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
     )
     integration_id: Mapped[uuid.UUID] = mapped_column(

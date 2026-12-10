@@ -141,7 +141,11 @@ if (SCENARIO === "ready") {
   Object.assign(c, { status: "connected", google_email: "ads@northwind.example", connected_at: addDays(iso(today), -20) + "T09:12:00Z", accounts_refreshed_at: new Date(Date.now() - 3 * 3600e3).toISOString() });
   for (const a of c.accounts) if (!a.is_manager && !a.is_test_account) Object.assign(a, { selected: true, history_months: 12 });
   state.imports[ws.id] = Date.now() - IMPORT_SECONDS * 1000 * 10;
-  createWs(org, "Northwind EU");
+  const eu = createWs(org, "Northwind EU");
+  // Google logins belong to the organization: the second workspace shares it.
+  Object.assign(state.conns[eu.id], { status: c.status, google_email: c.google_email, connected_at: c.connected_at, accounts_refreshed_at: c.accounts_refreshed_at });
+  // DEMO_DUP=1: one account imported in both workspaces (from before one account = one workspace).
+  if (process.env.DEMO_DUP) Object.assign(state.conns[eu.id].accounts.find((a) => !a.is_manager), { selected: true, history_months: 12 });
 }
 
 // ---------- helpers ----------
@@ -157,10 +161,21 @@ function wsOut(id) {
   return { ...ws, google_ads_status: state.conns[id].status };
 }
 
+const orgOf = (wsId) => state.orgs.find((o) => o.workspaces.includes(wsId));
+const siblings = (wsId) => orgOf(wsId).workspaces.filter((w) => w !== wsId);
+const selectedIn = (wsId, cid) => state.conns[wsId].accounts.some((a) => a.customer_id === cid && a.selected);
+
 function connOut(id) {
   const c = state.conns[id];
+  const internal = CAPS.view_integrations.includes(DEMO_ROLE);
+  const others = siblings(id);
   return {
     workspace_id: id,
+    organization_id: orgOf(id).id,
+    logins:
+      internal && c.status !== "not_connected"
+        ? [{ id: "login1", google_email: c.google_email, status: c.status, connected_at: c.connected_at, accounts_refreshed_at: c.accounts_refreshed_at, last_error: null, can_manage: DEMO_ROLE === "owner" || DEMO_ROLE === "admin" }]
+        : [],
     configured: true,
     missing_settings: [],
     can_manage: CAPS.manage.includes(DEMO_ROLE),
@@ -182,6 +197,13 @@ function connOut(id) {
       selectable: !a.is_manager,
       selected: a.selected,
       history_months: a.history_months,
+      ...(() => {
+        const other = others.find((w) => selectedIn(w, a.customer_id));
+        return a.selected
+          ? { also_in: others.filter((w) => selectedIn(w, a.customer_id)).map((w) => state.workspaces[w].name), other_workspace_id: null, other_workspace_name: null, other_selected: false }
+          : { also_in: [], other_workspace_id: other ?? null, other_workspace_name: other ? state.workspaces[other].name : null, other_selected: !!other };
+      })(),
+      google_email: internal ? c.google_email : null,
     })),
   };
 }
@@ -659,8 +681,16 @@ async function api(req, res, url) {
   if (rest === "/ai-connections") {
     return json(res, { mcp_url: "http://localhost:8001/mcp", connections: aiConnections });
   }
-  if (rest === "/google-ads" && req.method === "DELETE") {
-    state.conns[ws].status = "disconnected";
+  if (rest.startsWith("/google-ads/logins/") && req.method === "DELETE") {
+    for (const w of orgOf(ws).workspaces) {
+      state.conns[w].status = "disconnected";
+      for (const a of state.conns[w].accounts) a.selected = false;
+    }
+    return json(res, connOut(ws));
+  }
+  const keep = rest.match(/^\/google-ads\/accounts\/([^/]+)\/keep-here$/);
+  if (keep) {
+    for (const w of siblings(ws)) for (const a of state.conns[w].accounts) if (a.customer_id === keep[1]) a.selected = false;
     return json(res, connOut(ws));
   }
   if (rest === "/google-ads") return json(res, connOut(ws));
@@ -670,7 +700,14 @@ async function api(req, res, url) {
   }
   if (rest === "/google-ads/accounts") {
     const { accounts } = await body(req);
-    for (const choice of accounts) Object.assign(state.conns[ws].accounts.find((a) => a.customer_id === choice.customer_id) ?? {}, choice);
+    for (const choice of accounts) {
+      const here = state.conns[ws].accounts.find((a) => a.customer_id === choice.customer_id);
+      if (!here || !choice.selected || here.selected) continue;
+      const other = siblings(ws).find((w) => selectedIn(w, choice.customer_id));
+      if (other && !choice.move) return json(res, { detail: `${here.name} is in ${state.workspaces[other].name}. Confirm moving it here (its history moves too).` }, 409);
+      if (other) state.conns[other].accounts.find((a) => a.customer_id === choice.customer_id).selected = false;
+    }
+    for (const { move, ...choice } of accounts) Object.assign(state.conns[ws].accounts.find((a) => a.customer_id === choice.customer_id) ?? {}, choice);
     state.imports[ws] ??= Date.now();
     return json(res, connOut(ws));
   }
@@ -748,7 +785,7 @@ createServer(async (req, res) => {
     if (signedOut && url.pathname.startsWith("/api/")) return json(res, { detail: "Not signed in" }, 401);
     if (url.pathname === "/integrations/google-ads/connect") {
       const ws = url.searchParams.get("workspace_id");
-      Object.assign(state.conns[ws], { status: "connected", google_email: "ads@northwind.example", connected_at: new Date().toISOString(), accounts_refreshed_at: new Date().toISOString() });
+      for (const w of orgOf(ws).workspaces) Object.assign(state.conns[w], { status: "connected", google_email: "ads@northwind.example", connected_at: new Date().toISOString(), accounts_refreshed_at: new Date().toISOString() });
       return redirect(res, `/app/workspace/?id=${ws}&google_ads=connected`);
     }
     if (url.pathname.startsWith("/api/")) return await api(req, res, url);
