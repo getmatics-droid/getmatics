@@ -9,6 +9,7 @@
  */
 
 import Link from "next/link";
+import { GoalProgressCard } from "./Goals";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { api, Change, Envelope, MetricRow, SummaryRow } from "@/lib/api";
 import { addDays, daysBetween, fmtDay, iso, parseDay, titleCase, toNum, Value } from "@/lib/format";
@@ -213,7 +214,9 @@ export function Dashboard({
   setAccount,
   head,
   importing,
+  canEditGoals = false,
 }: {
+  canEditGoals?: boolean;
   workspaceId: string;
   range: Range;
   setRange: (r: Range) => void;
@@ -587,6 +590,7 @@ export function Dashboard({
             </Card>
           </div>
           <div className="span-4 stack" style={{ alignContent: "start" }}>
+            <GoalProgressCard workspaceId={workspaceId} compact canEdit={canEditGoals} />
             {s.results.length > 1 && (
               <Card title="Accounts" extra={<span className="xsmall muted">{METRICS[shareKey].label}</span>}>
                 <ShareList

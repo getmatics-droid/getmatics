@@ -210,7 +210,7 @@ function WorkspacePage() {
       {notConnectedNote}
       {reconnectNote}
       {tab === "dashboard" && (
-        <Dashboard workspaceId={workspace.id} range={range} setRange={setRange} account={account} setAccount={setAccount} head={head} importing={importing} />
+        <Dashboard workspaceId={workspace.id} range={range} setRange={setRange} account={account} setAccount={setAccount} head={head} importing={importing} canEditGoals={workspace.capabilities.includes("manage")} />
       )}
       {tab === "insights" && (
         <InsightsView workspaceId={workspace.id} range={range} setRange={setRange} account={account} setAccount={setAccount} head={head} importing={importing} />

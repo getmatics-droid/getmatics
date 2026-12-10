@@ -466,6 +466,15 @@ export const api = {
   },
   targets: (workspaceId: string) =>
     request<Targets>(`/api/workspaces/${encodeURIComponent(workspaceId)}/targets`),
+  goalProgress: (workspaceId: string) =>
+    request<GoalProgress>(`/api/workspaces/${encodeURIComponent(workspaceId)}/goals/progress`),
+  conversionOutcomes: (workspaceId: string) =>
+    request<ConversionOutcomes>(`/api/workspaces/${encodeURIComponent(workspaceId)}/conversion-outcomes`),
+  saveConversionOutcomes: (workspaceId: string, items: { account: string; conversion_action_id: number; outcome: Outcome }[]) =>
+    request<ConversionOutcomes>(`/api/workspaces/${encodeURIComponent(workspaceId)}/conversion-outcomes`, {
+      method: "PUT",
+      body: JSON.stringify({ items }),
+    }),
   saveTargets: (workspaceId: string, body: TargetsIn) =>
     request<Targets>(`/api/workspaces/${encodeURIComponent(workspaceId)}/targets`, {
       method: "PUT",
@@ -543,6 +552,9 @@ export interface InsightCampaign {
 
 export type Objective = "not_set" | "sales" | "leads" | "traffic" | "awareness";
 
+export type PrimaryOutcome = "purchase" | "lead" | "call" | "form" | "signup" | "any";
+export type Outcome = "purchase" | "lead" | "call" | "form" | "signup" | "other" | "ignore";
+
 export interface TargetsIn {
   objective: Objective;
   currency: string | null;
@@ -550,6 +562,15 @@ export interface TargetsIn {
   target_cpa: number | null;
   monthly_budget: number | null;
   min_conversions: number;
+  primary_outcome?: PrimaryOutcome | null;
+  target_cpl?: number | null;
+  monthly_leads?: number | null;
+  monthly_conversions?: number | null;
+  monthly_conversion_value?: number | null;
+  monthly_revenue?: number | null;
+  growth_pct?: number | null;
+  monthly_clicks?: number | null;
+  target_cpc?: number | null;
 }
 
 export interface Targets extends TargetsIn {
@@ -557,6 +578,56 @@ export interface Targets extends TargetsIn {
   updated_at: string | null;
   can_edit: boolean;
   objectives: Record<Objective, string>;
+  primary_outcomes: Record<PrimaryOutcome, string>;
+}
+
+export type GoalState = "on_track" | "at_risk" | "off_track" | "unavailable" | "no_data";
+
+export interface GoalLine {
+  key: string;
+  label: string;
+  unit: "money" | "count" | "ratio" | "pct";
+  target: number;
+  actual: number | null;
+  projected: number | null;
+  higher_is_better: boolean;
+  state: GoalState;
+  reason: string | null;
+  basis: "month_to_date" | "projected" | "vs_same_days_last_month";
+}
+
+export interface GoalProgress {
+  is_set: boolean;
+  objective: Objective;
+  primary_outcome: PrimaryOutcome | null;
+  currency: string | null;
+  target_currency: string | null;
+  period: { start: string; end: string; days_elapsed: number; days_in_month: number } | null;
+  outcomes_mapped: boolean;
+  leads: number | null;
+  lines: GoalLine[];
+}
+
+export interface ConversionActionOutcome {
+  account: string;
+  account_name: string | null;
+  conversion_action_id: string;
+  name: string | null;
+  google_category: string | null;
+  status: string | null;
+  counted_in_conversions: boolean | null;
+  outcome: Outcome;
+  saved: boolean;
+  conversions: number;
+  conversions_value: number;
+}
+
+export interface ConversionOutcomes {
+  mapped: boolean;
+  can_edit: boolean;
+  actions: ConversionActionOutcome[];
+  outcomes: Record<Outcome, string>;
+  period?: { start: string; end: string };
 }
 
 export interface QuestionDetail {

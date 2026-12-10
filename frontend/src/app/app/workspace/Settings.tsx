@@ -9,12 +9,12 @@ import { FormEvent, ReactNode, useEffect, useState } from "react";
 import Link from "next/link";
 import { AccountType, api, Me, ROLE_LABEL, Targets, Workspace } from "@/lib/api";
 import { handleError } from "@/lib/session";
-import { money } from "@/lib/format";
 import { workspaceHref } from "@/components/AppShell";
 import { Chip, Note, Segmented } from "@/components/ui";
 import { fromForm, ProfileFields, toForm } from "@/components/ProfileFields";
 import { IconCheckCircle } from "@/components/icons";
 import { TargetsCard } from "./Targets";
+import { ConversionMapping, GoalProgressCard } from "./Goals";
 import { TeamCard } from "./Team";
 
 type SettingsView = "goals" | "profile" | "team" | "organization";
@@ -117,15 +117,6 @@ function OrganizationCard({ me, orgId }: { me: Me; orgId: string }) {
   );
 }
 
-function Tile({ label, value }: { label: string; value: string | null }) {
-  return (
-    <div className="card goal-tile">
-      <span className="label">{label}</span>
-      <span className={`value ${value === null ? "unset" : ""}`}>{value ?? "Not set"}</span>
-    </div>
-  );
-}
-
 function Section({ title, extra, children }: { title: string; extra?: ReactNode; children: ReactNode }) {
   return (
     <section className="card">
@@ -155,6 +146,8 @@ export function SettingsView({
     return (["goals", "profile", "team", "organization"].includes(v ?? "") ? v : "goals") as SettingsView;
   });
   const [t, setT] = useState<Targets | null>(null);
+  const [mapVersion, setMapVersion] = useState(0);
+  const canEdit = workspace.capabilities.includes("manage");
   const [error, setError] = useState<string | null>(null);
   const currencies = [...new Set(accounts.map((a) => a.currency_code).filter(Boolean))] as string[];
   const defaultCurrency = workspace.currency ?? (currencies.length === 1 ? currencies[0] : null);
@@ -167,11 +160,6 @@ export function SettingsView({
   }, [workspace.id]);
 
   const org = me.organizations.find((o) => o.id === workspace.organization_id);
-  const cur = t?.currency ?? defaultCurrency;
-  const n = (v: number | string | null | undefined) => (v === null || v === undefined || v === "" ? null : Number(v));
-  const roas = n(t?.target_roas);
-  const cpa = n(t?.target_cpa);
-  const budget = n(t?.monthly_budget);
 
   const isAdmin = org && (org.role === "owner" || org.role === "admin");
   const views: { value: SettingsView; label: string }[] = [
@@ -191,20 +179,19 @@ export function SettingsView({
       {view === "goals" && (
         <>
           <p className="small muted">
-            Insights judge campaigns against these goals. Without them, campaigns are compared with the account&apos;s own average. See them at work on{" "}
+            Goals decide how insights judge campaigns and what the Overview tracks. Without them, campaigns are compared with the account&apos;s own average. See them at work on{" "}
             <Link href={workspaceHref(workspace.id, "insights")}>Insights</Link>.
           </p>
           {error && <Note tone="bad" title="Business goals">{error}</Note>}
-          {t && (
-            <div className="goal-tiles">
-              <Tile label="Target ROAS" value={roas === null ? null : `${roas.toFixed(roas % 1 ? 2 : 1)}×`} />
-              <Tile label="Target cost per conversion" value={cpa === null ? null : money(cpa, cur)} />
-              <Tile label="Monthly ad budget" value={budget === null ? null : money(budget, cur)} />
-            </div>
-          )}
-          <Section title="Objective and targets" extra={<span className="xsmall muted">Editable per workspace</span>}>
+          <GoalProgressCard key={`${t?.updated_at ?? ""}-${mapVersion}`} workspaceId={workspace.id} canEdit={canEdit} />
+          <Section title="Goal and targets" extra={<span className="xsmall muted">For this {org?.account_type === "agency" ? "client" : "workspace"}</span>}>
             <TargetsCard workspaceId={workspace.id} currency={defaultCurrency} onSaved={setT} />
           </Section>
+          {accounts.length > 0 && (
+            <Section title="What counts as a result" extra={<span className="xsmall muted">Google Ads conversion actions</span>}>
+              <ConversionMapping workspaceId={workspace.id} onSaved={() => setMapVersion((v) => v + 1)} />
+            </Section>
+          )}
         </>
       )}
 
