@@ -20,3 +20,9 @@ node_modules/
 .DS_Store
 .idea/
 .vscode/
+
+# ChatGPT plugin package builds
+chatgpt-plugin/dist/
+
+# Production database backups on the server
+deploy/prod/backups/

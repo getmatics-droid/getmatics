@@ -18,7 +18,9 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import time
 
+from getmatics import demo_data
 from getmatics.config import get_settings
 from getmatics.db import get_engine
 from getmatics.integrations.google_ads.gateway import GoogleAdsRest
@@ -29,7 +31,19 @@ from getmatics.sync.worker import Worker
 log = logging.getLogger("getmatics.sync")
 
 
+DEMO_REFRESH_SECONDS = 3600
+
+
+async def _refresh_demo_data() -> None:
+    """Keep sample-data accounts (getmatics.demo_data) up to yesterday."""
+    try:
+        await demo_data.refresh_all()
+    except Exception:  # noqa: BLE001 - sample data must never stop real syncs
+        log.exception("sample data refresh failed")
+
+
 async def _run(max_minutes: float) -> None:
+    await _refresh_demo_data()
     await planner.plan_due()
     await Worker(GoogleAdsRest(get_settings())).run(max_seconds=max_minutes * 60)
 
@@ -37,7 +51,11 @@ async def _run(max_minutes: float) -> None:
 async def _loop(poll_seconds: float) -> None:
     worker = Worker(GoogleAdsRest(get_settings()))
     log.info("sync loop started", extra={"poll_seconds": poll_seconds})
+    last_demo = 0.0
     while True:
+        if time.monotonic() - last_demo > DEMO_REFRESH_SECONDS:
+            await _refresh_demo_data()
+            last_demo = time.monotonic()
         try:
             await planner.plan_due()
             await worker.run(max_seconds=600)

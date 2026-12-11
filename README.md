@@ -252,6 +252,15 @@ trailing slash), add `<APP_BASE_URL>/auth/callback` to WorkOS redirects and
 custom MCP server with `<MCP_BASE_URL>/mcp` and OAuth. If the tunnel address changes,
 repeat these steps and reconnect.
 
+### Publish in the ChatGPT plugin directory
+
+The public listing (so anyone, on any ChatGPT plan the directory allows, can connect
+getmatics without adding a custom MCP server) is described step by step in
+[docs/chatgpt-directory.md](docs/chatgpt-directory.md): the package in
+`chatgpt-plugin/`, the reviewer's sample-data login (`python -m getmatics.demo_data`),
+the Privacy/Terms/Support pages and the domain check. Manual connection keeps working
+alongside it for testing.
+
 ## Tests
 
 The tests need an empty Postgres database owned by a role that is **not** a superuser
@@ -291,7 +300,6 @@ change each other's data, even with unfiltered SQL.
 
 ## Deploying (not done yet)
 
-Planned for Google Cloud Run: the same image as two services, `app` (`SERVICE=app`) and
-`mcp` (`SERVICE=mcp`), plus a Cloud Run job for sync from milestone 3. Run
-`alembic upgrade head` against Neon before each release. Deployment steps will be
-added when we deploy.
+One always-on server runs the same image as `app`, `mcp` and `sync`, with Postgres,
+nightly backups and Caddy for HTTPS on getmatics.com, app.getmatics.com and
+mcp.getmatics.com: see [docs/deploy-vps.md](docs/deploy-vps.md) and `deploy/prod/`.

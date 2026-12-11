@@ -15,7 +15,7 @@ from getmatics import __version__
 from getmatics.app_service.api import router as api_router
 from getmatics.auth.routes import router as auth_router
 from getmatics.auth.workos import IdentityProvider, WorkOSAuthKit
-from getmatics.config import get_settings
+from getmatics.config import Environment, get_settings
 from getmatics.db import get_engine
 from getmatics.integrations.google_ads.gateway import GoogleAdsGateway, GoogleAdsRest
 from getmatics.integrations.routes import api_router as google_ads_api_router
@@ -28,8 +28,20 @@ from getmatics.oauth.routes import router as oauth_router
 from getmatics.ratelimit import APP_LIMITS, RateLimitMiddleware
 from getmatics.sync.routes import router as sync_router
 from getmatics.tenancy.team import router as team_router
+from getmatics.well_known import challenge_response
 
 log = logging.getLogger(__name__)
+
+# Portal pages that are public and may be served on the marketing domain
+# (SITE_BASE_URL), plus the static files they load.
+SITE_PAGES = ("/", "/privacy/", "/terms/", "/support/")
+SITE_PREFIXES = ("/_next/", "/favicon")
+
+
+def is_site_page(path: str) -> bool:
+    return (
+        path in SITE_PAGES or path.rstrip("/") + "/" in SITE_PAGES or path.startswith(SITE_PREFIXES)
+    )
 
 
 def create_app(
@@ -39,7 +51,15 @@ def create_app(
     settings = get_settings()
     configure_logging(settings.log_level)
 
-    app = FastAPI(title="getmatics", version=__version__, docs_url="/api/docs", redoc_url=None)
+    # The interactive API docs are for development; production does not publish them.
+    docs = None if settings.environment == Environment.PRODUCTION else "/api/docs"
+    app = FastAPI(
+        title="getmatics",
+        version=__version__,
+        docs_url=docs,
+        openapi_url="/openapi.json" if docs else None,
+        redoc_url=None,
+    )
     app.state.identity_provider = identity_provider or WorkOSAuthKit(settings)
     app.state.google_ads = google_ads or GoogleAdsRest(settings)
     if settings.google_ads_missing_settings:
@@ -52,6 +72,7 @@ def create_app(
     # APP_BASE_URL is http://localhost:8000, sign-in and Google connect would lose
     # their cookies on the way back. Send page visits to the configured address.
     base = urlsplit(settings.app_base_url)
+    site = urlsplit(settings.site_base_url) if settings.site_base_url else None
 
     @app.middleware("http")
     async def canonical_host(request: Request, call_next):
@@ -59,9 +80,12 @@ def create_app(
         # Behind a tunnel or proxy (VS Code dev tunnels, ngrok) the Host header can be
         # rewritten to localhost; the public host then arrives as X-Forwarded-Host.
         forwarded = request.headers.get("x-forwarded-host", "").split(",")[0].strip()
+        host = forwarded or request.url.netloc
+        if site is not None and host == site.netloc and is_site_page(path):
+            return await call_next(request)  # public pages on the marketing domain
         if (
             request.method == "GET"
-            and (forwarded or request.url.netloc) != base.netloc
+            and host != base.netloc
             and not path.startswith(("/api/", "/healthz", "/readyz", "/.well-known/"))
         ):
             query = f"?{request.url.query}" if request.url.query else ""
@@ -100,6 +124,10 @@ def create_app(
         except Exception:  # noqa: BLE001 - report any DB failure as not ready
             return JSONResponse({"status": "database unavailable"}, status_code=503)
         return {"status": "ok"}
+
+    @app.get("/.well-known/openai-apps-challenge", include_in_schema=False)
+    async def openai_apps_challenge():
+        return challenge_response()
 
     app.include_router(auth_router)
     app.include_router(api_router)

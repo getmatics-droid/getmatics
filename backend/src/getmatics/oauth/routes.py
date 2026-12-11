@@ -89,7 +89,7 @@ def _page(title: str, body: str, status: int = 200) -> HTMLResponse:
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{escape(title)} · getmatics</title>
 <style>
-:root{{--ink:#14161a;--muted:#5d6370;--line:#e4e6eb;--accent:#4f46e5;--soft:#f5f6f8}}
+:root{{--ink:#14161a;--muted:#5d6370;--line:#e4e6eb;--accent:#14765a;--soft:#f5f6f8}}
 *{{box-sizing:border-box}}
 body{{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);
 background:var(--soft);display:flex;min-height:100vh;align-items:center;justify-content:center;padding:24px}}
@@ -100,7 +100,7 @@ h1{{font-size:20px;margin:0 0 6px}} p{{margin:0 0 14px}} .muted{{color:var(--mut
 ul{{padding-left:18px;margin:0 0 16px}} li{{margin:4px 0}}
 label.ws{{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;
 padding:10px 12px;margin:0 0 8px;cursor:pointer}}
-label.ws:has(input:checked){{border-color:var(--accent);background:#f4f3ff}}
+label.ws:has(input:checked){{border-color:var(--accent);background:#eef7f3}}
 .row{{display:flex;gap:10px;margin-top:18px}}
 button{{flex:1;font:inherit;font-weight:600;border-radius:10px;padding:10px 14px;cursor:pointer;
 border:1px solid var(--line);background:#fff;color:var(--ink)}}
@@ -247,7 +247,9 @@ workspace you choose</li><li>See your ad account names and currencies</li></ul>
 <p><strong>Workspace</strong></p>{choices}
 <div class="row"><button type="submit" name="decision" value="deny">Cancel</button>
 <button class="primary" type="submit" name="decision" value="allow">Allow</button></div>
-</form>""",
+</form>
+<p class="muted" style="margin-top:16px"><a href="/privacy/" target="_blank">Privacy Policy</a>
+ · <a href="/terms/" target="_blank">Terms</a></p>""",
     )
 
 

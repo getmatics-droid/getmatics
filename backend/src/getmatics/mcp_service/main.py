@@ -2,6 +2,7 @@
 
   POST /mcp                                        Streamable HTTP (stateless, JSON)
   GET  /.well-known/oauth-protected-resource[/mcp] RFC 9728 metadata
+  GET  /.well-known/openai-apps-challenge          ChatGPT directory domain check
   GET  /healthz                                    health check
 
 Every MCP request needs a bearer token issued by the app service's OAuth server
@@ -34,6 +35,7 @@ from getmatics.oauth.service import check_access_token
 from getmatics.ratelimit import MCP_LIMITS, RateLimitMiddleware
 from getmatics.tenancy import permissions
 from getmatics.tenancy.models import Workspace
+from getmatics.well_known import challenge_response
 
 INSTRUCTIONS = """\
 getmatics answers questions about the user's Google Ads performance from data it has
@@ -136,6 +138,11 @@ def build_server() -> MCPServer:
             protected_resource_metadata(),
             headers={"Access-Control-Allow-Origin": "*", "Cache-Control": "max-age=300"},
         )
+
+    # ChatGPT plugin directory domain verification (plain-text token).
+    @mcp.custom_route("/.well-known/openai-apps-challenge", methods=["GET"])
+    async def openai_apps_challenge(request: Request):
+        return challenge_response()
 
     return mcp
 

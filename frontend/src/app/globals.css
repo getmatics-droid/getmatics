@@ -1355,3 +1355,15 @@ button.count-card:hover { border-color: color-mix(in srgb, var(--tint) 50%, var(
 .cell-link { color: var(--ink); font-weight: 500; }
 .cell-link:hover { color: var(--accent); text-decoration: underline; }
 .istep-icon svg { width: 24px; height: 24px; }
+
+/* Public legal pages (Privacy, Terms, Support) */
+.legal { min-height: 100vh; background: var(--page); }
+.legal-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; max-width: 760px; margin: 0 auto; padding: 24px 20px 0; }
+.legal-body { max-width: 760px; margin: 0 auto; padding: 24px 20px 64px; line-height: 1.6; color: var(--ink-2); }
+.legal-body h1 { margin: 12px 0 4px; }
+.legal-body h2 { font-size: 17px; font-weight: 600; color: var(--brand); margin: 28px 0 8px; }
+.legal-body ul { padding-left: 20px; margin: 8px 0; }
+.legal-body li { margin: 4px 0; }
+.legal-body p { margin: 8px 0; }
+.legal-draft { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn-ink); border-radius: 8px; padding: 8px 12px; }
+.legal-foot { display: flex; gap: 16px; justify-content: center; padding: 16px; }
