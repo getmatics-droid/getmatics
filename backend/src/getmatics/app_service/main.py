@@ -28,6 +28,7 @@ from getmatics.oauth.routes import router as oauth_router
 from getmatics.ratelimit import APP_LIMITS, RateLimitMiddleware
 from getmatics.sync.routes import router as sync_router
 from getmatics.tenancy.team import router as team_router
+from getmatics.well_known import challenge_response
 
 log = logging.getLogger(__name__)
 
@@ -100,6 +101,10 @@ def create_app(
         except Exception:  # noqa: BLE001 - report any DB failure as not ready
             return JSONResponse({"status": "database unavailable"}, status_code=503)
         return {"status": "ok"}
+
+    @app.get("/.well-known/openai-apps-challenge", include_in_schema=False)
+    async def openai_apps_challenge():
+        return challenge_response()
 
     app.include_router(auth_router)
     app.include_router(api_router)

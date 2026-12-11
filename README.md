@@ -252,6 +252,15 @@ trailing slash), add `<APP_BASE_URL>/auth/callback` to WorkOS redirects and
 custom MCP server with `<MCP_BASE_URL>/mcp` and OAuth. If the tunnel address changes,
 repeat these steps and reconnect.
 
+### Publish in the ChatGPT plugin directory
+
+The public listing (so anyone, on any ChatGPT plan the directory allows, can connect
+getmatics without adding a custom MCP server) is described step by step in
+[docs/chatgpt-directory.md](docs/chatgpt-directory.md): the package in
+`chatgpt-plugin/`, the reviewer's sample-data login (`python -m getmatics.demo_data`),
+the Privacy/Terms/Support pages and the domain check. Manual connection keeps working
+alongside it for testing.
+
 ## Tests
 
 The tests need an empty Postgres database owned by a role that is **not** a superuser

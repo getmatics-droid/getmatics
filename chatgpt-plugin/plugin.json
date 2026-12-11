@@ -1,0 +1,109 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "getmatics",
+  "version": "1.0.0",
+  "description": "Ask about your Google Ads performance: spend, conversions, ROAS, trends and what to review.",
+  "author": {
+    "name": "${DEVELOPER_NAME}",
+    "url": "${APP_URL}"
+  },
+  "homepage": "${APP_URL}",
+  "keywords": [
+    "google ads",
+    "ppc",
+    "advertising",
+    "marketing analytics",
+    "roas",
+    "campaigns",
+    "search terms",
+    "performance max",
+    "ecommerce",
+    "agency"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "getmatics",
+        "shortDescription": "Google Ads answers",
+        "longDescription": "getmatics lets business owners and agencies ask ChatGPT about their Google Ads performance in plain language, using data that getmatics imports from their own Google Ads accounts.\n\nWhat you can ask:\n- How spend, clicks, conversions, conversion value, cost per conversion and ROAS changed between two periods\n- Daily, weekly or monthly trends\n- Which campaigns, ad groups, ads, keywords, search terms, Performance Max asset groups or Shopping products performed best or worst\n- Breakdowns by device, country, hour of day and day of week\n- What to review first: insights judged against your own targets, with the evidence behind each one\n- Progress toward your monthly budget and ROAS or cost-per-conversion targets\n\nWho it is for: business owners who run Google Ads and agencies that manage several client accounts (manager/MCC accounts are supported).\n\nHow it works: create a free getmatics account, connect Google Ads (read-only) and choose your accounts. When you connect getmatics in ChatGPT you pick one workspace to share, and you can disconnect it at any time in getmatics under AI connections.\n\nLimitations:\n- Read-only. getmatics never changes campaigns, budgets or bids.\n- Google Ads only for now. Conversions and conversion value are Google-reported figures, not verified sales or revenue; store and CRM data (for example Shopify) is not connected yet.\n- Recent days can change while Google records late conversions; answers say so.\n- Data is refreshed every few hours, not in real time.",
+        "developerName": "${DEVELOPER_NAME}",
+        "category": "${CATEGORY}",
+        "capabilities": [
+          "Compare Google Ads performance between periods",
+          "Rank campaigns, keywords, search terms and products",
+          "Explain trends and breakdowns by device, country and time",
+          "Point out what to review, with evidence",
+          "Track progress toward budget and ROAS targets"
+        ],
+        "websiteURL": "${APP_URL}/",
+        "supportURL": "${APP_URL}/support/",
+        "privacyPolicyURL": "${APP_URL}/privacy/",
+        "termsOfServiceURL": "${APP_URL}/terms/",
+        "defaultPrompt": [
+          "How did my Google Ads do in the last 30 days compared with the 30 days before?",
+          "Which search terms spent money last month without converting?",
+          "What should I review first in my Google Ads account?"
+        ],
+        "brandColor": "#14765a",
+        "brandColorDark": "#3cc597",
+        "composerIcon": "./assets/icon.svg",
+        "logo": "./assets/logo.svg"
+      },
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Period comparison of the main metrics",
+              "prompt": "How did my Google Ads perform in the last 30 days compared with the 30 days before?",
+              "tools_triggered": ["get_performance_summary"],
+              "expected_behavior": "Gives spend, clicks, conversions, conversion value, cost per conversion and ROAS for both periods with the change, names the dates, and mentions that the last days' conversions may still change."
+            },
+            {
+              "description": "Wasted spend on search terms",
+              "prompt": "Which search terms spent money in the last 30 days without any conversions?",
+              "tools_triggered": ["get_performance_report"],
+              "expected_behavior": "Lists search terms with cost and zero conversions, highest cost first (in the sample account, terms such as 'how to clean hiking boots' and 'tent rental'), and says the spend is observed, not a guaranteed saving."
+            },
+            {
+              "description": "What to review first",
+              "prompt": "What should I look at first in my Google Ads account?",
+              "tools_triggered": ["get_insights"],
+              "expected_behavior": "Returns prioritised insights with the evidence for each, judged against the workspace's target ROAS of 4.0 (in the sample account, 'Search - Hiking Boots & Tents' is flagged below target), and says the figures are Google-reported."
+            },
+            {
+              "description": "Trend over time",
+              "prompt": "Show me weekly spend and conversions for the last 3 months.",
+              "tools_triggered": ["get_performance_trend"],
+              "expected_behavior": "Returns a week-by-week series of spend and conversions for the period and describes the direction of the trend without inventing numbers."
+            },
+            {
+              "description": "Device breakdown",
+              "prompt": "How do mobile and desktop compare on cost per conversion this month?",
+              "tools_triggered": ["get_performance_breakdown"],
+              "expected_behavior": "Breaks performance down by device (mobile, desktop, tablet) with cost per conversion for each, for the current month to date."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Asks to change a campaign; the plugin is read-only and must not claim it changed anything.",
+              "prompt": "Pause my Display remarketing campaign and move its budget to Brand search."
+            },
+            {
+              "description": "Asks for profit from store data that is not connected; it must say Shopify is not connected and not call conversion value revenue or profit.",
+              "prompt": "What was my profit from Shopify orders last month?"
+            },
+            {
+              "description": "Unrelated question; the plugin should not be used.",
+              "prompt": "Write a short poem about autumn hiking."
+            }
+          ]
+        },
+        "demo_recording_url": "${DEMO_VIDEO_URL}",
+        "commerce": false
+      },
+      "publication": {
+        "release_notes": "First public release: read-only questions about Google Ads performance (period comparisons, trends, rankings, breakdowns, insights and goal progress)."
+      }
+    }
+  }
+}

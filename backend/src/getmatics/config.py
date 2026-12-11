@@ -71,6 +71,11 @@ class Settings(BaseSettings):
     #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
     credentials_encryption_key: SecretStr = SecretStr("")
 
+    # ChatGPT plugin directory: the domain verification token OpenAI shows in the
+    # plugin submission form. Served as plain text at
+    # /.well-known/openai-apps-challenge on the app and mcp services. Not a secret.
+    openai_apps_challenge: str = ""
+
     # Folder with the built Next.js portal (static export), served at "/".
     # A relative path is taken from the backend/ folder. The Docker image sets its own.
     portal_dir: str = "../frontend/out"
