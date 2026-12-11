@@ -385,6 +385,7 @@ async def ranked(
     rows = _apply_filters(rows, f)
     totals, per_currency, warnings = _totals(rows, scope)
     count = len(rows)
+    facets = _facets(rows, level)
     top = _sort_limit(rows, sort_by, descending, limit)
     for r in top:
         r.pop("_raw", None)
@@ -404,14 +405,61 @@ async def ranked(
         level=level,
         total_rows=count,
         sort_by=sort_by,
+        facets=facets,
     )
 
 
-async def account_summary(session: AsyncSession, scope: Scope) -> dict[str, Any]:
-    return await ranked(session, scope, "account", sort_by="cost", limit=MAX_LIMIT)
+def _facets(rows: list[dict], level: str) -> dict[str, Any]:
+    """Counts over every matching row (not only the returned page): how many converted,
+    spend on rows without conversions, and per match type / status where they exist.
+    Money is only added up when all rows share one currency."""
+    one_currency = len({r.get("currency") for r in rows}) <= 1
+
+    def bucket() -> dict[str, Any]:
+        return {"count": 0, "cost": 0 if one_currency else None, "conversions": 0}
+
+    out: dict[str, Any] = {
+        "converting": 0,
+        "non_converting": 0,
+        "non_converting_cost": 0 if one_currency else None,
+    }
+    by_match: dict[str, dict[str, Any]] = {}
+    by_status: dict[str, int] = {}
+    for r in rows:
+        conv = r.get("conversions") or 0
+        cost = r.get("cost") or 0
+        if conv > 0:
+            out["converting"] += 1
+        else:
+            out["non_converting"] += 1
+            if one_currency:
+                out["non_converting_cost"] += cost
+        if level in ("keyword", "search_term"):
+            b = by_match.setdefault(str(r.get("match_type") or "UNKNOWN"), bucket())
+            b["count"] += 1
+            b["conversions"] += conv
+            if one_currency:
+                b["cost"] += cost
+        if r.get("status"):
+            by_status[str(r["status"])] = by_status.get(str(r["status"]), 0) + 1
+    if by_match:
+        out["by_match_type"] = by_match
+    if by_status:
+        out["by_status"] = by_status
+    return out
+
+
+async def account_summary(
+    session: AsyncSession, scope: Scope, campaign_ids: list[int] | None = None
+) -> dict[str, Any]:
+    f = Filters(campaign_ids=campaign_ids or [])
+    return await ranked(session, scope, "account", f, sort_by="cost", limit=MAX_LIMIT)
 
 
 # --- trend, comparison, breakdowns ----------------------------------------------
+
+
+TREND_LEVELS = ("campaign", "ad_group", "keyword", "search_term", "product")
 
 
 async def trend(
@@ -419,23 +467,33 @@ async def trend(
     scope: Scope,
     granularity: Literal["day", "week", "month"] = "day",
     campaign_ids: list[int] | None = None,
+    level: str = "campaign",
+    split_by_campaign: bool = False,
 ) -> dict[str, Any]:
-    f = t.campaign_daily
+    """Series over time. `level` picks the fact table (search terms differ from campaign
+    totals because Google hides rare terms); `split_by_campaign` adds campaign_id to each
+    row, for per-campaign sparklines."""
+    if level not in TREND_LEVELS:
+        raise BadRequest(f"level must be one of: {', '.join(TREND_LEVELS)}")
+    f = _LEVEL_TABLE[level]
     bucket = func.date_trunc(granularity, f.c.date).cast(t.campaign_daily.c.date.type)
+    group: list[Any] = [bucket, f.c.ad_account_id]
+    if split_by_campaign:
+        group.append(f.c.campaign_id)
     stmt = (
-        select(bucket.label("period"), f.c.ad_account_id, *_sums(f))
+        select(bucket.label("period"), *group[1:], *_sums(f))
         .where(
             f.c.workspace_id == scope.workspace_id,
             f.c.ad_account_id.in_(scope.ids),
             f.c.date.between(scope.start, scope.end),
         )
-        .group_by(bucket, f.c.ad_account_id)
+        .group_by(*group)
     )
     if campaign_ids:
         stmt = stmt.where(f.c.campaign_id.in_(campaign_ids))
     rows = [dict(r) for r in (await session.execute(stmt)).mappings()]
     warnings: list[str] = []
-    if granularity == "month":
+    if granularity == "month" and level == "campaign" and not split_by_campaign:
         # Months before the daily window come from monthly totals.
         m = t.campaign_monthly
         daily_months = {(r["ad_account_id"], r["period"]) for r in rows}
@@ -462,9 +520,9 @@ async def trend(
     for r in rows:
         a = scope.by_id(r.pop("ad_account_id"))
         results.append({"account": a.customer_id, "currency": a.currency, **_with_metrics(r)})
-    results.sort(key=lambda r: (r["period"], r["account"]))
-    q = await quality.assess(session, scope.accounts, "campaign_daily", scope.start, scope.end)
-    return envelope(scope, q, results, warnings=warnings, granularity=granularity)
+    results.sort(key=lambda r: (r["period"], r["account"], r.get("campaign_id") or 0))
+    q = await quality.assess(session, scope.accounts, _LEVEL_REPORT[level], scope.start, scope.end)
+    return envelope(scope, q, results, warnings=warnings, granularity=granularity, level=level)
 
 
 def _change(a: Any, b: Any) -> dict[str, Any]:
@@ -476,13 +534,17 @@ def _change(a: Any, b: Any) -> dict[str, Any]:
 
 
 async def compare(
-    session: AsyncSession, current: Scope, previous_start: date, previous_end: date
+    session: AsyncSession,
+    current: Scope,
+    previous_start: date,
+    previous_end: date,
+    campaign_ids: list[int] | None = None,
 ) -> dict[str, Any]:
     previous = Scope(
         current.workspace_id, current.workspace_name, current.accounts, previous_start, previous_end
     )
-    a = await account_summary(session, current)
-    b = await account_summary(session, previous)
+    a = await account_summary(session, current, campaign_ids)
+    b = await account_summary(session, previous, campaign_ids)
     keys = [
         "impressions",
         "clicks",

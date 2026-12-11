@@ -277,6 +277,18 @@ export interface Envelope<R, T = unknown> {
   warnings: string[];
   /** Summary only: latest day with any activity, given when the period has none. */
   last_activity?: string | null;
+  /** Ranked lists only: counts over every matching row. */
+  total_rows?: number;
+  facets?: Facets;
+}
+
+export interface Facets {
+  converting: number;
+  non_converting: number;
+  /** null when rows are in different currencies. */
+  non_converting_cost: Num;
+  by_match_type?: Record<string, { count: number; cost: Num; conversions: Num }>;
+  by_status?: Record<string, number>;
 }
 
 export type MetricRow = Record<string, string | number | null> & {

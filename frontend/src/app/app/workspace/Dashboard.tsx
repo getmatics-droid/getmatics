@@ -1,28 +1,34 @@
 "use client";
 
 /*
- * Dashboard: "Is my Google Ads spend turning into conversions, and which campaign needs me?"
- * Layout: Classic strip (dashboard-design skill). Selected KPI tile drives the main chart
- * and the day / hour bars. What needs attention (flagged tiles, the attention strip and
- * flagged campaigns) comes from the insights engine (GET /metrics/insights), the same
- * rules as the Insights page and the ChatGPT tools.
+ * Overview: "Is my advertising turning into results, and what needs me?"
+ *
+ * Layout (Dec 2026 redesign): four metric cards, a performance trend with a metric
+ * switch and the comparison period, spend by campaign, top insights, conversions by
+ * day / hour and by device, and the campaign table. Every chart follows the page's date
+ * range, comparison (previous period or previous year), account and campaign filters.
+ *
+ * Figures are Google-reported: conversion value is never called revenue, and a day
+ * without imported data is a gap, never a zero.
  */
 
 import Link from "next/link";
-import { GoalProgressCard } from "./Goals";
+import { useRouter } from "next/navigation";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { api, Change, Envelope, MetricRow, SummaryRow } from "@/lib/api";
-import { addDays, daysBetween, fmtDay, iso, parseDay, titleCase, toNum, Value } from "@/lib/format";
-import { groupSums, HEADLINE, MetricKey, metricOf, METRICS, SECONDARY } from "@/lib/metrics";
+import { api, Change, Envelope, InsightRecord, Insights, MetricRow, Severity, SummaryRow } from "@/lib/api";
+import { addDays, daysBetween, fmtDay, iso, parseDay, titleCase, toNum } from "@/lib/format";
+import { groupSums, MetricKey, metricOf, METRICS } from "@/lib/metrics";
+import { colorMap, METRIC_COLOR, OTHER } from "@/lib/palette";
+import { bucketLabel, bucketTooltip, Compare, COMPARE_LABEL, comparisonRange, granularityFor, seriesOf } from "@/lib/periods";
 import { handleError } from "@/lib/session";
-import { Bars, ShareList, Sparkline, TrendChart } from "@/components/charts";
-import { IconAlert, IconArrowRight, IconCalendar, IconCheckCircle, IconInfo } from "@/components/icons";
+import { ChartCard, ColumnChart, DeltaPill, Donut, Legend, LineChart, Slice, Spark, StatCard, useToggleSet } from "@/components/viz";
+import { IconAlert, IconArrowRight, IconBars, IconCalendar, IconCheckCircle, IconCursor, IconInfo, IconMoney, IconSpark, IconTarget, IconWallet } from "@/components/icons";
 import { Range } from "@/components/RangePicker";
-import { InsightCampaign, Insights, Severity } from "@/lib/api";
-import { SEVERITY_LABEL, useInsights } from "./Insights";
-import { Chip, Delta, Note } from "@/components/ui";
+import { Note, Segmented } from "@/components/ui";
 import { ErrorState, LoadingState } from "@/components/states";
 import { workspaceHref } from "@/components/AppShell";
+import { GoalProgressCard } from "./Goals";
+import { useInsights } from "./Insights";
 
 type Totals = Record<string, Change>;
 type TrendEnv = Envelope<MetricRow> & { granularity?: string };
@@ -33,176 +39,79 @@ interface Payload {
   trend: TrendEnv;
   prevTrend: TrendEnv;
   campaigns: Envelope<MetricRow>;
+  split: TrendEnv;
   devices: Envelope<MetricRow>;
   weekdays: Envelope<MetricRow>;
   hours: Envelope<MetricRow>;
 }
 
-export function granularityFor(r: { start: string; end: string }): "day" | "week" | "month" {
-  const d = daysBetween(r.start, r.end);
-  return d <= 92 ? "day" : d <= 400 ? "week" : "month";
-}
-
-/** Every bucket in the range, so missing days read as gaps, not as a squeezed axis. */
-function buckets(start: string, end: string, g: "day" | "week" | "month"): string[] {
-  const out: string[] = [];
-  let d = parseDay(start);
-  if (g === "week") d = addDays(d, -((d.getDay() + 6) % 7));
-  if (g === "month") d = new Date(d.getFullYear(), d.getMonth(), 1);
-  const last = parseDay(end);
-  while (d <= last) {
-    out.push(iso(d));
-    d = g === "day" ? addDays(d, 1) : g === "week" ? addDays(d, 7) : new Date(d.getFullYear(), d.getMonth() + 1, 1);
-  }
-  return out;
-}
-
-function seriesOf(env: TrendEnv | undefined, start: string, end: string, g: "day" | "week" | "month", key: MetricKey) {
-  const sums = groupSums((env?.results ?? []) as Record<string, unknown>[], (r) => String(r.period).slice(0, 10));
-  return buckets(start, end, g).map((b) => {
-    const s = sums.get(b);
-    return { label: b, value: s ? metricOf(s, key) : null };
-  });
-}
-
-function bucketLabel(g: "day" | "week" | "month") {
-  return (s: string) =>
-    g === "month"
-      ? parseDay(s).toLocaleDateString(undefined, { month: "short", year: "2-digit" })
-      : parseDay(s).toLocaleDateString(undefined, { day: "numeric", month: "short" });
-}
-
-function previousRange(r: Range) {
-  const days = daysBetween(r.start, r.end);
-  const end = addDays(parseDay(r.start), -1);
-  return { start: iso(addDays(end, -(days - 1))), end: iso(end) };
-}
+export { granularityFor };
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const TREND_METRICS: MetricKey[] = ["conversions_value", "cost", "conversions", "roas", "clicks", "cost_per_conversion"];
+const CARD_ICON: Partial<Record<MetricKey, ReactNode>> = {
+  cost: <IconWallet />,
+  conversions_value: <IconMoney />,
+  conversions: <IconTarget />,
+  roas: <IconBars />,
+};
 
-function KpiTile({
-  k,
-  totals,
-  currency,
-  spark,
-  selected,
-  onSelect,
-  flag,
-}: {
-  k: MetricKey;
-  totals: Totals;
-  currency: string | null;
-  spark: (number | null)[];
-  selected: boolean;
-  onSelect: () => void;
-  flag?: { severity: Severity; reason: string };
-}) {
-  const def = METRICS[k];
-  const c = totals[k];
-  const flagged = flag && (flag.severity === "critical" || flag.severity === "warning") ? flag : undefined;
-  return (
-    <div className={`kpi-cell ${flagged ? `flag-${flagged.severity}` : ""}`}>
-      <button
-        className={`kpi ${def.tone === "money" ? "money" : ""}`}
-        aria-pressed={selected}
-        onClick={onSelect}
-        title={`${def.tip}\nExact: ${def.fmt(c?.current, currency)}${flagged ? `\n${SEVERITY_LABEL[flagged.severity]}: ${flagged.reason}` : ""}`}
-      >
-        <span className="kpi-label">
-          <span className="truncate">{def.label}</span>
-          {flagged && (
-            <span className="kpi-flag">
-              <IconAlert size={12} />
-              <span className="kpi-flag-text">{flagged.severity === "critical" ? "Attention" : "Check"}</span>
-            </span>
-          )}
-        </span>
-        <span className="kpi-value">{def.short(c?.current, currency)}</span>
-        <span className="kpi-foot">
-          {c ? (
-            <Delta
-              current={c.current}
-              previous={c.previous}
-              changePct={c.change_pct}
-              direction={def.direction}
-              count={def.count}
-              formatPrev={(v) => def.fmt(v, currency)}
-            />
-          ) : (
-            <span className="delta neutral">—</span>
-          )}
-          <Sparkline values={spark} tone={selected ? def.tone : "muted"} width={64} height={20} />
-        </span>
-      </button>
-    </div>
-  );
+export const campaignKey = (r: { account?: unknown; campaign_id?: unknown }) => `${r.account}-${r.campaign_id}`;
+
+const SEV_ORDER: Severity[] = ["critical", "warning", "opportunity", "info", "good", "none"];
+
+function StatusChip({ status }: { status: unknown }) {
+  if (!status) return <span className="muted">—</span>;
+  const s = String(status).toLowerCase();
+  return <span className={`status-chip ${s}`}>{titleCase(s)}</span>;
 }
+export { StatusChip };
 
-function Card({ title, extra, children, foot }: { title: ReactNode; extra?: ReactNode; children: ReactNode; foot?: ReactNode }) {
-  return (
-    <section className="card">
-      <div className="card-head">
-        <h2>{title}</h2>
-        {extra}
-      </div>
-      <div className="card-body">{children}</div>
-      {foot && <div className="card-foot">{foot}</div>}
-    </section>
-  );
-}
-
-function flagLabel(c: InsightCampaign, valueTracking: boolean): string {
-  if (c.conversions === 0) return "No conversions";
-  return valueTracking ? "Low ROAS" : "High cost / conv.";
-}
-
-/** The dashboard's call to action: what needs attention, and the way to Insights. */
-function AttentionStrip({ workspaceId, insights }: { workspaceId: string; insights: Insights | null }) {
+function TopInsights({ workspaceId, insights }: { workspaceId: string; insights: Insights | null }) {
   const href = workspaceHref(workspaceId, "insights");
-  if (!insights || insights.status !== "ok") {
-    return (
-      <section className="card attention-strip">
-        <div className="small ink-2">{insights ? "Insights need one currency and some spend in the period." : "Checking what needs attention…"}</div>
-        <Link className="btn btn-secondary" href={href}>
-          Open insights <IconArrowRight />
-        </Link>
-      </section>
-    );
-  }
-  const urgent = insights.alerts.filter((a) => a.severity === "critical" || a.severity === "warning");
-  const top: Severity = urgent.some((a) => a.severity === "critical") ? "critical" : urgent.length ? "warning" : "good";
-  const recs = insights.recommendations.length;
-  const answered = insights.questions.filter((q) => q.status !== "unavailable").length;
+  const items: InsightRecord[] = insights && insights.status === "ok" ? [...insights.alerts, ...insights.recommendations] : [];
+  const seen = new Set<string>();
+  const top = items
+    .filter((i) => i.severity !== "none" && !seen.has(i.id) && seen.add(i.id))
+    .sort((a, b) => SEV_ORDER.indexOf(a.severity) - SEV_ORDER.indexOf(b.severity))
+    .slice(0, 3);
   return (
-    <section className={`card attention-strip sev-${top}`}>
-      <div className="row" style={{ gap: 12, alignItems: "flex-start" }}>
-        <span className={`icon-sq ${top === "critical" ? "bad" : top === "warning" ? "warn" : "good"}`}>{urgent.length ? <IconAlert /> : <IconCheckCircle />}</span>
-        <div className="grow">
-          <div style={{ fontWeight: 600 }}>
-            {urgent.length ? `${urgent.length} thing${urgent.length === 1 ? " needs" : "s need"} your attention` : "Nothing urgent in this period"}
-            {insights.headline && insights.headline.spend_without_conversions > 0 && !urgent.some((a) => a.id === "spend_without_conversions") && (
-              <span style={{ color: "var(--down)", fontWeight: 500 }}> · {METRICS.cost.fmt(insights.headline.spend_without_conversions, insights.currency)} spent without conversions</span>
-            )}
-          </div>
-          {urgent.length ? (
-            <div className="attention-list">
-              {urgent.slice(0, 3).map((a) => (
-                <span key={a.id} className={`sev-${a.severity}`} title={a.detail}>
-                  <i />
-                  {urgent.length === 1 ? `${a.title}: ${a.detail}` : a.title}
-                </span>
-              ))}
-            </div>
-          ) : (
-            <div className="small muted">
-              {recs} recommendation{recs === 1 ? "" : "s"} and {answered} answered questions are ready.
-            </div>
-          )}
-        </div>
+    <section className="card" style={{ height: "100%" }}>
+      <div className="card-head">
+        <h2>
+          <IconSpark size={18} style={{ color: "var(--c-growth)" }} /> Top insights
+        </h2>
+        <Link className="small" href={href}>
+          See all insights <IconArrowRight size={14} style={{ verticalAlign: -2 }} />
+        </Link>
       </div>
-      <Link className={`btn ${urgent.length ? "btn-primary" : "btn-secondary"}`} href={href}>
-        {urgent.length ? "See insights and fixes" : "Open insights"} <IconArrowRight />
-      </Link>
+      <div className="card-body" style={{ paddingTop: 4 }}>
+        {!insights ? (
+          <p className="small muted">Checking what needs attention…</p>
+        ) : top.length === 0 ? (
+          <div className="row small muted" style={{ padding: "12px 0" }}>
+            <IconCheckCircle style={{ color: "var(--c-growth)" }} />
+            {insights.status === "ok" ? "Nothing needs attention in this period." : "Insights need one currency and some spend in this period."}
+          </div>
+        ) : (
+          <div className="insight-rows">
+            {top.map((i) => (
+              <Link key={i.id} className="insight-row" href={href} title={i.why || i.detail}>
+                <span className={`insight-icon ${i.severity}`}>{i.severity === "critical" || i.severity === "warning" ? <IconAlert size={18} /> : i.severity === "good" ? <IconCheckCircle size={18} /> : <IconInfo size={18} />}</span>
+                <span className="grow">
+                  <span style={{ display: "block", fontWeight: 600 }} className="truncate">
+                    {i.title}
+                  </span>
+                  <span className="xsmall muted" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+                    {i.detail}
+                  </span>
+                </span>
+                <IconArrowRight size={14} className="muted" />
+              </Link>
+            ))}
+          </div>
+        )}
+      </div>
     </section>
   );
 }
@@ -213,6 +122,9 @@ export function Dashboard({
   setRange,
   account,
   setAccount,
+  compare,
+  campaign,
+  setCampaign,
   head,
   importing,
   canEditGoals = false,
@@ -223,66 +135,80 @@ export function Dashboard({
   setRange: (r: Range) => void;
   account: string;
   setAccount: (id: string) => void;
+  compare: Compare;
+  campaign: string;
+  setCampaign: (c: string) => void;
   head: ReactNode;
   importing: boolean;
 }) {
+  const router = useRouter();
   const [data, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [metric, setMetric] = useState<MetricKey>("conversions_value");
+  const [timeView, setTimeView] = useState<"day" | "hour">("day");
+  const [hiddenTrend, toggleTrend] = useToggleSet();
   const { data: insights } = useInsights(workspaceId, range, account);
   const latest = useRef("");
   const [retry, setRetry] = useState(0);
 
   const g = granularityFor(range);
-  const key = `${range.start}|${range.end}|${account}`;
+  // campaign filter: "<customer id>~<campaign id>"
+  const [campAccount, campId] = campaign ? campaign.split("~") : ["", ""];
+  const key = `${range.start}|${range.end}|${account}|${compare}|${campaign}`;
+  const prevRange = comparisonRange(range, compare);
 
   useEffect(() => {
     latest.current = key;
     setLoading(true);
-    const p = { start: range.start, end: range.end, account: account || undefined };
-    const prev = { ...previousRange(range), account: account || undefined };
+    const acct = campAccount || account || undefined;
+    const p = { start: range.start, end: range.end, account: acct, campaign_id: campId || undefined };
+    const all = { start: range.start, end: range.end, account: acct };
+    const prev = { ...comparisonRange(range, compare), account: acct, campaign_id: campId || undefined };
     const get = <E,>(path: string, params: Record<string, string | undefined>) => api.metrics<E>(workspaceId, path, params as never);
     Promise.all([
-      get<Envelope<SummaryRow, Totals>>("summary", p),
+      get<Envelope<SummaryRow, Totals>>("summary", { ...p, compare }),
       get<TrendEnv>("trend", { ...p, granularity: g }),
       get<TrendEnv>("trend", { ...prev, granularity: g }),
-      get<Envelope<MetricRow>>("rank/campaigns", { ...p, limit: "8" }),
+      get<Envelope<MetricRow>>("rank/campaigns", { ...all, limit: "50" }),
+      get<TrendEnv>("trend", { ...all, granularity: g, split: "campaign" }),
       get<Envelope<MetricRow>>("breakdown/device", p),
       get<Envelope<MetricRow>>("breakdown/day_of_week", p),
       get<Envelope<MetricRow>>("breakdown/hour", p),
     ])
-      .then(([summary, trend, prevTrend, campaigns, devices, weekdays, hours]) => {
+      .then(([summary, trend, prevTrend, campaigns, split, devices, weekdays, hours]) => {
         if (latest.current !== key) return; // a newer request owns the screen
-        setData({ key, summary, trend, prevTrend, campaigns, devices, weekdays, hours });
+        setData({ key, summary, trend, prevTrend, campaigns, split, devices, weekdays, hours });
         setError(null);
       })
-      .catch((err) => latest.current === key && setError(handleError(err, "Could not load the dashboard.")))
+      .catch((err) => latest.current === key && setError(handleError(err, "Could not load the overview.")))
       .finally(() => latest.current === key && setLoading(false));
-  }, [workspaceId, key, g, range, account, retry]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspaceId, key, g, retry]);
 
   const def = METRICS[metric];
   const currency = data?.summary.currency ?? null;
   const totals = data?.summary.totals ?? null;
+  const trendRows = (data?.trend.results ?? []) as Record<string, unknown>[];
 
-  const series = useMemo(() => (data ? seriesOf(data.trend, range.start, range.end, g, metric) : []), [data, range, g, metric]);
-  const prevSeries = useMemo(() => {
-    if (!data) return [];
-    const pr = previousRange(range);
-    return seriesOf(data.prevTrend, pr.start, pr.end, g, metric);
-  }, [data, range, g, metric]);
+  const series = useMemo(() => seriesOf(trendRows, range.start, range.end, g, metric), [trendRows, range, g, metric]);
+  const prevSeries = useMemo(
+    () => seriesOf((data?.prevTrend.results ?? []) as Record<string, unknown>[], prevRange.start, prevRange.end, g, metric),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data, prevRange.start, prevRange.end, g, metric],
+  );
   const sparks = useMemo(() => {
     const out: Partial<Record<MetricKey, (number | null)[]>> = {};
-    if (data) for (const k of HEADLINE) out[k] = seriesOf(data.trend, range.start, range.end, g, k).map((p) => p.value);
+    for (const k of ["cost", "conversions_value", "conversions", "roas"] as MetricKey[]) out[k] = seriesOf(trendRows, range.start, range.end, g, k).values;
     return out;
-  }, [data, range, g]);
+  }, [trendRows, range, g]);
 
   // ---------- states ----------
   if (!data && error) {
     return (
       <>
         {head}
-        <ErrorState title="Could not load the dashboard" message={error} onRetry={() => setRetry((n) => n + 1)} />
+        <ErrorState title="Could not load the overview" message={error} onRetry={() => setRetry((n) => n + 1)} />
       </>
     );
   }
@@ -298,7 +224,6 @@ export function Dashboard({
   const s = data.summary;
   const mixedCurrency = !totals && s.results.length > 1;
   const noActivity = !totals && s.results.length === 0;
-
   const quality = s.data_quality;
   const notes: ReactNode[] = [];
   if (error) {
@@ -308,8 +233,6 @@ export function Dashboard({
       </Note>,
     );
   }
-  // Import state comes from the same summary as Data sources. A period that only
-  // lacks settled conversions (last 14 days) is not "importing".
   const missingDays = quality.warnings.some((w) => w.includes("missing"));
   if (importing || quality.status === "pending") {
     notes.push(
@@ -359,20 +282,20 @@ export function Dashboard({
               <h2>No ad activity in this period</h2>
               <p>
                 {s.last_activity
-                  ? `The latest day with spend or impressions is ${fmtDay(s.last_activity, true)}.`
+                  ? `The latest day with spend or impressions is ${fmtDay(s.last_activity, true)}. Campaigns may be paused.`
                   : importing
                     ? "The first days are still importing. This fills in within a few minutes."
                     : "No campaign activity has been imported for these accounts."}
               </p>
               {s.last_activity && (
-                <button
-                  className="btn btn-primary"
-                  onClick={() =>
-                    setRange({ preset: "custom", start: iso(addDays(parseDay(s.last_activity!), -29)), end: s.last_activity! })
-                  }
-                >
-                  Show the 30 days up to {fmtDay(s.last_activity)} <IconArrowRight />
-                </button>
+                <div className="row wrap" style={{ justifyContent: "center" }}>
+                  <button className="btn btn-primary" onClick={() => setRange({ preset: "custom", start: iso(addDays(parseDay(s.last_activity!), -29)), end: s.last_activity! })}>
+                    Show the 30 days up to {fmtDay(s.last_activity)} <IconArrowRight />
+                  </button>
+                  <button className="btn btn-secondary" onClick={() => setRange({ preset: "custom", start: iso(addDays(parseDay(s.last_activity!), -364)), end: s.last_activity! })}>
+                    Last 12 months of activity
+                  </button>
+                </div>
               )}
             </div>
           </section>
@@ -388,7 +311,7 @@ export function Dashboard({
         <div className="stack">
           {notes}
           <Note tone="neutral" icon={<IconInfo />} title="These accounts use different currencies">
-            Amounts can&apos;t be added together. Pick one account to see its dashboard.
+            Amounts can&apos;t be added together. Pick one account to see its overview.
           </Note>
           <section className="card">
             <div className="table-wrap">
@@ -436,224 +359,313 @@ export function Dashboard({
   }
 
   const t = totals!;
-  const fresh = insights && insights.period.start === range.start && insights.period.end === range.end ? insights : null;
-  const flags = fresh?.metric_flags ?? {};
-  const valueTracking = fresh?.headline?.value_tracking ?? true;
-  const wasting = new Map((fresh?.campaigns.wasting ?? []).map((c) => [`${c.account}-${c.campaign_id}`, c]));
-  const unfinished = range.end >= iso(new Date());
+  const compareLabel = COMPARE_LABEL[compare];
+  const label = bucketLabel(g);
+  const tip = bucketTooltip(g);
 
-  // Breakdowns follow the selected metric; share bars only make sense for additive ones.
-  const shareKey: MetricKey = def.additive ? metric : "cost";
-  const devices = [...groupSums(data.devices.results as Record<string, unknown>[], (r) => String(r.segment)).entries()]
-    .map(([seg, sums]) => ({ seg, sums }))
-    .sort((a, b) => (metricOf(b.sums, shareKey) ?? 0) - (metricOf(a.sums, shareKey) ?? 0));
+  // Campaign colours follow the campaign (ordered by spend over the period), not the filter.
+  const camps = data.campaigns.results;
+  const colors = colorMap(camps.map(campaignKey));
+  const filtered = campaign ? camps.filter((r) => `${r.account}~${r.campaign_id}` === campaign) : camps;
+  const advHref = (r: MetricRow) => workspaceHref(workspaceId, "campaigns", `&campaign=${encodeURIComponent(`${r.account}~${r.campaign_id}`)}`);
+  const spendSlices: Slice[] = (() => {
+    const head = camps.slice(0, 5).map((r) => ({
+      key: campaignKey(r),
+      label: String(r.campaign ?? r.campaign_id),
+      value: toNum(r.cost) ?? 0,
+      display: METRICS.cost.fmt(r.cost, r.currency),
+      color: colors.get(campaignKey(r))!,
+    }));
+    const rest = camps.slice(5);
+    if (rest.length) {
+      const v = rest.reduce((a, r) => a + (toNum(r.cost) ?? 0), 0);
+      head.push({ key: "other", label: `${rest.length} other campaigns`, value: v, display: METRICS.cost.fmt(v, currency), color: OTHER });
+    }
+    return head;
+  })();
+  const totalSpend = camps.reduce((a, r) => a + (toNum(r.cost) ?? 0), 0);
+
+  // Per-campaign spend sparklines from one split trend.
+  const splitRows = data.split.results as Record<string, unknown>[];
+  const sparkFor = (r: MetricRow) => seriesOf(splitRows, range.start, range.end, g, "cost", (x) => x.account === r.account && String(x.campaign_id) === String(r.campaign_id)).values;
+
+  // Breakdowns follow the selected metric; shares only for additive metrics.
+  const brKey: MetricKey = def.additive ? metric : "conversions";
+  const brDef = METRICS[brKey];
   const weekdays = groupSums(data.weekdays.results as Record<string, unknown>[], (r) => String(r.segment));
   const hours = groupSums(data.hours.results as Record<string, unknown>[], (r) => String(r.segment));
-  const best = [...weekdays.entries()].sort((a, b) => (metricOf(b[1], metric) ?? -1) - (metricOf(a[1], metric) ?? -1))[0];
-  const flagged = wasting.size;
+  const devices = [...groupSums(data.devices.results as Record<string, unknown>[], (r) => String(r.segment)).entries()]
+    .map(([seg, sums]) => ({ seg, sums }))
+    .sort((a, b) => (metricOf(b.sums, "cost") ?? 0) - (metricOf(a.sums, "cost") ?? 0));
+  const deviceColors = colorMap(["MOBILE", "DESKTOP", "TABLET", "CONNECTED_TV", "OTHER"]);
+  const devTotal = devices.reduce((a, d) => a + (metricOf(d.sums, brKey) ?? 0), 0);
+  const timeLabels = timeView === "day" ? DAYS : Array.from({ length: 24 }, (_, h) => String(h));
+  const timeValues = timeLabels.map((d) => {
+    const m = timeView === "day" ? weekdays.get(d) : hours.get(d);
+    return m ? metricOf(m, brKey) : null;
+  });
+
+  const trendColor = METRIC_COLOR[metric];
+  const cur = t[metric];
+  const filterName = campaign ? String(filtered[0]?.campaign ?? "this campaign") : null;
 
   return (
     <>
       {head}
       <div className={`stack ${loading ? "stale" : ""}`}>
         {notes}
-        <AttentionStrip workspaceId={workspaceId} insights={fresh} />
-        <section className="card">
-          <div className="kpis">
-            {HEADLINE.map((k) => (
-              <KpiTile key={k} k={k} totals={t} currency={currency} spark={sparks[k] ?? []} selected={metric === k} onSelect={() => setMetric(k)} flag={flags[k]} />
-            ))}
-          </div>
-          <div className="stats">
-            {SECONDARY.map((k) => {
-              const d = METRICS[k];
-              const c = t[k];
-              return (
-                <button
-                  key={k}
-                  className="stat"
-                  style={{ border: 0, borderRight: "1px solid var(--line)", background: metric === k ? "color-mix(in srgb, var(--accent) 6%, transparent)" : "transparent", textAlign: "left", cursor: "pointer" }}
-                  onClick={() => setMetric(k)}
-                  aria-pressed={metric === k}
-                  title={d.tip}
-                >
-                  <span className="xsmall muted">{d.label}</span>
-                  <span className="row" style={{ justifyContent: "space-between" }}>
-                    <span className="stat-value">{d.short(c?.current, currency)}</span>
-                    {c && <Delta current={c.current} previous={c.previous} changePct={c.change_pct} direction={d.direction} count={d.count} base="" formatPrev={(v) => d.fmt(v, currency)} />}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
+        {campaign && (
+          <Note tone="neutral" icon={<IconInfo />} title={`Showing ${filterName} only`} action={<button className="btn btn-secondary btn-sm" onClick={() => setCampaign("")}>Show all campaigns</button>}>
+            Every card and chart on this page is filtered to one campaign.
+          </Note>
+        )}
 
-        <Card
-          title={`${def.label} by ${g}`}
-          extra={
-            <div className="legend">
-              <span>
-                <i style={{ borderColor: def.tone === "money" ? "var(--money)" : "var(--accent)" }} />
-                {fmtDay(range.start)} – {fmtDay(range.end)}
-              </span>
-              <span>
-                <i className="dash" style={{ borderColor: "var(--muted)" }} />
-                Period before
-              </span>
-            </div>
-          }
-        >
-          <TrendChart
-            points={series}
-            previous={prevSeries}
-            tone={def.tone}
-            format={(v) => def.fmt(v, currency)}
-            axisFormat={(v) => def.axis(v, currency)}
-            labelFormat={bucketLabel(g)}
-            unfinishedLast={unfinished}
-          />
-        </Card>
+        <div className="stat-grid">
+          {(["cost", "conversions_value", "conversions", "roas"] as MetricKey[]).map((k, i) => (
+            <StatCard
+              key={k}
+              hero={i === 0}
+              icon={CARD_ICON[k]}
+              label={k === "cost" ? "Ad spend" : k === "conversions_value" ? "Conversion value" : METRICS[k].label}
+              value={METRICS[k].fmt(t[k]?.current, currency)}
+              exact={METRICS[k].fmt(t[k]?.current, currency)}
+              change={t[k]}
+              def={METRICS[k]}
+              currency={currency}
+              color={METRIC_COLOR[k]}
+              spark={sparks[k]}
+              compareLabel={compareLabel}
+              tip={METRICS[k].tip}
+              onClick={() => setMetric(k)}
+              active={metric === k}
+            />
+          ))}
+        </div>
 
         <div className="grid-12">
           <div className="span-8">
-            <Card
-              title={
-                <>
-                  Top campaigns
-                  {flagged > 0 && (
-                    <Link href={workspaceHref(workspaceId, "insights")} style={{ textDecoration: "none" }}>
-                      <Chip tone="warn" dot>
-                        {flagged} wasting budget
-                      </Chip>
-                    </Link>
-                  )}
-                </>
-              }
-              foot={
-                <>
-                  <span className="xsmall muted">By spend</span>
-                  <Link className="small" href={workspaceHref(workspaceId, "campaigns")}>
-                    All campaigns →
-                  </Link>
-                </>
-              }
+            <ChartCard
+              title="Performance trend"
+              subtitle={`${fmtDay(range.start, true)} – ${fmtDay(range.end, true)} by ${g}`}
+              extra={<Segmented label="Metric" value={metric} options={TREND_METRICS.map((k) => ({ value: k, label: METRICS[k].label }))} onChange={setMetric} />}
+              csv={() => ({
+                headers: ["Period", `${def.label} (${fmtDay(range.start)} – ${fmtDay(range.end)})`, "Comparison period", `${def.label} (comparison)`],
+                rows: series.labels.map((l, i) => [l, series.values[i], prevSeries.labels[i] ?? null, prevSeries.values[i] ?? null]),
+              })}
+              filename={`trend-${metric}`}
             >
-              <div className="table-wrap" style={{ margin: "0 -8px" }}>
-                <table className="data">
-                  <thead>
-                    <tr>
-                      <th>Campaign</th>
-                      <th className="num">Spend</th>
-                      <th className="num hide-sm">Conv.</th>
-                      <th className="num hide-sm">Conv. value</th>
-                      <th className="num">ROAS</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.campaigns.results.map((r) => {
-                      const w = wasting.get(`${r.account}-${r.campaign_id}`);
-                      const flag = w ? flagLabel(w, valueTracking) : null;
-                      return (
-                        <tr key={`${r.account}-${r.campaign_id}`} className={w ? `sev-row sev-${w.severity}` : ""} title={w?.reasons.join(" ")}>
+              {(big) => (
+                <>
+                  <div className="chart-head-value">
+                    <strong>{def.fmt(cur?.current, currency)}</strong>
+                    <DeltaPill change={cur ?? null} def={def} currency={currency} />
+                    <span className="small muted">{compareLabel}</span>
+                    <span className="grow" />
+                    <Legend
+                      items={[
+                        { key: "cur", label: `${fmtDay(range.start)} – ${fmtDay(range.end)}`, color: trendColor },
+                        { key: "prev", label: compare === "year" ? "Previous year" : "Previous period", color: "var(--muted)", dashed: true },
+                      ]}
+                      hidden={hiddenTrend}
+                      onToggle={toggleTrend}
+                    />
+                  </div>
+                  <LineChart
+                    labels={series.labels}
+                    series={[
+                      { key: "cur", label: def.label, color: trendColor, values: series.values },
+                      { key: "prev", label: compare === "year" ? "Previous year" : "Previous period", color: "var(--muted)", values: prevSeries.values, labels: prevSeries.labels, dashed: true },
+                    ]}
+                    hidden={hiddenTrend}
+                    format={(v) => def.fmt(v, currency)}
+                    axisFormat={(v) => def.axis(v, currency)}
+                    labelFormat={label}
+                    tooltipLabel={tip}
+                    height={big ? 460 : 250}
+                    onPick={() => router.push(workspaceHref(workspaceId, "campaigns", campaign ? `&campaign=${encodeURIComponent(campaign)}` : ""))}
+                  />
+                </>
+              )}
+            </ChartCard>
+          </div>
+          <div className="span-4">
+            <ChartCard
+              title="Spend by campaign"
+              subtitle="Click a campaign to open it"
+              csv={() => ({ headers: ["Campaign", "Spend", "Share"], rows: camps.map((r) => [String(r.campaign ?? r.campaign_id), toNum(r.cost), totalSpend ? `${(((toNum(r.cost) ?? 0) / totalSpend) * 100).toFixed(1)}%` : null]) })}
+            >
+              {(big) =>
+                camps.length ? (
+                  <Donut
+                    items={spendSlices}
+                    center={METRICS.cost.short(totalSpend, currency)}
+                    centerLabel="Total spend"
+                    size={big ? 300 : 160}
+                    onPick={(k) => {
+                      const r = camps.find((c) => campaignKey(c) === k);
+                      if (r) router.push(advHref(r));
+                    }}
+                    pickLabel="Open in Advertising"
+                  />
+                ) : (
+                  <p className="small muted">No campaign spend in this period.</p>
+                )
+              }
+            </ChartCard>
+          </div>
+
+          <div className="span-4">
+            <TopInsights workspaceId={workspaceId} insights={insights && insights.period.start === range.start && insights.period.end === range.end ? insights : null} />
+          </div>
+          <div className="span-4">
+            <ChartCard
+              title={`${brDef.label} by ${timeView === "day" ? "day of week" : "hour"}`}
+              subtitle={timeView === "hour" ? "Account time zone" : undefined}
+              extra={<Segmented label="Time" value={timeView} options={[{ value: "day", label: "Day" }, { value: "hour", label: "Hour" }]} onChange={setTimeView} />}
+              csv={() => ({ headers: [timeView === "day" ? "Day" : "Hour", brDef.label], rows: timeLabels.map((l, i) => [l, timeValues[i]]) })}
+            >
+              {(big) => (
+                <ColumnChart
+                  labels={timeLabels}
+                  values={timeValues}
+                  color={METRIC_COLOR[brKey]}
+                  format={(v) => brDef.fmt(v, currency)}
+                  labelFormat={timeView === "day" ? (d) => d.slice(0, 3) : (h) => (Number(h) % 6 === 0 ? h.padStart(2, "0") : "")}
+                  tooltipLabel={timeView === "day" ? (d) => d : (h) => `${h.padStart(2, "0")}:00 – ${h.padStart(2, "0")}:59`}
+                  share={timeView === "day"}
+                  height={big ? 420 : 190}
+                />
+              )}
+            </ChartCard>
+          </div>
+          <div className="span-4">
+            <ChartCard
+              title={`${brDef.label} by device`}
+              csv={() => ({ headers: ["Device", brDef.label, "Spend", "ROAS"], rows: devices.map((d) => [titleCase(d.seg), metricOf(d.sums, brKey), metricOf(d.sums, "cost"), metricOf(d.sums, "roas")]) })}
+            >
+              {(big) =>
+                devices.length ? (
+                  <Donut
+                    items={devices.map((d) => ({
+                      key: d.seg,
+                      label: titleCase(d.seg),
+                      value: metricOf(d.sums, brKey) ?? 0,
+                      display: brDef.fmt(metricOf(d.sums, brKey), currency),
+                      color: deviceColors.get(d.seg) ?? OTHER,
+                    }))}
+                    center={brDef.short(devTotal, currency)}
+                    centerLabel={brDef.label}
+                    size={big ? 280 : 150}
+                  />
+                ) : (
+                  <p className="small muted">No device data for this period yet.</p>
+                )
+              }
+            </ChartCard>
+          </div>
+
+          <div className="span-8">
+            <section className="card">
+              <div className="card-head">
+                <h2>Campaign performance</h2>
+                <div className="row">
+                  <select className="select" aria-label="Filter the overview by campaign" value={campaign} onChange={(e) => setCampaign(e.target.value)}>
+                    <option value="">All campaigns</option>
+                    {camps.map((r) => (
+                      <option key={campaignKey(r)} value={`${r.account}~${r.campaign_id}`}>
+                        {String(r.campaign ?? r.campaign_id)}
+                      </option>
+                    ))}
+                  </select>
+                  <Link className="small" href={workspaceHref(workspaceId, "campaigns")}>
+                    View details <IconArrowRight size={14} style={{ verticalAlign: -2 }} />
+                  </Link>
+                </div>
+              </div>
+              <div className="card-body" style={{ paddingLeft: 8, paddingRight: 8 }}>
+                <div className="table-wrap">
+                  <table className="data">
+                    <thead>
+                      <tr>
+                        <th>Campaign</th>
+                        <th>Status</th>
+                        <th className="num">Spend</th>
+                        <th className="num hide-sm">Clicks</th>
+                        <th className="num hide-sm">CTR</th>
+                        <th className="num">Conv.</th>
+                        <th className="num hide-sm">Cost / conv.</th>
+                        <th className="num">Conv. value</th>
+                        <th className="num">ROAS</th>
+                        <th className="hide-sm" aria-label="Spend trend" />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filtered.slice(0, 10).map((r) => (
+                        <tr key={campaignKey(r)} style={{ cursor: "pointer" }} onClick={() => router.push(advHref(r))} title="Open in Advertising">
                           <td className="name">
-                            <span className="row" style={{ gap: 8 }}>
-                              <span className="truncate">{String(r.campaign ?? r.campaign_id)}</span>
-                              {flag && <Chip tone={w?.severity === "critical" ? "bad" : "warn"}>{flag}</Chip>}
+                            <span className="row" style={{ gap: 10 }}>
+                              <span className="dot-key" style={{ background: colors.get(campaignKey(r)) }} />
+                              <span className="grow">
+                                <span className="truncate" style={{ display: "block", maxWidth: 260 }}>
+                                  {String(r.campaign ?? r.campaign_id)}
+                                </span>
+                                <span className="cell-sub">{r.channel ? titleCase(String(r.channel)) : "—"}</span>
+                              </span>
                             </span>
-                            <span className="cell-sub">{r.channel ? titleCase(String(r.channel)) : "—"}</span>
+                          </td>
+                          <td>
+                            <StatusChip status={r.status} />
                           </td>
                           <td className="num">{METRICS.cost.fmt(r.cost, r.currency)}</td>
-                          <td className="num hide-sm">{METRICS.conversions.short(r.conversions, r.currency)}</td>
-                          <td className="num hide-sm">{METRICS.conversions_value.fmt(r.conversions_value, r.currency)}</td>
+                          <td className="num hide-sm">{METRICS.clicks.fmt(r.clicks, r.currency)}</td>
+                          <td className="num hide-sm">{METRICS.ctr.fmt(r.ctr, r.currency)}</td>
+                          <td className="num">{METRICS.conversions.short(r.conversions, r.currency)}</td>
+                          <td className="num hide-sm">{METRICS.cost_per_conversion.fmt(r.cost_per_conversion, r.currency)}</td>
+                          <td className="num">{METRICS.conversions_value.fmt(r.conversions_value, r.currency)}</td>
                           <td className="num">{METRICS.roas.fmt(r.roas, r.currency)}</td>
+                          <td className="hide-sm">
+                            <Spark values={sparkFor(r)} color={colors.get(campaignKey(r)) ?? OTHER} width={72} height={22} />
+                          </td>
                         </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {filtered.length > 10 && (
+                  <div className="xsmall muted" style={{ padding: "10px 12px 0" }}>
+                    Top 10 of {filtered.length} by spend. <Link href={workspaceHref(workspaceId, "campaigns")}>See all campaigns</Link>
+                  </div>
+                )}
               </div>
-            </Card>
+            </section>
           </div>
           <div className="span-4 stack" style={{ alignContent: "start" }}>
             <GoalProgressCard workspaceId={workspaceId} compact canEdit={canEditGoals} />
-            {s.results.length > 1 && (
-              <Card title="Accounts" extra={<span className="xsmall muted">{METRICS[shareKey].label}</span>}>
-                <ShareList
-                  tone={METRICS[shareKey].tone}
-                  items={s.results.map((r) => {
-                    const v = toNum((r[shareKey] as Change | undefined)?.current);
-                    return {
-                      key: r.account,
-                      label: (
-                        <button className="btn-link" onClick={() => setAccount(r.account)} title="Show only this account">
-                          {r.account_name ?? r.account}
-                        </button>
-                      ),
-                      value: v ?? 0,
-                      display: METRICS[shareKey].fmt(v, r.currency),
-                    };
-                  })}
-                />
-              </Card>
-            )}
-            <Card title="Devices" extra={<span className="xsmall muted">{METRICS[shareKey].label}</span>}>
-              {devices.length ? (
-                <ShareList
-                  tone={METRICS[shareKey].tone}
-                  items={devices.map(({ seg, sums }) => ({
-                    key: seg,
-                    label: titleCase(seg),
-                    value: metricOf(sums, shareKey) ?? 0,
-                    display: METRICS[shareKey].fmt(metricOf(sums, shareKey), currency),
-                    title: `ROAS ${METRICS.roas.fmt(metricOf(sums, "roas"), currency)} · Cost / conv. ${METRICS.cost_per_conversion.fmt(metricOf(sums, "cost_per_conversion"), currency)}`,
-                  }))}
-                />
-              ) : (
-                <p className="small muted">No device data for this period yet.</p>
-              )}
-              {devices.length > 0 && (
-                <div className="stack" style={{ gap: 6, marginTop: 14 }}>
-                  {devices.slice(0, 3).map(({ seg, sums }) => (
-                    <div key={seg} className="spread xsmall">
-                      <span className="muted">{titleCase(seg)} ROAS</span>
-                      <span className="tabular">{METRICS.roas.fmt(metricOf(sums, "roas"), currency)}</span>
+            {s.results.length > 1 && !campaign && (
+              <section className="card">
+                <div className="card-head">
+                  <h2>Accounts</h2>
+                  <span className="xsmall muted">Spend</span>
+                </div>
+                <div className="card-body">
+                  {s.results.map((r) => (
+                    <div key={r.account} className="spread small" style={{ padding: "6px 0" }}>
+                      <button className="btn-link" onClick={() => setAccount(r.account)} title="Show only this account">
+                        {r.account_name ?? r.account}
+                      </button>
+                      <span className="tabular">{METRICS.cost.fmt((r.cost as Change | undefined)?.current, r.currency)}</span>
                     </div>
                   ))}
                 </div>
-              )}
-            </Card>
-          </div>
-          <div className="span-6">
-            <Card
-              title="Day of week"
-              extra={best && metricOf(best[1], metric) !== null ? <span className="xsmall muted">Best {best[0].slice(0, 3)}</span> : undefined}
-            >
-              <Bars
-                tone={def.tone}
-                format={(v) => def.fmt(v, currency)}
-                items={DAYS.map((d) => ({ key: d, label: d.slice(0, 3), value: weekdays.get(d) ? metricOf(weekdays.get(d)!, metric) : null }))}
-              />
-            </Card>
-          </div>
-          <div className="span-6">
-            <Card title="Hour of day" extra={<span className="xsmall muted">Account time zone</span>}>
-              <Bars
-                tone={def.tone}
-                format={(v) => def.fmt(v, currency)}
-                items={Array.from({ length: 24 }, (_, h) => ({
-                  key: String(h),
-                  label: h % 6 === 0 ? String(h).padStart(2, "0") : "",
-                  value: hours.get(String(h)) ? metricOf(hours.get(String(h))!, metric) : null,
-                }))}
-              />
-            </Card>
+              </section>
+            )}
           </div>
         </div>
         <p className="xsmall muted">
-          Google-reported figures for {fmtDay(range.start, true)} – {fmtDay(range.end, true)}, compared with the {daysBetween(range.start, range.end)} days before. Conversions are counted on the click date.
+          <IconCursor size={12} style={{ verticalAlign: -2 }} /> Google-reported figures for {fmtDay(range.start, true)} – {fmtDay(range.end, true)}, compared with{" "}
+          {fmtDay(prevRange.start, true)} – {fmtDay(prevRange.end, true)} ({daysBetween(range.start, range.end)} days). Conversion value is what Google Ads assigns to conversions, not verified sales. Conversions are counted on the click date.
         </p>
       </div>
     </>
   );
 }
-

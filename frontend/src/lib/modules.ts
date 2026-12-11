@@ -80,3 +80,19 @@ export const SOURCES: SourceDef[] = [
   { id: "crm", name: "CRM or manual outcomes", category: "crm", status: "planned", provides: "Qualified leads, meetings and closed deals." },
   { id: "finance", name: "Accounting", category: "crm", status: "planned", provides: "Costs and margins for profit reporting." },
 ];
+
+/**
+ * Advertising sub-pages (URL ?tab=campaigns&level=...). Products and asset groups only
+ * show when the workspace has Shopping or Performance Max data for them.
+ */
+export type AdvLevel = "campaigns" | "ad_groups" | "keywords" | "search_terms" | "ads" | "products" | "asset_groups";
+
+export const ADV_LEVELS: { id: AdvLevel; label: string; conditional?: boolean; description: string }[] = [
+  { id: "campaigns", label: "Campaigns", description: "Campaign performance and marketing efficiency." },
+  { id: "ad_groups", label: "Ad groups", description: "Ad group performance and where to focus." },
+  { id: "keywords", label: "Keywords", description: "Keyword performance and spend without conversions." },
+  { id: "search_terms", label: "Search terms", description: "What people actually searched before clicking your ads." },
+  { id: "ads", label: "Ads", description: "Performance of each ad." },
+  { id: "products", label: "Products", conditional: true, description: "Product performance from Shopping and Performance Max." },
+  { id: "asset_groups", label: "Asset groups", conditional: true, description: "Performance Max asset groups." },
+];

@@ -372,3 +372,52 @@ async def test_other_tenant_gets_nothing(client, data):
     async with tenant_session(alpha["user_id"]) as s:
         with pytest.raises(service.NotFound):
             await service.resolve(s, data, D0, D1)
+
+
+async def test_redesign_filters_facets_and_split_trend(client, data):
+    """Advertising pages: facets over every row, per-campaign series, campaign filters."""
+    uid = await _user_id(client)
+    async with tenant_session(uid) as s:
+        scope = await service.resolve(s, data, D0, D1, ["111-000-0011"])
+        ranked = await service.ranked(s, scope, "campaign", limit=1)
+        split = await service.trend(s, scope, "week", split_by_campaign=True)
+        only_one = await service.compare(s, scope, D0, D1, [2])
+        dev = await service.breakdown(s, scope, "device", [2])
+        with pytest.raises(service.BadRequest):
+            await service.trend(s, scope, "day", level="nope")
+    facets = ranked["facets"]
+    assert len(ranked["results"]) == 1 and ranked["total_rows"] == 2
+    assert facets["converting"] == 1 and facets["non_converting"] == 1
+    assert facets["non_converting_cost"] == Decimal("300.00")
+    assert {r["campaign_id"] for r in split["results"]} == {1, 2}
+    assert sum(r["cost"] for r in split["results"] if r["campaign_id"] == 2) == Decimal("300.00")
+    assert only_one["totals"]["cost"]["current"] == Decimal("300.00")
+    assert only_one["totals"]["conversions"]["current"] == 0
+    assert dev["results"] == []
+
+
+def test_comparison_period_previous_and_year():
+    from getmatics.metrics.routes import comparison_period
+
+    assert comparison_period(date(2026, 10, 1), date(2026, 10, 31), "previous") == (
+        date(2026, 8, 31),
+        date(2026, 9, 30),
+    )
+    assert comparison_period(date(2024, 2, 1), date(2024, 2, 29), "year") == (
+        date(2023, 2, 1),
+        date(2023, 2, 28),
+    )
+
+
+async def test_redesign_api_params(client, data):
+    base = f"/api/workspaces/{data}/metrics"
+    p = {"start": D0.isoformat(), "end": D1.isoformat(), "account": "111-000-0011"}
+    r = await client.get(f"{base}/summary", params={**p, "compare": "year", "campaign_id": 1})
+    assert r.status_code == 200
+    assert r.json()["previous_period"]["start"] == D0.replace(year=D0.year - 1).isoformat()
+    r = await client.get(f"{base}/trend", params={**p, "split": "campaign", "level": "campaign"})
+    assert r.status_code == 200 and "campaign_id" in r.json()["results"][0]
+    assert (await client.get(f"{base}/trend", params={**p, "level": "x"})).status_code == 422
+    assert (await client.get(f"{base}/summary", params={**p, "compare": "x"})).status_code == 422
+    r = await client.get(f"{base}/breakdown/device", params={**p, "campaign_id": 1})
+    assert r.status_code == 200
