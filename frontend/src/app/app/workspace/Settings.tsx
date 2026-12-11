@@ -12,6 +12,7 @@ import Link from "next/link";
 import { AccountSync, AccountType, api, GoogleAdsConnection, Me, ROLE_LABEL, SyncStatus, Targets, Workspace } from "@/lib/api";
 import { ago, fmtDateTime, fmtDay, historyLabel } from "@/lib/format";
 import { SOURCES } from "@/lib/modules";
+import { getTheme, setTheme, Theme } from "@/lib/theme";
 import { CONNECTION, SYNC_STATE } from "@/lib/status";
 import { handleError } from "@/lib/session";
 import { workspaceHref } from "@/components/AppShell";
@@ -165,6 +166,42 @@ function Pref({ icon, title, text, on, soon }: { icon: ReactNode; title: string;
   );
 }
 
+function Appearance() {
+  const [theme, set] = useState<Theme>("system");
+  useEffect(() => set(getTheme()), []);
+  const options: { id: Theme; label: string; text: string }[] = [
+    { id: "light", label: "Light", text: "Always light" },
+    { id: "dark", label: "Dark", text: "Always dark" },
+    { id: "system", label: "System", text: "Follows your device" },
+  ];
+  return (
+    <Section title="Appearance" sub="Light or dark mode. Saved in this browser, for you only.">
+      <div className="theme-choice" role="group" aria-label="Theme">
+        {options.map((o) => (
+          <button
+            key={o.id}
+            type="button"
+            aria-pressed={theme === o.id}
+            onClick={() => {
+              setTheme(o.id);
+              set(o.id);
+            }}
+          >
+            <span className={`theme-preview ${o.id}`} aria-hidden="true">
+              <i />
+              <i />
+            </span>
+            <span>
+              <strong style={{ display: "block" }}>{o.label}</strong>
+              <span className="xsmall muted">{o.text}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
 const SECTIONS: { id: SettingsSection; label: string; sub: string; icon: ReactNode }[] = [
   { id: "workspace", label: "Workspace", sub: "General workspace settings", icon: <IconHome size={20} /> },
   { id: "goals", label: "Business goals", sub: "Targets and what counts as a result", icon: <IconTarget size={20} /> },
@@ -302,6 +339,7 @@ export function SettingsView({
                   <Pref icon={<IconMail />} title="Email alerts" text="Alerts and insights by email." on={false} soon />
                 </div>
               </Section>
+              <Appearance />
               <Section title="Details">
                 <dl className="details">
                   <dt>Organization</dt>
