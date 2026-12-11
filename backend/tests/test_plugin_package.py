@@ -15,6 +15,7 @@ from getmatics.mcp_service.main import build_server
 
 PKG = Path(__file__).resolve().parents[2] / "chatgpt-plugin"
 VALUES = {
+    "SITE_URL": "https://www.example.com",
     "APP_URL": "https://app.example.com",
     "MCP_URL": "https://mcp.example.com",
     "DEVELOPER_NAME": "Example Developer",
@@ -50,7 +51,7 @@ def test_package_builds_without_errors(builder):
 def test_missing_value_and_bad_urls_are_refused(builder):
     with pytest.raises(SystemExit):
         builder.build({**VALUES, "DEVELOPER_NAME": ""})
-    _, errors = builder.build({**VALUES, "APP_URL": "http://localhost:8000"})
+    _, errors = builder.build({**VALUES, "SITE_URL": "http://localhost:8000"})
     assert any("websiteURL" in e for e in errors)
 
 
@@ -60,3 +61,30 @@ async def test_test_cases_name_real_tools(builder):
     tools = {t.name for t in await build_server().list_tools()}
     for case in cases:
         assert set(case["tools_triggered"]) <= tools, case["prompt"]
+
+
+def test_production_addresses_are_the_defaults(builder, monkeypatch, tmp_path):
+    for k in ("SITE_URL", "APP_URL", "MCP_URL"):
+        monkeypatch.delenv(k, raising=False)
+    out = tmp_path / "p.zip"
+    rc = builder.main(
+        [
+            "--developer-name",
+            "X",
+            "--category",
+            "Business",
+            "--demo-video-url",
+            "https://v.example.com",
+            "--out",
+            str(out),
+        ]
+    )
+    assert rc == 0
+    z = zipfile.ZipFile(out)
+    mcp = json.loads(z.read("mcp.json"))["mcpServers"]["getmatics"]
+    assert mcp["url"] == "https://mcp.getmatics.com/mcp"
+    assert mcp["extensions"]["com.openai"]["auth"]["authorizationUrl"] == (
+        "https://app.getmatics.com/oauth/authorize"
+    )
+    ui = json.loads(z.read("plugin.json"))["extensions"]["com.openai"]["interface"]
+    assert ui["privacyPolicyURL"] == "https://getmatics.com/privacy/"

@@ -5,14 +5,14 @@ differ per deployment. Fill them from the command line or environment, check the
 result against OpenAI's published submission limits, and write the ZIP:
 
     python chatgpt-plugin/build.py \\
-        --app-url https://getmatics.com \\
-        --mcp-url https://mcp.getmatics.com \\
         --developer-name "Your verified name" \\
         --category "Business" \\
         --demo-video-url https://...
 
 Every value can also come from an environment variable of the same name in
-capitals (APP_URL, MCP_URL, DEVELOPER_NAME, CATEGORY, DEMO_VIDEO_URL).
+capitals (SITE_URL, APP_URL, MCP_URL, DEVELOPER_NAME, CATEGORY, DEMO_VIDEO_URL).
+SITE_URL, APP_URL and MCP_URL default to getmatics.com, app.getmatics.com and
+mcp.getmatics.com.
 Writes dist/getmatics-chatgpt-plugin.zip next to this file. Standard library only.
 
 The package never holds secrets. Reviewer test-account details go in the
@@ -36,11 +36,20 @@ FILES = ["plugin.json", "mcp.json"]
 ASSETS = HERE / "assets"
 PLACEHOLDER = re.compile(r"\$\{([A-Z_]+)\}")
 FIELDS = {
+    "SITE_URL": "Public website (home, privacy, terms, support pages)",
     "APP_URL": "Public HTTPS address of the app service (portal, OAuth), no trailing slash",
     "MCP_URL": "Public HTTPS address of the mcp service, without /mcp",
     "DEVELOPER_NAME": "Name of your verified OpenAI developer identity",
     "CATEGORY": "Category title from the submission dashboard",
     "DEMO_VIDEO_URL": "Link to the demo video reviewers can open",
+}
+
+# The production addresses (docs/deploy-vps.md). MCP_URL is final: changing it after
+# the listing is published needs OpenAI support.
+DEFAULTS = {
+    "SITE_URL": "https://getmatics.com",
+    "APP_URL": "https://app.getmatics.com",
+    "MCP_URL": "https://mcp.getmatics.com",
 }
 
 # Limits from OpenAI's plugin submission guide (Dec 2026).
@@ -174,12 +183,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument("--" + key.lower().replace("_", "-"), help=help_text)
     parser.add_argument("--out", default=str(HERE / "dist" / "getmatics-chatgpt-plugin.zip"))
     args = parser.parse_args(argv)
-    values = {
-        k: (getattr(args, k.lower()) or os.environ.get(k, "")).strip().rstrip("/")
-        if k.endswith("_URL")
-        else (getattr(args, k.lower()) or os.environ.get(k, "")).strip()
-        for k in FIELDS
-    }
+    values = {}
+    for k in FIELDS:
+        v = (getattr(args, k.lower()) or os.environ.get(k) or DEFAULTS.get(k, "")).strip()
+        values[k] = v.rstrip("/") if k.endswith("_URL") else v
     data, errors = build(values)
     if errors:
         print("The package does not meet the submission rules:", file=sys.stderr)

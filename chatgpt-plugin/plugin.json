@@ -5,9 +5,9 @@
   "description": "Ask about your Google Ads performance: spend, conversions, ROAS, trends and what to review.",
   "author": {
     "name": "${DEVELOPER_NAME}",
-    "url": "${APP_URL}"
+    "url": "${SITE_URL}"
   },
-  "homepage": "${APP_URL}",
+  "homepage": "${SITE_URL}",
   "keywords": [
     "google ads",
     "ppc",
@@ -35,10 +35,10 @@
           "Point out what to review, with evidence",
           "Track progress toward budget and ROAS targets"
         ],
-        "websiteURL": "${APP_URL}/",
-        "supportURL": "${APP_URL}/support/",
-        "privacyPolicyURL": "${APP_URL}/privacy/",
-        "termsOfServiceURL": "${APP_URL}/terms/",
+        "websiteURL": "${SITE_URL}/",
+        "supportURL": "${SITE_URL}/support/",
+        "privacyPolicyURL": "${SITE_URL}/privacy/",
+        "termsOfServiceURL": "${SITE_URL}/terms/",
         "defaultPrompt": [
           "How did my Google Ads do in the last 30 days compared with the 30 days before?",
           "Which search terms spent money last month without converting?",

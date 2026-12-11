@@ -32,6 +32,17 @@ from getmatics.well_known import challenge_response
 
 log = logging.getLogger(__name__)
 
+# Portal pages that are public and may be served on the marketing domain
+# (SITE_BASE_URL), plus the static files they load.
+SITE_PAGES = ("/", "/privacy/", "/terms/", "/support/")
+SITE_PREFIXES = ("/_next/", "/favicon")
+
+
+def is_site_page(path: str) -> bool:
+    return (
+        path in SITE_PAGES or path.rstrip("/") + "/" in SITE_PAGES or path.startswith(SITE_PREFIXES)
+    )
+
 
 def create_app(
     identity_provider: IdentityProvider | None = None,
@@ -53,6 +64,7 @@ def create_app(
     # APP_BASE_URL is http://localhost:8000, sign-in and Google connect would lose
     # their cookies on the way back. Send page visits to the configured address.
     base = urlsplit(settings.app_base_url)
+    site = urlsplit(settings.site_base_url) if settings.site_base_url else None
 
     @app.middleware("http")
     async def canonical_host(request: Request, call_next):
@@ -60,9 +72,12 @@ def create_app(
         # Behind a tunnel or proxy (VS Code dev tunnels, ngrok) the Host header can be
         # rewritten to localhost; the public host then arrives as X-Forwarded-Host.
         forwarded = request.headers.get("x-forwarded-host", "").split(",")[0].strip()
+        host = forwarded or request.url.netloc
+        if site is not None and host == site.netloc and is_site_page(path):
+            return await call_next(request)  # public pages on the marketing domain
         if (
             request.method == "GET"
-            and (forwarded or request.url.netloc) != base.netloc
+            and host != base.netloc
             and not path.startswith(("/api/", "/healthz", "/readyz", "/.well-known/"))
         ):
             query = f"?{request.url.query}" if request.url.query else ""

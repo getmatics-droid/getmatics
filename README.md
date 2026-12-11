@@ -300,7 +300,6 @@ change each other's data, even with unfiltered SQL.
 
 ## Deploying (not done yet)
 
-Planned for Google Cloud Run: the same image as two services, `app` (`SERVICE=app`) and
-`mcp` (`SERVICE=mcp`), plus a Cloud Run job for sync from milestone 3. Run
-`alembic upgrade head` against Neon before each release. Deployment steps will be
-added when we deploy.
+One always-on server runs the same image as `app`, `mcp` and `sync`, with Postgres,
+nightly backups and Caddy for HTTPS on getmatics.com, app.getmatics.com and
+mcp.getmatics.com: see [docs/deploy-vps.md](docs/deploy-vps.md) and `deploy/prod/`.

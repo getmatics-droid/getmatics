@@ -12,13 +12,13 @@ keeps working and is the way to test before and after the listing.
 
 | Requirement | Status |
 | --- | --- |
-| Remote MCP server on a stable public HTTPS URL | Code ready; needs the live deploy (P0-G) and a domain |
+| Remote MCP server on a stable public HTTPS URL | Fixed: `https://mcp.getmatics.com/mcp` (OAuth issuer `https://app.getmatics.com`); setup in docs/deploy-vps.md, not deployed yet |
 | OAuth 2.1 with PKCE S256, protected-resource + authorization-server metadata, `iss` in responses | Done (since M5) |
 | Client registration: CIMD preferred (ChatGPT's client id `https://chatgpt.com/oauth/client.json`), DCR as fallback | Done; CIMD in the package |
 | Redirect URI `https://chatgpt.com/connector_platform_oauth_redirect` (or the callback-id one shown in the dashboard) | Accepted automatically from ChatGPT's client metadata document |
 | Every tool has explicit `readOnlyHint`, `destructiveHint`, `openWorldHint`; clear names and descriptions; `securitySchemes` | Done (all 9 tools read-only, closed world) |
 | Domain verification: token as plain text at `https://<mcp host or parent>/.well-known/openai-apps-challenge` | Done: set `OPENAI_APPS_CHALLENGE` on the app and mcp services |
-| Website, support, privacy policy and terms URLs (HTTPS) | Pages at `/`, `/support/`, `/privacy/`, `/terms/`; fill `frontend/src/lib/legal.ts` |
+| Website, support, privacy policy and terms URLs (HTTPS) | `https://getmatics.com/`, `/support/`, `/privacy/`, `/terms/`; fill `frontend/src/lib/legal.ts` |
 | Package ZIP: `plugin.json` + `mcp.json` + icons, listing limits (name 30, subtitle 30, description 4000, ...) | `chatgpt-plugin/`, built and checked by `build.py` |
 | 5 positive + 3 negative review test cases, run with the test account first | In `chatgpt-plugin/plugin.json`, written for the sample account |
 | Reviewer test account with sample data, no MFA / email codes / magic links | `python -m getmatics.demo_data create --email ...` + WorkOS password login |
@@ -28,10 +28,9 @@ keeps working and is the way to test before and after the listing.
 
 ## Steps, in order
 
-1. **Deploy** (P0-G): app and mcp services on Cloud Run behind your domain, for example
-   `https://getmatics.com` (app, OAuth issuer) and `https://mcp.getmatics.com` (MCP).
-   Set `APP_BASE_URL`, `MCP_BASE_URL`, `ENVIRONMENT=production`, and run the sync job
-   (it also keeps sample data fresh).
+1. **Deploy** (P0-G) on one always-on server: [deploy-vps.md](deploy-vps.md).
+   `getmatics.com` (public pages), `app.getmatics.com` (app, OAuth issuer),
+   `mcp.getmatics.com` (MCP). The sync worker also keeps sample data fresh.
 2. **Legal pages**: fill `frontend/src/lib/legal.ts` (operator name exactly as the
    verified OpenAI identity, support email, governing law, effective date). The
    "Draft" notice disappears when all four are set. They are drafts, not legal advice.
@@ -49,7 +48,7 @@ keeps working and is the way to test before and after the listing.
    ```bash
    docker compose exec app python -m getmatics.demo_data create --email reviewer@yourdomain
    ```
-   (on Cloud Run: run the same command as a one-off job). The user gets "Northwind
+   (on the server: `docker compose -f deploy/prod/compose.yml exec app ...`). The user gets "Northwind
    Outdoor (sample)": a made-up Google Ads account with 6 months of data, a ROAS target
    of 4.0 and a monthly budget, which the sync job extends every day.
 5. **Test** in ChatGPT developer mode against the production MCP URL with the reviewer
@@ -57,11 +56,10 @@ keeps working and is the way to test before and after the listing.
    and record the demo video (connect flow + the test cases).
 6. **Build the package**:
    ```bash
-   python chatgpt-plugin/build.py --app-url https://getmatics.com \
-     --mcp-url https://mcp.getmatics.com --developer-name "Verified Name" \
+   python chatgpt-plugin/build.py --developer-name "Verified Name" \
      --category "<category from the dashboard>" --demo-video-url https://...
    ```
-   It refuses to write the ZIP if a submission limit is broken.
+   The getmatics.com addresses are the defaults. It refuses to write the ZIP if a submission limit is broken.
 7. **Submit** at the OpenAI Platform dashboard (plugins): pick the organization and the
    verified developer identity, upload the ZIP, copy the challenge token into
    `OPENAI_APPS_CHALLENGE` and redeploy, wait for the automated tool scan, enter the

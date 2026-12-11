@@ -32,6 +32,12 @@ class Settings(BaseSettings):
     # Public address of the app service, e.g. http://localhost:8000 or the Cloud Run URL.
     app_base_url: str = "http://localhost:8000"
 
+    # Public address of the marketing site (e.g. https://getmatics.com), when it is a
+    # different host from the app. The app service answers there too, but only for
+    # the public pages (home, privacy, terms, support); everything else is sent to
+    # APP_BASE_URL. Empty: one host for everything.
+    site_base_url: str = ""
+
     # Public address of the mcp service (the ChatGPT plugin's MCP server), without
     # "/mcp". Locally http://localhost:8001; on Cloud Run the mcp service URL.
     mcp_base_url: str = "http://localhost:8001"
