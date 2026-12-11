@@ -68,3 +68,20 @@ async def test_marketing_domain_serves_public_pages_only(tmp_path, monkeypatch):
             assert (await c.get("/api/me")).status_code == 401
     finally:
         get_settings.cache_clear()
+
+
+async def test_production_hides_api_docs(monkeypatch):
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("WORKOS_CLIENT_ID", "client_x")
+    monkeypatch.setenv("WORKOS_API_KEY", "sk_x")
+    get_settings.cache_clear()
+    try:
+        app = create_app()
+        assert (await _get(app, "/api/docs")).status_code == 404
+        assert (await _get(app, "/openapi.json")).status_code == 404
+    finally:
+        get_settings.cache_clear()
+
+
+async def test_development_shows_api_docs():
+    assert (await _get(create_app(), "/api/docs")).status_code == 200

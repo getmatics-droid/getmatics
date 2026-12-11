@@ -15,7 +15,7 @@ from getmatics import __version__
 from getmatics.app_service.api import router as api_router
 from getmatics.auth.routes import router as auth_router
 from getmatics.auth.workos import IdentityProvider, WorkOSAuthKit
-from getmatics.config import get_settings
+from getmatics.config import Environment, get_settings
 from getmatics.db import get_engine
 from getmatics.integrations.google_ads.gateway import GoogleAdsGateway, GoogleAdsRest
 from getmatics.integrations.routes import api_router as google_ads_api_router
@@ -51,7 +51,15 @@ def create_app(
     settings = get_settings()
     configure_logging(settings.log_level)
 
-    app = FastAPI(title="getmatics", version=__version__, docs_url="/api/docs", redoc_url=None)
+    # The interactive API docs are for development; production does not publish them.
+    docs = None if settings.environment == Environment.PRODUCTION else "/api/docs"
+    app = FastAPI(
+        title="getmatics",
+        version=__version__,
+        docs_url=docs,
+        openapi_url="/openapi.json" if docs else None,
+        redoc_url=None,
+    )
     app.state.identity_provider = identity_provider or WorkOSAuthKit(settings)
     app.state.google_ads = google_ads or GoogleAdsRest(settings)
     if settings.google_ads_missing_settings:

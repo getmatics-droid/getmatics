@@ -23,3 +23,6 @@ node_modules/
 
 # ChatGPT plugin package builds
 chatgpt-plugin/dist/
+
+# Production database backups on the server
+deploy/prod/backups/
