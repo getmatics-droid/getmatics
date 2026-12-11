@@ -179,7 +179,7 @@ function WorkspacePage() {
 
   const toolbar = usesRange ? (
     <>
-      {(importing || !(tab === "dashboard" || tab === "campaigns" || tab === "reports") || conn.status === "not_connected") && (
+      {(importing || !(tab === "dashboard" || tab === "campaigns" || tab === "reports" || tab === "insights") || conn.status === "not_connected") && (
         <span className="pill-btn pill-static" title={lastSync ? `Last import ${new Date(lastSync).toLocaleString()}` : "Not imported yet"}>
           <span className={`live-dot ${needsAttention ? "stale" : importing ? "" : lastSync ? "" : "off"}`} />
           {importing ? "Importing" : `Updated ${ago(lastSync)}`}
@@ -204,6 +204,7 @@ function WorkspacePage() {
   const title = sh ? sh.title : tab === "campaigns" ? advLevel.label : TABS.find((t) => t.id === tab)!.label;
   const SUBTITLE: Partial<Record<Tab, string>> = {
     dashboard: "Your advertising performance at a glance.",
+    insights: "What's working, what's not and what to do next.",
     campaigns: advLevel.description,
     reports: "Download reports, track progress and share figures with your team or clients.",
     data: "Connect your business tools to see marketing and performance in one place.",
@@ -212,7 +213,7 @@ function WorkspacePage() {
   };
   const subtitle = sh?.subtitle ?? SUBTITLE[tab];
   const connPill =
-    (tab === "dashboard" || tab === "campaigns" || tab === "reports") && conn.status !== "not_connected" ? (
+    (tab === "dashboard" || tab === "campaigns" || tab === "reports" || tab === "insights") && conn.status !== "not_connected" ? (
       <a className="conn-pill" href={workspaceHref(workspace.id, "data")} title={lastSync ? `Last import ${new Date(lastSync).toLocaleString()} (${ago(lastSync)})` : "Not imported yet"}>
         <GoogleAdsMark />
         Google Ads ·{" "}
