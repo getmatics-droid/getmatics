@@ -23,7 +23,8 @@ import {
   LogoMark,
 } from "./icons";
 import { Popover } from "./Popover";
-import { GROUP_LABEL, ModuleGroup, MODULES, Tab, visibleModules } from "@/lib/modules";
+import { ADV_LEVELS, AdvLevel, GROUP_LABEL, ModuleGroup, MODULES, Tab, visibleModules } from "@/lib/modules";
+import { IconSpark } from "./icons";
 import { initials } from "./ui";
 
 export type { Tab } from "@/lib/modules";
@@ -46,7 +47,12 @@ export function visibleTabs(workspace?: Workspace | null) {
   return visibleModules(workspace).map((m) => ({ ...m, icon: ICONS[m.id] }));
 }
 
-function NavLinks({ workspace, tab, attention, onPick, collapsed }: { workspace: Workspace; tab?: Tab; attention?: Partial<Record<Tab, boolean>>; onPick?: () => void; collapsed?: boolean }) {
+export interface SubNav {
+  level: AdvLevel;
+  available: AdvLevel[];
+}
+
+function NavLinks({ workspace, tab, attention, onPick, collapsed, sub, badges }: { workspace: Workspace; tab?: Tab; attention?: Partial<Record<Tab, boolean>>; onPick?: () => void; collapsed?: boolean; sub?: SubNav; badges?: Partial<Record<Tab, number>> }) {
   const tabs = visibleTabs(workspace);
   const groups = (Object.keys(GROUP_LABEL) as ModuleGroup[]).filter((g) => tabs.some((t) => t.group === g));
   return (
@@ -67,9 +73,34 @@ function NavLinks({ workspace, tab, attention, onPick, collapsed }: { workspace:
               >
                 <t.icon />
                 <span className="nav-text">{t.label}</span>
-                {attention?.[t.id] ? <span className="attn" title="Needs attention" /> : null}
+                {badges?.[t.id] ? (
+                  <span className="nav-badge" title={`${badges[t.id]} need attention`}>
+                    {badges[t.id]}
+                  </span>
+                ) : attention?.[t.id] ? (
+                  <span className="attn" title="Needs attention" />
+                ) : null}
               </Link>
-            ))}
+            ))
+            .flatMap((link) =>
+              link.key === "campaigns" && !collapsed
+                ? [
+                    link,
+                    <div className="subnav" key="adv-sub" role="group" aria-label="Advertising pages">
+                      {ADV_LEVELS.filter((l) => !l.conditional || sub?.available.includes(l.id)).map((l) => (
+                        <Link
+                          key={l.id}
+                          href={workspaceHref(workspace.id, "campaigns", l.id === "campaigns" ? "" : `&level=${l.id}`)}
+                          aria-current={tab === "campaigns" && (sub?.level ?? "campaigns") === l.id ? "page" : undefined}
+                          onClick={onPick}
+                        >
+                          {l.label}
+                        </Link>
+                      ))}
+                    </div>,
+                  ]
+                : [link],
+            )}
         </div>
       ))}
     </>
@@ -176,6 +207,8 @@ export function AppShell({
   tab,
   attention,
   wide = false,
+  sub,
+  badges,
   children,
 }: {
   me: Me;
@@ -183,6 +216,8 @@ export function AppShell({
   tab?: Tab;
   attention?: Partial<Record<Tab, boolean>>;
   wide?: boolean;
+  sub?: SubNav;
+  badges?: Partial<Record<Tab, number>>;
   children: ReactNode;
 }) {
   const [menu, setMenu] = useState(false);
@@ -222,10 +257,21 @@ export function AppShell({
         {!collapsed && <Switcher me={me} workspace={workspace} />}
         {workspace && (
           <nav className="nav" aria-label="Workspace">
-            <NavLinks workspace={workspace} tab={tab} attention={attention} collapsed={collapsed} />
+            <NavLinks workspace={workspace} tab={tab} attention={attention} collapsed={collapsed} sub={sub} badges={badges} />
           </nav>
         )}
-        <div className="sidebar-foot">{!collapsed && <UserRow me={me} />}</div>
+        <div className="sidebar-foot">
+          {workspace && workspace.capabilities.includes("ai") && (
+            <Link className="ask-card" href={workspaceHref(workspace.id, "ai")}>
+              <IconSpark size={20} />
+              <span className="grow" style={{ lineHeight: 1.3 }}>
+                <span style={{ display: "block", fontWeight: 600 }}>Ask Get Matics</span>
+                <span className="xsmall muted">Ask about this data in ChatGPT or Claude</span>
+              </span>
+            </Link>
+          )}
+          {!collapsed && <UserRow me={me} />}
+        </div>
       </aside>
 
       <header className="mobilebar">
@@ -250,7 +296,7 @@ export function AppShell({
             </div>
             {workspace && (
               <nav className="nav sheet-nav" aria-label="Workspace">
-                <NavLinks workspace={workspace} tab={tab} attention={attention} onPick={() => setMenu(false)} />
+                <NavLinks workspace={workspace} tab={tab} attention={attention} onPick={() => setMenu(false)} sub={sub} badges={badges} />
               </nav>
             )}
             <div style={{ padding: "0 8px" }}>
@@ -267,12 +313,13 @@ export function AppShell({
   );
 }
 
-export function PageHead({ title, crumbs, children }: { title: ReactNode; crumbs?: ReactNode; children?: ReactNode }) {
+export function PageHead({ title, crumbs, subtitle, children }: { title: ReactNode; crumbs?: ReactNode; subtitle?: ReactNode; children?: ReactNode }) {
   return (
     <header className="page-head">
       <div>
         {crumbs && <div className="crumbs">{crumbs}</div>}
         <h1>{title}</h1>
+        {subtitle && <div className="page-sub">{subtitle}</div>}
       </div>
       {children && <div className="toolbar">{children}</div>}
     </header>

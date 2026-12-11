@@ -72,19 +72,37 @@ async def summary(
     start: date | None = None,
     end: date | None = None,
     account: Accounts = None,
+    compare: str = "previous",
+    campaign_id: Annotated[list[int] | None, Query()] = None,
 ):
+    if compare not in ("previous", "year"):
+        raise HTTPException(422, "compare must be previous or year")
     s0, e0 = _default_period(start, end)
-    days = (e0 - s0).days + 1
-    prev_end = s0 - timedelta(days=1)
-    prev_start = prev_end - timedelta(days=days - 1)
+    prev_start, prev_end = comparison_period(s0, e0, compare)
     return await _call(
         user_id,
         workspace_id,
         s0,
         e0,
         account,
-        lambda s, scope: service.compare(s, scope, prev_start, prev_end),
+        lambda s, scope: service.compare(s, scope, prev_start, prev_end, campaign_id),
     )
+
+
+def comparison_period(start: date, end: date, compare: str) -> tuple[date, date]:
+    """The period before (same length) or the same dates a year earlier."""
+    if compare == "year":
+
+        def back(d: date) -> date:
+            try:
+                return d.replace(year=d.year - 1)
+            except ValueError:  # 29 February
+                return d.replace(year=d.year - 1, day=28)
+
+        return back(start), back(end)
+    days = (end - start).days + 1
+    prev_end = start - timedelta(days=1)
+    return prev_end - timedelta(days=days - 1), prev_end
 
 
 @router.get("/workspaces/{workspace_id}/metrics/trend")
@@ -95,16 +113,28 @@ async def trend(
     end: date | None = None,
     granularity: str = "day",
     account: Accounts = None,
+    level: str = "campaign",
+    split: str | None = None,
+    campaign_id: Annotated[list[int] | None, Query()] = None,
 ):
     if granularity not in ("day", "week", "month"):
         raise HTTPException(422, "granularity must be day, week or month")
+    if split not in (None, "campaign"):
+        raise HTTPException(422, "split must be campaign")
     return await _call(
         user_id,
         workspace_id,
         start,
         end,
         account,
-        lambda s, scope: service.trend(s, scope, granularity),  # type: ignore[arg-type]
+        lambda s, scope: service.trend(
+            s,
+            scope,
+            granularity,  # type: ignore[arg-type]
+            campaign_id,
+            level=level,
+            split_by_campaign=split == "campaign",
+        ),
     )
 
 
@@ -116,6 +146,7 @@ async def breakdown(
     start: date | None = None,
     end: date | None = None,
     account: Accounts = None,
+    campaign_id: Annotated[list[int] | None, Query()] = None,
 ):
     if dimension not in ("device", "country", "hour", "day_of_week"):
         raise HTTPException(404, "Unknown breakdown")
@@ -125,7 +156,7 @@ async def breakdown(
         start,
         end,
         account,
-        lambda s, scope: service.breakdown(s, scope, dimension),  # type: ignore[arg-type]
+        lambda s, scope: service.breakdown(s, scope, dimension, campaign_id),  # type: ignore[arg-type]
     )
 
 

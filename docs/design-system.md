@@ -58,3 +58,19 @@ Rules:
   remembered per browser) and starts collapsed below 1180 px. Under 900 px it becomes a menu sheet.
 - A "Skip to content" link is the first focusable element; `<main id="main">` receives focus.
 - Page headers are sticky. Long tables use `.table-wrap.scroll` (sticky header, own scroll area).
+
+## Data colours and charts (Overview and Advertising redesign, Dec 2026)
+
+- Tokens in `globals.css`: `--c-brand #142D26`, `--c-growth #10B981`, `--c-traffic #3979E8`,
+  `--c-conv #8B5CF6`, `--c-attention #F5B942`, `--c-spend #F07845`, `--c-decline #E05265`,
+  `--c-revenue #16B8C4`. Revenue teal is reserved for verified sales (Shopify); Google
+  conversion value uses growth green.
+- Metric colours are fixed (`lib/palette.ts` `METRIC_COLOR`): spend orange, conversions
+  purple, clicks blue, conversion value green.
+- Entities (campaigns, devices, match types) use `--s1..--s6` in a fixed order, validated
+  for colour-blind separation in light and dark (attention amber is darkened to `#D99A1E`
+  for marks). Colour follows the entity, never its rank; a 7th+ entity folds into "Other".
+- Never two y-axes: spend and conversions are two stacked plots on one time axis.
+- Every chart sits in `ChartCard` (`components/viz.tsx`): hover tooltip with exact values,
+  dates and % of total or % change; legend toggles; PNG / PDF / CSV export; full screen;
+  click-through where a detail view exists. Missing buckets are gaps, never zero.

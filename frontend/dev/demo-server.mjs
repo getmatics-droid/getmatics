@@ -385,8 +385,9 @@ function scope(wsId, q) {
   const start = q.start ?? addDays(yesterday, -29);
   const end = q.end ?? yesterday;
   const from = Object.fromEntries(accounts.map((a) => [a.customer_id, importedFrom(wsId, a)]));
-  const rows = (s, e) => FACTS.filter((f) => ids.has(f.account) && f.date >= s && f.date <= e && f.date >= from[f.account]);
-  return { accounts, start, end, rows };
+  const camp = q.campaign_id ? Number(q.campaign_id) : null;
+  const rows = (s, e) => FACTS.filter((f) => ids.has(f.account) && f.date >= s && f.date <= e && f.date >= from[f.account] && (camp === null || f.campaign_id === camp));
+  return { accounts, start, end, rows, compare: q.compare ?? "previous" };
 }
 
 function envelope(sc, results, totals, extra = {}) {
@@ -407,8 +408,9 @@ const KEYS = ["impressions", "clicks", "cost", "conversions", "conversions_value
 
 function summary(sc) {
   const days = Math.round((Date.parse(sc.end) - Date.parse(sc.start)) / DAY) + 1;
-  const pEnd = addDays(sc.start, -1);
-  const pStart = addDays(pEnd, -(days - 1));
+  const year = (d) => `${Number(d.slice(0, 4)) - 1}${d.slice(4)}`.replace(/-02-29$/, "-02-28");
+  const pEnd = sc.compare === "year" ? year(sc.end) : addDays(sc.start, -1);
+  const pStart = sc.compare === "year" ? year(sc.start) : addDays(pEnd, -(days - 1));
   const cur = sc.rows(sc.start, sc.end);
   const prev = sc.rows(pStart, pEnd);
   const results = sc.accounts
@@ -432,15 +434,20 @@ function bucket(date, g) {
   return addDays(date, -((d.getUTCDay() + 6) % 7));
 }
 
-function trend(sc, g) {
+// Search terms cover less than campaigns (Google hides rare terms); keywords only Search.
+const LEVEL_SHARE = { campaign: 1, ad_group: 1, keyword: 0.93, search_term: 0.71, product: 1 };
+function trend(sc, g, level = "campaign", split = false) {
   const groups = new Map();
   for (const r of sc.rows(sc.start, sc.end)) {
-    const k = `${bucket(r.date, g)}|${r.account}`;
+    const ch = CAMPAIGNS.find((c) => c[1] === r.campaign_id)?.[3];
+    if ((level === "keyword" || level === "search_term") && ch !== "SEARCH") continue;
+    if (level === "product" && ch !== "SHOPPING" && ch !== "PERFORMANCE_MAX") continue;
+    const k = `${bucket(r.date, g)}|${r.account}|${split ? r.campaign_id : ""}`;
     (groups.get(k) ?? groups.set(k, []).get(k)).push(r);
   }
   const results = [...groups.entries()].map(([k, rows]) => {
-    const [period, account] = k.split("|");
-    return { period, account, currency: "USD", ...derive(sum(rows)) };
+    const [period, account, cid] = k.split("|");
+    return { period, account, ...(split ? { campaign_id: Number(cid) } : {}), currency: "USD", ...derive(scaled(rows, LEVEL_SHARE[level] ?? 1)) };
   });
   results.sort((a, b) => a.period.localeCompare(b.period));
   return envelope(sc, results, null, { granularity: g });
@@ -487,9 +494,24 @@ function breakdown(sc, dim) {
 }
 
 const CHILDREN = {
-  ad_groups: (c) => [[`${c[2].split("–")[1]?.trim() ?? c[2]} – Core`, 0.62], [`${c[2].split("–")[1]?.trim() ?? c[2]} – Broad`, 0.38]].map(([n, s]) => ({ ad_group: n, share: s })),
-  keywords: (c) => c[3] === "SEARCH" ? [["hiking boots", "EXACT", 0.4, 8, 1.2], ["waterproof hiking boots", "PHRASE", 0.35, 6, 1], ["boots for women", "BROAD", 0.25, 3, 0]].map(([k, m, s, qs, conv]) => ({ keyword: c[4] === 140 || c[4] === 60 ? `northwind ${k.split(" ")[0]}` : k, match_type: m, ad_group: "Core", quality_score: qs, share: s, conv })) : [],
-  search_terms: (c) => c[3] === "SEARCH" ? [["northwind boots", 0.3, 1.4], ["best hiking boots 2026", 0.22, 1], ["hiking boots sale", 0.18, 1.1], ["waterproof boots men", 0.14, 0.8], ["trail runners vs boots", 0.08, 0], ["free hiking maps", 0.05, 0]].map(([t, s, conv]) => ({ search_term: t, share: s, conv })) : [],
+  ad_groups: (c) => [[`${c[2].split("–")[1]?.trim() ?? c[2]} – Core`, 0.62, 1.1], [`${c[2].split("–")[1]?.trim() ?? c[2]} – Broad`, 0.38, 0.8]].map(([n, s, conv], i) => ({ ad_group_id: c[1] * 10 + i, ad_group: n, status: "ENABLED", share: s, conv })),
+  keywords: (c) => {
+    if (c[3] !== "SEARCH") return [];
+    const brand = c[2].includes("Brand");
+    const list = brand
+      ? [["northwind", "EXACT", 0.34, 9, 1.3], ["northwind outdoor", "EXACT", 0.22, 9, 1.2], ["northwind boots", "PHRASE", 0.16, 8, 1.1], ["northwind store", "PHRASE", 0.12, 8, 1], ["northwind jackets", "BROAD", 0.1, 7, 0.8], ["northwind coupon", "BROAD", 0.06, 5, 0]]
+      : [["hiking boots", "EXACT", 0.2, 8, 1.2], ["waterproof hiking boots", "PHRASE", 0.16, 7, 1.1], ["boots for women", "BROAD", 0.12, 5, 0.6], ["trail shoes", "BROAD", 0.1, 4, 0], ["leather walking boots", "PHRASE", 0.09, 6, 0.9], ["best hiking boots", "BROAD", 0.08, 5, 0.7], ["cheap boots", "BROAD", 0.07, 3, 0], ["mountain boots men", "EXACT", 0.06, 7, 1.3], ["boot sale", "BROAD", 0.06, 4, 0], ["hiking footwear", "PHRASE", 0.06, 6, 0.5]];
+    return list.map(([k, m, s, qs, conv], i) => ({ criterion_id: c[1] * 100 + i, keyword: k, match_type: m, status: conv === 0 && i % 2 ? "PAUSED" : "ENABLED", ad_group: brand ? "Brand – Core" : i % 2 ? "Hiking boots – Broad" : "Hiking boots – Core", quality_score: qs, share: s, conv }));
+  },
+  search_terms: (c) => {
+    if (c[3] !== "SEARCH") return [];
+    const brand = c[2].includes("Brand");
+    const list = brand
+      ? [["northwind", "EXACT", 0.24, 1.3], ["northwind outdoor", "EXACT", 0.16, 1.2], ["northwind boots", "PHRASE", 0.12, 1.1], ["northwind near me", "PHRASE", 0.06, 0.9], ["northwind returns", "BROAD", 0.05, 0], ["northwind discount code", "BROAD", 0.04, 0]]
+      : [["best hiking boots 2026", "BROAD", 0.12, 1], ["hiking boots sale", "PHRASE", 0.1, 1.1], ["waterproof boots men", "EXACT", 0.08, 0.8], ["trail runners vs boots", "BROAD", 0.06, 0], ["free hiking maps", "BROAD", 0.04, 0], ["how to clean hiking boots", "BROAD", 0.04, 0], ["womens hiking boots wide", "PHRASE", 0.05, 1.2], ["boots repair", "BROAD", 0.03, 0], ["mountain boots", "EXACT", 0.05, 1]];
+    return list.map(([t, m, s, conv]) => ({ search_term: t, match_type: m, ad_group: brand ? "Brand – Core" : "Hiking boots – Core", share: s * 0.71, conv }));
+  },
+  ads: (c) => [[`${c[2].split("–")[1]?.trim() ?? c[2]} | Free shipping over $50`, 0.55], [`Shop ${c[2].split("–")[1]?.trim() ?? c[2]} | Northwind Outdoor`, 0.45]].map(([h, s], i) => ({ ad_id: c[1] * 10 + i, ad_group: "Core", ad_type: c[3] === "SEARCH" ? "RESPONSIVE_SEARCH_AD" : c[3] === "DISPLAY" ? "RESPONSIVE_DISPLAY_AD" : "PERFORMANCE_MAX", status: "ENABLED", headlines: JSON.stringify([h, "Gear for every trail"]), final_urls: JSON.stringify(["https://northwind.example/"]), share: s })),
   products: (c) => c[3] === "SHOPPING" || c[3] === "PERFORMANCE_MAX" ? [["Summit 2P Tent", "Northwind", 0.28, 1.1], ["Ridge GTX Boot", "Northwind", 0.24, 1.2], ["Trail 30L Pack", "Northwind", 0.18, 1], ["Alpine Down Jacket", "Northwind", 0.16, 0.9], ["Camp Mug", "Northwind", 0.04, 0], ["Gift Card", "Northwind", 0.03, 0]].map(([t, b, s, conv]) => ({ product_title: t, product_brand: b, share: s, conv })) : [],
   asset_groups: (c) => c[3] === "PERFORMANCE_MAX" ? [["All products", 0.7], ["Bestsellers", 0.3]].map(([n, s]) => ({ asset_group: n, share: s })) : [],
 };
@@ -510,6 +532,7 @@ function rank(sc, level, q) {
     }
     else for (const { conv, ...ch } of CHILDREN[level]?.(c) ?? []) results.push({ ...base, ...ch, ...derive(scaled(cr, ch.share, conv ?? 1)) });
   }
+  if (q.campaign_id) results = results.filter((r) => r.campaign_id === Number(q.campaign_id));
   if (q.name_contains) {
     const n = q.name_contains.toLowerCase();
     results = results.filter((r) => String(r.campaign && level === "campaigns" ? r.campaign : r.search_term ?? r.product_title ?? "").toLowerCase().includes(n));
@@ -519,7 +542,21 @@ function rank(sc, level, q) {
   const desc = q.order !== "asc";
   results.sort((a, b) => ((a[by] ?? -Infinity) - (b[by] ?? -Infinity)) * (desc ? -1 : 1));
   const warnings = level === "search_terms" ? ["Google hides low-volume search terms for privacy, so search-term totals are lower than campaign totals."] : [];
-  return { ...envelope(sc, results.slice(0, Number(q.limit ?? 25)), total), total_rows: results.length, warnings };
+  const facets = { converting: 0, non_converting: 0, non_converting_cost: 0 };
+  const byMatch = {};
+  const byStatus = {};
+  for (const r of results) {
+    if (r.conversions > 0) facets.converting++;
+    else { facets.non_converting++; facets.non_converting_cost = r2(facets.non_converting_cost + r.cost); }
+    if (r.match_type) {
+      const b = (byMatch[r.match_type] ??= { count: 0, cost: 0, conversions: 0 });
+      b.count++; b.cost = r2(b.cost + r.cost); b.conversions = r2(b.conversions + r.conversions);
+    }
+    if (r.status) byStatus[r.status] = (byStatus[r.status] ?? 0) + 1;
+  }
+  if (Object.keys(byMatch).length) facets.by_match_type = byMatch;
+  if (Object.keys(byStatus).length) facets.by_status = byStatus;
+  return { ...envelope(sc, results.slice(0, Number(q.limit ?? 25)), total), total_rows: results.length, warnings, facets };
 }
 
 // Insights: the demo gathers the same figures the backend would and runs the real rules
@@ -859,7 +896,7 @@ async function api(req, res, url) {
   }
   const sc = scope(ws, q);
   if (rest === "/metrics/summary") return json(res, summary(sc));
-  if (rest === "/metrics/trend") return json(res, trend(sc, q.granularity ?? "day"));
+  if (rest === "/metrics/trend") return json(res, trend(sc, q.granularity ?? "day", q.level ?? "campaign", q.split === "campaign"));
   if ((m = rest.match(/^\/metrics\/breakdown\/(\w+)$/))) return json(res, breakdown(sc, m[1]));
   if ((m = rest.match(/^\/metrics\/rank\/(\w+)$/))) return json(res, rank(sc, m[1], q));
   if (rest === "/metrics/insights" && SCENARIO === "agency" && state.workspaces[ws].demo) {

@@ -13,7 +13,9 @@ import { NeedsConnectionState, ReconnectState, StaleState } from "@/components/s
 
 const STALE_AFTER_MS = 30 * 3600 * 1000;
 import { AiConnections } from "./AiConnections";
-import { CampaignsView } from "./CampaignsView";
+import { Advertising } from "./Advertising";
+import { ADV_LEVELS, AdvLevel } from "@/lib/modules";
+import { Compare, COMPARE_LABEL } from "@/lib/periods";
 import { Dashboard } from "./Dashboard";
 import { InsightsView } from "./Insights";
 import { DataSources } from "./DataSources";
@@ -51,6 +53,12 @@ function WorkspacePage() {
   const [error, setError] = useState<string | null>(null);
   const range = useMemo(() => readRange(params), [params]);
   const account = params.get("account") ?? "";
+  const compare: Compare = params.get("compare") === "year" ? "year" : "previous";
+  const levelParam = params.get("level") as AdvLevel | null;
+  const level: AdvLevel = ADV_LEVELS.some((l) => l.id === levelParam) ? levelParam! : "campaigns";
+  const campaign = params.get("campaign") ?? "";
+  // Products and asset groups only appear when the workspace has that data at all.
+  const [available, setAvailable] = useState<AdvLevel[]>([]);
 
   const navigate = useCallback(
     (patch: Record<string, string | null>) => {
@@ -66,7 +74,9 @@ function WorkspacePage() {
 
   const setRange = (r: Range) =>
     navigate(r.preset === "custom" ? { range: "custom", start: r.start, end: r.end } : { range: r.preset === "last30" ? null : r.preset, start: null, end: null });
-  const setAccount = (a: string) => navigate({ account: a || null });
+  const setAccount = (a: string) => navigate({ account: a || null, campaign: null });
+  const setCompare = (c: Compare) => navigate({ compare: c === "previous" ? null : c });
+  const setCampaign = (c: string) => navigate({ campaign: c || null });
 
   const loadStatus = useCallback(
     async (fn?: () => Promise<SyncStatus>) => {
@@ -90,6 +100,21 @@ function WorkspacePage() {
       .catch((err) => setError(handleError(err, "Could not load this workspace.")));
     void loadStatus();
   }, [id, loadStatus]);
+
+  useEffect(() => {
+    if (!id) return;
+    const end = new Date();
+    const start = new Date(end.getFullYear() - 3, end.getMonth(), 1);
+    const p = { start: start.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10), limit: "1" };
+    Promise.all(
+      (["products", "asset_groups"] as AdvLevel[]).map((l) =>
+        api
+          .metrics<{ total_rows?: number }>(id, `rank/${l}`, p)
+          .then((e) => ((e.total_rows ?? 0) > 0 ? l : null))
+          .catch(() => null),
+      ),
+    ).then((ls) => setAvailable(ls.filter((l): l is AdvLevel => l !== null)));
+  }, [id]);
 
   const active = status?.accounts.some((a) => a.queued + a.running > 0 || a.state === "importing" || a.state === "waiting") ?? false;
   useEffect(() => {
@@ -153,21 +178,41 @@ function WorkspacePage() {
 
   const toolbar = usesRange ? (
     <>
-      <span className="pill-btn pill-static" title={lastSync ? `Last import ${new Date(lastSync).toLocaleString()}` : "Not imported yet"}>
-        <span className={`live-dot ${needsAttention ? "stale" : importing ? "" : lastSync ? "" : "off"}`} />
-        {importing ? "Importing" : `Updated ${ago(lastSync)}`}
-      </span>
+      {(importing || !(tab === "dashboard" || tab === "campaigns") || conn.status === "not_connected") && (
+        <span className="pill-btn pill-static" title={lastSync ? `Last import ${new Date(lastSync).toLocaleString()}` : "Not imported yet"}>
+          <span className={`live-dot ${needsAttention ? "stale" : importing ? "" : lastSync ? "" : "off"}`} />
+          {importing ? "Importing" : `Updated ${ago(lastSync)}`}
+        </span>
+      )}
       <AccountFilter
         accounts={accounts.map((a) => ({ id: a.customer_id, name: a.name, currency: a.currency_code }))}
         value={account}
         onChange={setAccount}
       />
       <RangePicker value={range} onChange={setRange} />
+      {(tab === "dashboard" || tab === "campaigns") && (
+        <select className="select" aria-label="Compare with" value={compare} onChange={(e) => setCompare(e.target.value as Compare)}>
+          <option value="previous">{COMPARE_LABEL.previous}</option>
+          <option value="year">{COMPARE_LABEL.year}</option>
+        </select>
+      )}
     </>
   ) : null;
-  const title = TABS.find((t) => t.id === tab)!.label;
+  const advLevel = ADV_LEVELS.find((l) => l.id === level)!;
+  const title = tab === "campaigns" ? advLevel.label : TABS.find((t) => t.id === tab)!.label;
+  const subtitle =
+    tab === "dashboard" ? "Your advertising performance at a glance." : tab === "campaigns" ? advLevel.description : undefined;
+  const connPill =
+    (tab === "dashboard" || tab === "campaigns") && conn.status !== "not_connected" ? (
+      <a className="conn-pill" href={workspaceHref(workspace.id, "data")} title={lastSync ? `Last import ${new Date(lastSync).toLocaleString()} (${ago(lastSync)})` : "Not imported yet"}>
+        <GoogleAdsMark />
+        Google Ads ·{" "}
+        {conn.status === "connected" ? <span className="ok">Connected</span> : <span className="bad">{conn.status === "needs_reconnect" ? "Reconnect" : "Needs attention"}</span>}
+      </a>
+    ) : null;
   const head = (
-    <PageHead title={title} crumbs={workspace.name}>
+    <PageHead title={title} crumbs={tab === "campaigns" ? `${workspace.name} / Advertising` : workspace.name} subtitle={subtitle}>
+      {connPill}
       {toolbar}
     </PageHead>
   );
@@ -211,7 +256,7 @@ function WorkspacePage() {
   ) : null;
 
   return (
-    <AppShell me={me} workspace={workspace} tab={tab} attention={{ data: needsAttention }} wide={tab === "dashboard" || tab === "insights" || tab === "campaigns"}>
+    <AppShell me={me} workspace={workspace} tab={tab} attention={{ data: needsAttention }} wide={tab === "dashboard" || tab === "insights" || tab === "campaigns"} sub={{ level, available }}>
       {workspace.archived_at && (
         <div style={{ marginBottom: 16 }}>
           <Note
@@ -234,12 +279,38 @@ function WorkspacePage() {
       {reconnectNote}
       {staleNote}
       {tab === "dashboard" && (
-        <Dashboard workspaceId={workspace.id} range={range} setRange={setRange} account={account} setAccount={setAccount} head={head} importing={importing} canEditGoals={workspace.capabilities.includes("manage")} />
+        <Dashboard
+          workspaceId={workspace.id}
+          range={range}
+          setRange={setRange}
+          account={account}
+          setAccount={setAccount}
+          compare={compare}
+          campaign={campaign}
+          setCampaign={setCampaign}
+          head={head}
+          importing={importing}
+          canEditGoals={workspace.capabilities.includes("manage")}
+        />
       )}
       {tab === "insights" && (
         <InsightsView workspaceId={workspace.id} range={range} setRange={setRange} account={account} setAccount={setAccount} head={head} importing={importing} />
       )}
-      {tab === "campaigns" && <CampaignsView workspaceId={workspace.id} range={range} account={account} head={head} />}
+      {tab === "campaigns" && (
+        <Advertising
+          workspaceId={workspace.id}
+          range={range}
+          setRange={setRange}
+          account={account}
+          compare={compare}
+          level={level}
+          available={available}
+          campaign={campaign}
+          setCampaign={setCampaign}
+          head={head}
+          canExport={workspace.capabilities.includes("export")}
+        />
+      )}
       {tab === "reports" && <ReportsPanel workspaceId={workspace.id} range={range} account={account} accounts={accounts} head={head} />}
       {tab === "data" && (
         <DataSources workspaceId={workspace.id} conn={conn} status={status} setConn={setConn} reloadStatus={loadStatus} head={head} returnedNote={returnedNote} isAdmin={workspace.role === "owner" || workspace.role === "admin"} />
@@ -255,5 +326,16 @@ export default function Page() {
     <Suspense fallback={<FullPageLoading />}>
       <WorkspacePage />
     </Suspense>
+  );
+}
+
+/** The Google Ads mark in its four brand colours (a simple geometric version). */
+function GoogleAdsMark() {
+  return (
+    <svg className="gads-mark" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M9.2 3.6 2.6 15a3.3 3.3 0 1 0 5.7 3.3l6.6-11.4A3.3 3.3 0 0 0 9.2 3.6Z" fill="#FBBC04" />
+      <path d="m14.8 3.6 6.6 11.4a3.3 3.3 0 0 1-5.7 3.3L9.1 6.9a3.3 3.3 0 0 1 5.7-3.3Z" fill="#4285F4" />
+      <circle cx="5.4" cy="16.6" r="3.3" fill="#34A853" />
+    </svg>
   );
 }
