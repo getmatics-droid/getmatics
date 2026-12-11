@@ -6,12 +6,15 @@
  * account with a coverage bar (requested history vs imported days), colour only on problems.
  */
 
-import { ReactNode, useState } from "react";
-import { AccountSync, api, GoogleAdsConnection, SyncStatus } from "@/lib/api";
+import { ReactNode, useEffect, useState } from "react";
+import { AccountSync, api, Change, Envelope, GoogleAdsConnection, SummaryRow, SyncStatus } from "@/lib/api";
 import { ago, daysBetween, fmtDateTime, fmtDay, historyLabel, iso } from "@/lib/format";
 import { handleError } from "@/lib/session";
 import { CONNECTION, HISTORY_STATE, RECENT_STATE, SYNC_STATE } from "@/lib/status";
-import { IconAlert, IconCampaigns, IconCheckCircle, IconChevronRight, IconRefresh } from "@/components/icons";
+import { GoogleAdsMark, IconAlert, IconArrowRight, IconBars, IconCart, IconCheckCircle, IconChevronRight, IconClose, IconCursor, IconLink, IconMore, IconPlus, IconRefresh, IconTarget } from "@/components/icons";
+import { Popover } from "@/components/Popover";
+import { presetRange } from "@/components/RangePicker";
+import { METRICS } from "@/lib/metrics";
 import { Chip, Note, Progress, Tone } from "@/components/ui";
 import { CATEGORY_LABEL, SourceCategory, SOURCES } from "@/lib/modules";
 import { AccountPicker } from "./AccountPicker";
@@ -411,10 +414,14 @@ export function DataSources({
     );
   }
 
+  const connected = conn.status === "connected" || conn.status === "error";
+  const [syncLabel, syncTone] = summary && summary.state !== "none" ? SYNC_STATE[summary.state] : [label, tone];
+
   return (
     <>
       {head}
       <div className="stack">
+        <ConnectBanner />
         {returnedNote}
         <ServerSetupNote conn={conn} />
         {overall}
@@ -425,10 +432,49 @@ export function DataSources({
           </Note>
         )}
 
+        <div className="integ-top">
+          <section className="card">
+            <div className="card-head">
+              <h2>Connected integrations ({connected ? 1 : 0})</h2>
+              {connected && (
+                <Chip tone={syncTone} dot>
+                  {summary?.state === "up_to_date" ? "All systems syncing" : syncLabel}
+                </Chip>
+              )}
+            </div>
+            <div className="card-body">
+              <div className="connected-grid">
+                <GoogleAdsCard
+                  workspaceId={workspaceId}
+                  conn={conn}
+                  label={label}
+                  tone={tone}
+                  accounts={accounts.length}
+                  busy={busy}
+                  onManage={() => setManaging(true)}
+                  onSync={() => act(() => reloadStatus(() => api.syncNow(workspaceId)))}
+                />
+                <div className="connected-empty small muted">
+                  <IconPlus size={20} />
+                  <span>
+                    {connected ? "Shopify, Meta Ads, GA4 and more are planned." : "Connect Google Ads to start. More sources are planned."} They appear here once connected.
+                  </span>
+                </div>
+              </div>
+            </div>
+          </section>
+          <IntegrationHealth googleLabel={connected ? syncLabel : label} googleTone={connected ? syncTone : tone} connected={connected} />
+        </div>
+
+        <IntegrationCatalog />
+
+        <h2 className="section-title" id="google-ads">
+          Google Ads connection
+        </h2>
         <section className="card">
           <div className="card-pad" style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
-            <span className="icon-sq lg accent">
-              <IconCampaigns size={20} />
+            <span className="icon-sq lg">
+              <GoogleAdsMark size={22} />
             </span>
             <div className="grow" style={{ minWidth: 200 }}>
               <div className="row">
@@ -496,7 +542,7 @@ export function DataSources({
           />
         )}
 
-        <section className="card" style={{ overflow: "hidden" }}>
+        <section className="card" style={{ overflow: "hidden", scrollMarginTop: 90 }} id="import-status">
           <div className="card-head" style={{ paddingBottom: 12 }}>
             <h2>Import status</h2>
             <span className="xsmall muted">Last 3 days every 6 h · last 30 days daily · last 90 days weekly</span>
@@ -556,45 +602,264 @@ export function DataSources({
             </div>
           )}
         </section>
-
-        <IntegrationCatalog googleLabel={label} googleTone={tone} />
       </div>
     </>
   );
 }
 
-/** Every source the product knows about, by category. Planned ones are labelled and have no buttons. */
-function IntegrationCatalog({ googleLabel, googleTone }: { googleLabel: string; googleTone: Tone }) {
+/** Dismissible intro banner (remembered per browser). */
+function ConnectBanner() {
+  const [hidden, setHidden] = useState(true);
+  useEffect(() => setHidden(localStorage.getItem("gm-hide-connect-banner") === "1"), []);
+  if (hidden) return null;
+  return (
+    <section className="hero-banner">
+      <span className="hero-icon">
+        <IconLink size={26} />
+      </span>
+      <div className="grow">
+        <h2>Connect your tools</h2>
+        <p className="ink-2">Bring your ads, store, analytics and SEO data together in one place. Google Ads works today; the others are on the way.</p>
+      </div>
+      <div className="hero-art" aria-hidden="true">
+        <span className="hero-tile t1">
+          <GoogleAdsMark size={26} />
+        </span>
+        <span className="hero-tile t2">
+          <IconCart size={22} />
+        </span>
+        <span className="hero-tile t3">
+          <IconBars size={22} />
+        </span>
+        <span className="hero-hub">
+          <IconLink size={24} />
+        </span>
+      </div>
+      <button
+        className="btn btn-ghost btn-sm icon-btn hero-close"
+        aria-label="Hide this banner"
+        onClick={() => {
+          localStorage.setItem("gm-hide-connect-banner", "1");
+          setHidden(true);
+        }}
+      >
+        <IconClose />
+      </button>
+    </section>
+  );
+}
+
+/** Google Ads summary card: connection state and the last 30 days' key figures. */
+function GoogleAdsCard({
+  workspaceId,
+  conn,
+  label,
+  tone,
+  accounts,
+  busy,
+  onManage,
+  onSync,
+}: {
+  workspaceId: string;
+  conn: GoogleAdsConnection;
+  label: string;
+  tone: Tone;
+  accounts: number;
+  busy: boolean;
+  onManage: () => void;
+  onSync: () => void;
+}) {
+  const [t, setT] = useState<{ totals: Record<string, Change> | null; currency: string | null } | null>(null);
+  const connected = conn.status === "connected" || conn.status === "error";
+  useEffect(() => {
+    if (!connected) return;
+    const r = presetRange("last30");
+    api
+      .metrics<Envelope<SummaryRow, Record<string, Change>>>(workspaceId, "summary", { start: r.start, end: r.end })
+      .then((e) => setT({ totals: e.totals, currency: e.currency }))
+      .catch(() => setT({ totals: null, currency: null }));
+  }, [workspaceId, connected]);
+  const v = (k: "clicks" | "conversions" | "roas") => (t?.totals ? METRICS[k].fmt(t.totals[k]?.current, t.currency) : "—");
+  return (
+    <div className={`conn-card ${connected ? "" : "off"}`}>
+      <div className="conn-card-head">
+        <span className="conn-logo">
+          <GoogleAdsMark size={28} />
+        </span>
+        <div className="grow" style={{ minWidth: 0 }}>
+          <strong>Google Ads</strong>
+          <span className="xsmall muted truncate" style={{ display: "block" }}>
+            {accounts ? `${accounts} ad account${accounts === 1 ? "" : "s"}` : "No accounts chosen"}
+          </span>
+        </div>
+        {conn.can_manage && (
+          <Popover
+            trigger={(open, toggle) => (
+              <button className="btn btn-ghost btn-sm icon-btn" aria-expanded={open} onClick={toggle} aria-label="Google Ads actions">
+                <IconMore />
+              </button>
+            )}
+          >
+            {(close) => (
+              <div style={{ minWidth: 200 }}>
+                {connected ? (
+                  <>
+                    <button className="menu-item" onClick={() => { onManage(); close(); }}>
+                      Manage accounts
+                    </button>
+                    <button className="menu-item" disabled={busy || accounts === 0} onClick={() => { onSync(); close(); }}>
+                      <IconRefresh /> Sync now
+                    </button>
+                  </>
+                ) : (
+                  <a className="menu-item" href={api.googleAdsConnectUrl(workspaceId)}>
+                    {conn.status === "not_connected" ? "Connect" : "Reconnect"}
+                  </a>
+                )}
+                <a className="menu-item" href="#import-status" onClick={close}>
+                  Import status
+                </a>
+              </div>
+            )}
+          </Popover>
+        )}
+      </div>
+      <div style={{ textAlign: "center" }}>
+        <Chip tone={tone} dot>
+          {label}
+        </Chip>
+      </div>
+      {connected ? (
+        <div className="conn-stats" title="Last 30 days, Google-reported">
+          <div>
+            <IconCursor />
+            <strong className="tabular">{v("clicks")}</strong>
+            <span className="xsmall muted">Clicks (30d)</span>
+          </div>
+          <div>
+            <IconTarget />
+            <strong className="tabular">{v("conversions")}</strong>
+            <span className="xsmall muted">Conversions</span>
+          </div>
+          <div>
+            <IconBars />
+            <strong className="tabular">{v("roas")}</strong>
+            <span className="xsmall muted">ROAS</span>
+          </div>
+        </div>
+      ) : (
+        conn.can_manage && (
+          <a className="btn btn-primary btn-block" href={api.googleAdsConnectUrl(workspaceId)} aria-disabled={!conn.configured}>
+            {conn.status === "not_connected" ? "Connect Google Ads" : "Reconnect"}
+          </a>
+        )
+      )}
+    </div>
+  );
+}
+
+/** How many sources are connected, and the state of each. */
+function IntegrationHealth({ googleLabel, googleTone, connected }: { googleLabel: string; googleTone: Tone; connected: boolean }) {
+  const total = SOURCES.length;
+  const n = connected ? 1 : 0;
+  const r = 52;
+  const c = 2 * Math.PI * r;
+  return (
+    <aside className="card health-card">
+      <div className="card-head">
+        <h2>Integration health</h2>
+      </div>
+      <div className="card-body stack" style={{ gap: 14 }}>
+        <div className="health-ring">
+          <svg width={128} height={128} viewBox="0 0 128 128" role="img" aria-label={`${n} of ${total} integrations connected`}>
+            <circle cx={64} cy={64} r={r} fill="none" stroke="var(--soft)" strokeWidth={10} />
+            <circle cx={64} cy={64} r={r} fill="none" stroke="var(--c-growth)" strokeWidth={10} strokeLinecap="round" strokeDasharray={`${(n / total) * c} ${c}`} transform="rotate(-90 64 64)" />
+          </svg>
+          <div>
+            <strong>
+              {n}/{total}
+            </strong>
+            <span className="xsmall muted">Connected</span>
+          </div>
+        </div>
+        <ul className="health-list">
+          {SOURCES.map((src) => (
+            <li key={src.id}>
+              {src.status === "available" && connected ? <IconCheckCircle style={{ color: "var(--c-growth)" }} /> : <span className="ring-dot" />}
+              <span className="grow truncate">{src.name}</span>
+              {src.status === "available" ? (
+                <Chip tone={googleTone}>{googleLabel}</Chip>
+              ) : (
+                <span className="xsmall muted">Planned</span>
+              )}
+            </li>
+          ))}
+        </ul>
+        <div className="help-box">
+          <strong className="small">Need help?</strong>
+          <span className="xsmall muted">See what is imported for each account and retry anything that failed.</span>
+          <a className="btn btn-secondary btn-sm" href="#import-status">
+            View import status <IconArrowRight />
+          </a>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+const CAT_COLOR: Record<SourceCategory, string> = {
+  ads: "var(--c-conv)",
+  commerce: "var(--c-growth)",
+  analytics: "var(--c-traffic)",
+  crm: "var(--c-spend)",
+};
+
+/** Every planned source, filterable by category. Planned ones are labelled and have no buttons. */
+function IntegrationCatalog() {
+  const [cat, setCat] = useState<SourceCategory | "all">("all");
   const cats = Object.keys(CATEGORY_LABEL) as SourceCategory[];
+  const items = SOURCES.filter((s) => s.status === "planned" && (cat === "all" || s.category === cat));
   return (
     <section className="card">
-      <div className="card-head">
-        <h2>All integrations</h2>
-        <span className="xsmall muted">Only connected sources feed numbers. Planned ones are not available yet.</span>
+      <div className="card-head" style={{ flexWrap: "wrap", gap: 10 }}>
+        <div>
+          <h2>Available integrations</h2>
+          <span className="xsmall muted">Planned sources are not available yet and feed no numbers.</span>
+        </div>
+        <div className="filter-pills" role="group" aria-label="Category">
+          {(["all", ...cats] as const).map((c) => (
+            <button key={c} type="button" aria-pressed={cat === c} onClick={() => setCat(c)}>
+              {c === "all" ? "All" : CATEGORY_LABEL[c]}
+            </button>
+          ))}
+        </div>
       </div>
-      <div className="catalog-groups">
-        {cats.map((cat) => (
-          <div key={cat} className="catalog-group">
-            <div className="xsmall muted catalog-cat">{CATEGORY_LABEL[cat]}</div>
-            <div className="catalog">
-              {SOURCES.filter((src) => src.category === cat).map((src) => (
-                <div key={src.id} className={`catalog-item ${src.status}`}>
-                  <div className="spread">
-                    <strong>{src.name}</strong>
-                    {src.status === "available" ? (
-                      <Chip tone={googleTone} dot>
-                        {googleLabel}
-                      </Chip>
-                    ) : (
-                      <Chip>Planned</Chip>
-                    )}
-                  </div>
-                  <span className="small muted">{src.provides}</span>
+      <div className="card-body">
+        <div className="source-grid">
+          {items.map((src) => (
+            <div key={src.id} className="source-card">
+              <div className="row" style={{ gap: 12, alignItems: "flex-start" }}>
+                <span className="source-logo" style={{ ["--tint" as string]: CAT_COLOR[src.category] }}>
+                  {src.name
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map((w) => w[0])
+                    .join("")}
+                </span>
+                <div className="grow" style={{ minWidth: 0 }}>
+                  <strong style={{ display: "block" }}>{src.name}</strong>
+                  <span className="cat-chip">{CATEGORY_LABEL[src.category]}</span>
+                  <span className="small muted" style={{ display: "block", marginTop: 6 }}>
+                    {src.provides}
+                  </span>
                 </div>
-              ))}
+              </div>
+              <button className="btn btn-secondary btn-sm btn-block" disabled title="Not available yet">
+                Planned
+              </button>
             </div>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
     </section>
   );

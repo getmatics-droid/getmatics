@@ -109,7 +109,9 @@ const team = {
     { user_id: "u3", email: "leo@northwind.example", name: "Leo Park", role: "analyst", org_role: "member", workspaces: [], is_you: false },
     { user_id: "u4", email: "owner@client.example", name: null, role: "client_viewer", org_role: "member", workspaces: [], is_you: false },
   ],
-  invitations: [],
+  invitations: [
+    { id: "inv0", email: "maya@northwind.example", role: "viewer", workspace_id: "ws1", workspace_name: "Northwind Outdoor", status: "pending", created_at: new Date(Date.now() - 3 * 86_400_000).toISOString(), expires_at: new Date(Date.now() + 11 * 86_400_000).toISOString(), emailed: true },
+  ],
 };
 function invOut(i, withLink) {
   return { ...i, link: withLink ? `http://localhost:4000/app/invite/?token=demo-${i.id}` : null };
