@@ -6,7 +6,7 @@ import { api, GoogleAdsConnection, SyncStatus, Workspace } from "@/lib/api";
 import { ago } from "@/lib/format";
 import { handleError, useMe } from "@/lib/session";
 import { AppShell, FullPageLoading, PageHead, Tab, TABS, visibleTabs, workspaceHref } from "@/components/AppShell";
-import { IconAlert, IconCheckCircle } from "@/components/icons";
+import { GoogleAdsMark, IconAlert, IconCheckCircle } from "@/components/icons";
 import { presetRange, Preset, Range, RangePicker } from "@/components/RangePicker";
 import { AccountFilter, Note } from "@/components/ui";
 import { NeedsConnectionState, ReconnectState, StaleState } from "@/components/states";
@@ -59,6 +59,7 @@ function WorkspacePage() {
   const campaign = params.get("campaign") ?? "";
   // Products and asset groups only appear when the workspace has that data at all.
   const [available, setAvailable] = useState<AdvLevel[]>([]);
+  const [settingsHead, setSettingsHead] = useState<{ title: string; crumb?: string; subtitle?: string } | null>(null);
 
   const navigate = useCallback(
     (patch: Record<string, string | null>) => {
@@ -178,7 +179,7 @@ function WorkspacePage() {
 
   const toolbar = usesRange ? (
     <>
-      {(importing || !(tab === "dashboard" || tab === "campaigns") || conn.status === "not_connected") && (
+      {(importing || !(tab === "dashboard" || tab === "campaigns" || tab === "reports") || conn.status === "not_connected") && (
         <span className="pill-btn pill-static" title={lastSync ? `Last import ${new Date(lastSync).toLocaleString()}` : "Not imported yet"}>
           <span className={`live-dot ${needsAttention ? "stale" : importing ? "" : lastSync ? "" : "off"}`} />
           {importing ? "Importing" : `Updated ${ago(lastSync)}`}
@@ -199,11 +200,19 @@ function WorkspacePage() {
     </>
   ) : null;
   const advLevel = ADV_LEVELS.find((l) => l.id === level)!;
-  const title = tab === "campaigns" ? advLevel.label : TABS.find((t) => t.id === tab)!.label;
-  const subtitle =
-    tab === "dashboard" ? "Your advertising performance at a glance." : tab === "campaigns" ? advLevel.description : undefined;
+  const sh = tab === "settings" ? settingsHead : null;
+  const title = sh ? sh.title : tab === "campaigns" ? advLevel.label : TABS.find((t) => t.id === tab)!.label;
+  const SUBTITLE: Partial<Record<Tab, string>> = {
+    dashboard: "Your advertising performance at a glance.",
+    campaigns: advLevel.description,
+    reports: "Download reports, track progress and share figures with your team or clients.",
+    data: "Connect your business tools to see marketing and performance in one place.",
+    ai: "Ask questions in plain English and get answers from this workspace's data.",
+    settings: "Manage your workspace, goals, team and connections.",
+  };
+  const subtitle = sh?.subtitle ?? SUBTITLE[tab];
   const connPill =
-    (tab === "dashboard" || tab === "campaigns") && conn.status !== "not_connected" ? (
+    (tab === "dashboard" || tab === "campaigns" || tab === "reports") && conn.status !== "not_connected" ? (
       <a className="conn-pill" href={workspaceHref(workspace.id, "data")} title={lastSync ? `Last import ${new Date(lastSync).toLocaleString()} (${ago(lastSync)})` : "Not imported yet"}>
         <GoogleAdsMark />
         Google Ads ·{" "}
@@ -211,7 +220,17 @@ function WorkspacePage() {
       </a>
     ) : null;
   const head = (
-    <PageHead title={title} crumbs={tab === "campaigns" ? `${workspace.name} / Advertising` : workspace.name} subtitle={subtitle}>
+    <PageHead
+      title={
+        tab === "ai" ? (
+          <span className="row" style={{ gap: 10 }}>
+            {title} <span className="beta-chip">Beta</span>
+          </span>
+        ) : (
+          title
+        )
+      }
+      crumbs={tab === "campaigns" ? `${workspace.name} / Advertising` : sh?.crumb ? `${workspace.name} / ${sh.crumb}` : workspace.name} subtitle={subtitle}>
       {connPill}
       {toolbar}
     </PageHead>
@@ -256,7 +275,7 @@ function WorkspacePage() {
   ) : null;
 
   return (
-    <AppShell me={me} workspace={workspace} tab={tab} attention={{ data: needsAttention }} wide={tab === "dashboard" || tab === "insights" || tab === "campaigns"} sub={{ level, available }}>
+    <AppShell me={me} workspace={workspace} tab={tab} attention={{ data: needsAttention }} wide sub={{ level, available }}>
       {workspace.archived_at && (
         <div style={{ marginBottom: 16 }}>
           <Note
@@ -311,12 +330,12 @@ function WorkspacePage() {
           canExport={workspace.capabilities.includes("export")}
         />
       )}
-      {tab === "reports" && <ReportsPanel workspaceId={workspace.id} range={range} account={account} accounts={accounts} head={head} />}
+      {tab === "reports" && <ReportsPanel workspaceId={workspace.id} range={range} account={account} accounts={accounts} head={head} canExport={workspace.capabilities.includes("export")} />}
       {tab === "data" && (
         <DataSources workspaceId={workspace.id} conn={conn} status={status} setConn={setConn} reloadStatus={loadStatus} head={head} returnedNote={returnedNote} isAdmin={workspace.role === "owner" || workspace.role === "admin"} />
       )}
       {tab === "ai" && <AiConnections workspaceId={workspace.id} head={head} />}
-      {tab === "settings" && <SettingsView me={me} workspace={workspace} accounts={accounts} head={head} />}
+      {tab === "settings" && <SettingsView me={me} workspace={workspace} accounts={accounts} conn={conn} status={status} head={head} setHead={setSettingsHead} />}
     </AppShell>
   );
 }
@@ -326,16 +345,5 @@ export default function Page() {
     <Suspense fallback={<FullPageLoading />}>
       <WorkspacePage />
     </Suspense>
-  );
-}
-
-/** The Google Ads mark in its four brand colours (a simple geometric version). */
-function GoogleAdsMark() {
-  return (
-    <svg className="gads-mark" viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M9.2 3.6 2.6 15a3.3 3.3 0 1 0 5.7 3.3l6.6-11.4A3.3 3.3 0 0 0 9.2 3.6Z" fill="#FBBC04" />
-      <path d="m14.8 3.6 6.6 11.4a3.3 3.3 0 0 1-5.7 3.3L9.1 6.9a3.3 3.3 0 0 1 5.7-3.3Z" fill="#4285F4" />
-      <circle cx="5.4" cy="16.6" r="3.3" fill="#34A853" />
-    </svg>
   );
 }

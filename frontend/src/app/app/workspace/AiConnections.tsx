@@ -1,17 +1,12 @@
 "use client";
 
 import { ReactNode, useCallback, useEffect, useState } from "react";
-import { IconChat, IconCheck, IconLink, IconLock } from "@/components/icons";
+import { GoogleAdsMark, IconArrowRight, IconBars, IconCampaigns, IconChat, IconCheck, IconCursor, IconGlobe, IconLink, IconLock, IconSearch, IconSend, IconSpark, IconTarget, IconTrend, IconUsers } from "@/components/icons";
 import { Chip, Empty, Note, Skeleton } from "@/components/ui";
 import { ErrorState } from "@/components/states";
 import { AiConnection, AiConnections as Connections, api } from "@/lib/api";
 import { ago, fmtDay } from "@/lib/format";
 
-const EXAMPLES = [
-  "Which campaigns spent the most last week without a conversion?",
-  "How did ROAS change this month compared with last month?",
-  "Which search terms should I add as negatives?",
-];
 
 function CopyField({ value }: { value: string }) {
   const [copied, setCopied] = useState(false);
@@ -81,9 +76,26 @@ function ConnectionRow({ c, onRevoke }: { c: AiConnection; onRevoke: () => Promi
   );
 }
 
+const TRY: { q: string; icon: ReactNode }[] = [
+  { q: "Which campaigns spent the most last week without a conversion?", icon: <IconTarget /> },
+  { q: "How did ROAS change this month compared with last month?", icon: <IconTrend /> },
+  { q: "Which search terms should I add as negatives?", icon: <IconSearch /> },
+  { q: "Which devices bring the cheapest conversions?", icon: <IconCursor /> },
+];
+
+const TOPICS: { title: string; text: string; icon: ReactNode; color: string; ready: boolean; note?: string }[] = [
+  { title: "Advertising", text: "Spend, ROAS, conversions, campaigns, keywords and search terms.", icon: <IconCampaigns size={22} />, color: "var(--c-conv)", ready: true },
+  { title: "Goals and insights", text: "Progress against your targets and what needs attention.", icon: <IconTarget size={22} />, color: "var(--c-growth)", ready: true },
+  { title: "Sales and revenue", text: "Verified sales, orders, AOV and growth.", icon: <IconBars size={22} />, color: "var(--c-revenue)", ready: false, note: "Needs Shopify" },
+  { title: "Customers", text: "New vs. returning customers, repeat rate and LTV.", icon: <IconUsers size={22} />, color: "var(--c-attention)", ready: false, note: "Needs Shopify" },
+  { title: "SEO and traffic", text: "Organic traffic, keywords and rankings.", icon: <IconGlobe size={22} />, color: "var(--c-traffic)", ready: false, note: "Needs GA4 / Search Console" },
+];
+
 export function AiConnections({ workspaceId, head }: { workspaceId: string; head: ReactNode }) {
   const [data, setData] = useState<Connections | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [question, setQuestion] = useState("");
+  const [copied, setCopied] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -99,97 +111,174 @@ export function AiConnections({ workspaceId, head }: { workspaceId: string; head
   }, [load]);
 
   const active = data?.connections ?? [];
+  const connected = active.length > 0;
+  const ask = async (q: string) => {
+    if (!q.trim()) return;
+    await navigator.clipboard?.writeText(q.trim()).catch(() => undefined);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2500);
+    window.open(`https://chatgpt.com/?q=${encodeURIComponent(q.trim())}`, "_blank", "noopener");
+  };
 
   return (
     <>
       {head}
       <div className="stack">
-        <section className="card" style={{ overflow: "hidden" }}>
-          <div className="card-pad stack" style={{ gap: 18 }}>
-            <div className="row" style={{ gap: 14 }}>
-              <span className="icon-sq lg accent">
-                <IconChat size={20} />
-              </span>
-              <div className="grow">
-                <div className="row">
-                  <h2>ChatGPT</h2>
-                  {active.length > 0 ? (
-                    <Chip tone="good" dot>
-                      Connected
-                    </Chip>
-                  ) : (
-                    <Chip>Not connected</Chip>
-                  )}
-                </div>
-                <span className="small muted">Ask questions about this workspace&apos;s Google Ads data in plain words.</span>
-              </div>
+        <section className="hero-banner ai">
+          <div className="grow">
+            <h2 className="hero-title">
+              Your <span style={{ color: "var(--c-growth)" }}>AI</span> business analyst
+            </h2>
+            <p className="ink-2">
+              Ask ChatGPT or Claude about your advertising and get answers backed by this workspace&apos;s data. Read-only: the AI can never change your campaigns.
+            </p>
+            <div className="row wrap" style={{ marginTop: 14 }}>
+              {connected ? (
+                <Chip tone="good" dot>
+                  {active.length} app{active.length === 1 ? "" : "s"} connected
+                </Chip>
+              ) : (
+                <Chip>Not connected yet</Chip>
+              )}
+              <a className="btn btn-secondary btn-sm" href="#connect">
+                {connected ? "Connect another app" : "How to connect"} <IconArrowRight />
+              </a>
             </div>
-            <div className="grid-12" style={{ gap: 12 }}>
-              {EXAMPLES.map((e) => (
-                <div key={e} className="span-4" style={{ background: "var(--soft)", borderRadius: 12, padding: "12px 14px" }}>
-                  <span className="small ink-2">“{e}”</span>
-                </div>
+          </div>
+          <div className="hero-art" aria-hidden="true">
+            <span className="hero-tile t1">
+              <GoogleAdsMark size={26} />
+            </span>
+            <span className="hero-tile t2">
+              <IconChat size={22} />
+            </span>
+            <span className="hero-tile t3">
+              <IconTarget size={22} />
+            </span>
+            <span className="hero-hub">
+              <IconSpark size={24} />
+            </span>
+          </div>
+        </section>
+
+        <section className="card">
+          <div className="card-pad stack" style={{ gap: 14 }}>
+            <form
+              className="ask-bar"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void ask(question);
+              }}
+            >
+              <label className="ask-input">
+                <IconSpark size={18} />
+                <span className="sr-only">Your question</span>
+                <input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Ask a question about your advertising…" maxLength={500} />
+              </label>
+              <button className="btn btn-primary btn-lg" disabled={!question.trim()}>
+                <IconSend /> Ask in ChatGPT
+              </button>
+            </form>
+            <div className="row wrap" style={{ gap: 8 }}>
+              <span className="small muted">Try asking:</span>
+              {TRY.map((t) => (
+                <button key={t.q} type="button" className="try-chip" onClick={() => setQuestion(t.q)}>
+                  {t.icon}
+                  {t.q}
+                </button>
               ))}
             </div>
-            <div className="stack" style={{ gap: 10 }}>
-              <div style={{ fontWeight: 500 }}>How to connect</div>
-              <ol className="small ink-2" style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6 }}>
-                <li>
-                  In ChatGPT on the web, open <strong>Plugins</strong>, press <strong>+</strong> and choose{" "}
-                  <strong>Add custom MCP server</strong>.
-                </li>
-                <li>Paste this address and choose OAuth sign-in:</li>
-              </ol>
-              {data ? <CopyField value={data.mcp_url} /> : <Skeleton h={36} />}
-              <ol start={3} className="small ink-2" style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6 }}>
-                <li>Sign in to getmatics when asked, pick this workspace and press Allow.</li>
-              </ol>
-              <Note icon={<IconLink />}>
-                Until the getmatics plugin is listed in ChatGPT, adding a custom server needs a ChatGPT plan that allows it (Pro, Business, Enterprise or
-                Edu). Any app that supports MCP with OAuth can connect the same way.
-              </Note>
-            </div>
-          </div>
-          <div className="card-foot" style={{ justifyContent: "flex-start", gap: 20, flexWrap: "wrap" }}>
-            <span className="row small muted">
-              <IconLock /> Read-only, one workspace per connection
-            </span>
-            <span className="row small muted">
-              <IconCheck /> Revoke here at any time
+            <span className="xsmall muted">
+              {copied
+                ? "Question copied and ChatGPT opened in a new tab. If it isn't filled in, paste it there."
+                : "Opens ChatGPT with your question. ChatGPT answers from getmatics once the connector below is added; getmatics has no chat of its own yet."}
             </span>
           </div>
         </section>
-        <section className="card" style={{ overflow: "hidden" }}>
-          <div className="card-head">
-            <h2>Active connections</h2>
-          </div>
-          {error && (
-            <div className="card-pad">
-              <ErrorState title="Could not load connections" message={error} onRetry={() => void load()} />
+
+        <div className="topic-grid">
+          {TOPICS.map((t) => (
+            <div key={t.title} className={`topic ${t.ready ? "" : "planned"}`} style={{ ["--tint" as string]: t.color }}>
+              <span className="pack-icon">{t.icon}</span>
+              <strong>{t.title}</strong>
+              <span className="small muted">{t.text}</span>
+              {t.ready ? (
+                <Chip tone="good">Available</Chip>
+              ) : (
+                <Chip>{t.note}</Chip>
+              )}
             </div>
-          )}
-          {!data && !error && (
-            <div className="card-pad" aria-busy="true">
-              <span className="sr-only">Loading…</span>
-              <Skeleton h={44} />
-            </div>
-          )}
-          {data && active.length === 0 && (
-            <Empty title="No apps connected yet">
-              Apps you allow to read this workspace appear here, with the date they last used it and a button to revoke access.
-            </Empty>
-          )}
-          {active.map((c) => (
-            <ConnectionRow
-              key={c.id}
-              c={c}
-              onRevoke={async () => {
-                await api.revokeAiConnection(c.id);
-                await load();
-              }}
-            />
           ))}
-        </section>
+        </div>
+
+        <div className="grid-12">
+          <div className="span-6">
+            <section className="card" style={{ overflow: "hidden", height: "100%" }}>
+              <div className="card-head">
+                <h2>Connected apps</h2>
+                <span className="xsmall muted">Apps that can read this workspace</span>
+              </div>
+              {error && (
+                <div className="card-pad">
+                  <ErrorState title="Could not load connections" message={error} onRetry={() => void load()} />
+                </div>
+              )}
+              {!data && !error && (
+                <div className="card-pad" aria-busy="true">
+                  <span className="sr-only">Loading…</span>
+                  <Skeleton h={44} />
+                </div>
+              )}
+              {data && active.length === 0 && (
+                <Empty title="No apps connected yet">
+                  Apps you allow to read this workspace appear here, with the date they last used it and a button to revoke access.
+                </Empty>
+              )}
+              {active.map((c) => (
+                <ConnectionRow
+                  key={c.id}
+                  c={c}
+                  onRevoke={async () => {
+                    await api.revokeAiConnection(c.id);
+                    await load();
+                  }}
+                />
+              ))}
+              <div className="card-foot" style={{ justifyContent: "flex-start", gap: 20, flexWrap: "wrap" }}>
+                <span className="row small muted">
+                  <IconLock /> Read-only, one workspace per connection
+                </span>
+                <span className="row small muted">
+                  <IconCheck /> Revoke here at any time
+                </span>
+              </div>
+            </section>
+          </div>
+          <div className="span-6">
+            <section className="card" id="connect" style={{ height: "100%", scrollMarginTop: 90 }}>
+              <div className="card-head">
+                <h2>Connect ChatGPT</h2>
+                <span className="xsmall muted">About 2 minutes</span>
+              </div>
+              <div className="card-body stack" style={{ gap: 12 }}>
+                <ol className="connect-steps">
+                  <li>
+                    In ChatGPT on the web, open <strong>Plugins</strong>, press <strong>+</strong> and choose <strong>Add custom MCP server</strong>.
+                  </li>
+                  <li>
+                    Paste this address and choose OAuth sign-in:
+                    <div style={{ marginTop: 8 }}>{data ? <CopyField value={data.mcp_url} /> : <Skeleton h={36} />}</div>
+                  </li>
+                  <li>Sign in to getmatics when asked, pick this workspace and press Allow.</li>
+                </ol>
+                <Note icon={<IconLink />}>
+                  Until the getmatics plugin is listed in ChatGPT, adding a custom server needs a ChatGPT plan that allows it (Pro, Business, Enterprise or Edu). Claude and
+                  any other app that supports MCP with OAuth can connect the same way.
+                </Note>
+              </div>
+            </section>
+          </div>
+        </div>
       </div>
     </>
   );

@@ -285,3 +285,83 @@ export const IconColumns = (p: P) => (
     <path d="M10 4v16M15 4v16" />
   </Svg>
 );
+export const IconTrend = (p: P) => (
+  <Svg {...p}>
+    <path d="m4 16 5-5 4 4 7-7" />
+    <path d="M15 8h5v5" />
+  </Svg>
+);
+export const IconBox = (p: P) => (
+  <Svg {...p}>
+    <path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z" />
+    <path d="m4 7.5 8 4.5 8-4.5M12 12v9" />
+  </Svg>
+);
+export const IconCart = (p: P) => (
+  <Svg {...p}>
+    <path d="M3 4h2l2.2 10.5a1.5 1.5 0 0 0 1.5 1.2h8.4a1.5 1.5 0 0 0 1.5-1.1L20 8H6" />
+    <circle cx="9.5" cy="19.5" r="1.2" />
+    <circle cx="17" cy="19.5" r="1.2" />
+  </Svg>
+);
+export const IconShield = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 3 5 6v5c0 4.5 3 8.4 7 10 4-1.6 7-5.5 7-10V6l-7-3Z" />
+  </Svg>
+);
+export const IconCrown = (p: P) => (
+  <Svg {...p}>
+    <path d="m4 8 4 4 4-6 4 6 4-4-1.5 10h-13L4 8Z" />
+  </Svg>
+);
+export const IconEye = (p: P) => (
+  <Svg {...p}>
+    <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+    <circle cx="12" cy="12" r="2.5" />
+  </Svg>
+);
+export const IconBell = (p: P) => (
+  <Svg {...p}>
+    <path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16Z" />
+    <path d="M10 20.5a2 2 0 0 0 4 0" />
+  </Svg>
+);
+export const IconCard = (p: P) => (
+  <Svg {...p}>
+    <rect x="3" y="5.5" width="18" height="13" rx="2.5" />
+    <path d="M3 10h18M7 15h3" />
+  </Svg>
+);
+export const IconHome = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 11 12 4l8 7v8a1.5 1.5 0 0 1-1.5 1.5H15v-6h-6v6H5.5A1.5 1.5 0 0 1 4 19v-8Z" />
+  </Svg>
+);
+export const IconBriefcase = (p: P) => (
+  <Svg {...p}>
+    <rect x="3.5" y="7" width="17" height="12.5" rx="2" />
+    <path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M3.5 12.5h17" />
+  </Svg>
+);
+export const IconSend = (p: P) => (
+  <Svg {...p}>
+    <path d="M20.5 3.5 10 14M20.5 3.5 14 20.5l-4-6.5-6.5-4 17-6.5Z" />
+  </Svg>
+);
+export const IconGlobe = (p: P) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M3.5 12h17M12 3.5c2.3 2.4 3.5 5.2 3.5 8.5s-1.2 6.1-3.5 8.5c-2.3-2.4-3.5-5.2-3.5-8.5s1.2-6.1 3.5-8.5Z" />
+  </Svg>
+);
+
+/** The Google Ads mark in its four brand colours (a simple geometric version). */
+export function GoogleAdsMark({ size }: { size?: number }) {
+  return (
+    <svg className="gads-mark" viewBox="0 0 24 24" aria-hidden="true" style={size ? { width: size, height: size } : undefined}>
+      <path d="M9.2 3.6 2.6 15a3.3 3.3 0 1 0 5.7 3.3l6.6-11.4A3.3 3.3 0 0 0 9.2 3.6Z" fill="#FBBC04" />
+      <path d="m14.8 3.6 6.6 11.4a3.3 3.3 0 0 1-5.7 3.3L9.1 6.9a3.3 3.3 0 0 1 5.7-3.3Z" fill="#4285F4" />
+      <circle cx="5.4" cy="16.6" r="3.3" fill="#34A853" />
+    </svg>
+  );
+}
