@@ -502,6 +502,19 @@ async def test_connect_sync_and_sales(client, shopify):
     assert len(cur["daily"]) == 10
     assert cur["previous"]["orders"] == 0
 
+    # Store setting: count test orders too (order 4 is a test order on Nov 21).
+    store_url = f"/api/workspaces/{ws_id}/shopify/stores/{store['id']}"
+    r = await client.put(store_url, json={"include_test_orders": True})
+    assert r.status_code == 200, r.text
+    on = r.json()["stores"][0]
+    assert on["include_test_orders"] is True and on["history_months"] == store["history_months"]
+    assert on["excluded_orders"] == 1 and on["test_orders"] == 1
+    async with tenant_session(await _user_id(client)) as s:
+        out = await sales.summary(s, uuid.UUID(ws_id), date(2026, 11, 15), date(2026, 11, 24))
+    assert out["currencies"][0]["totals"]["orders"] == 3
+    r = await client.put(store_url, json={"include_test_orders": False})
+    assert r.json()["stores"][0]["excluded_orders"] == 2
+
     # Insights: store questions are answered from Shopify, with Google Ads spend.
     from getmatics.metrics import insights, service
 

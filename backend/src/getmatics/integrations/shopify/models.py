@@ -50,6 +50,8 @@ class ShopifyStore(Timestamps, Base):
     history_months: Mapped[int] = mapped_column(Integer, default=6)
     history_done: Mapped[bool] = mapped_column(Boolean, default=False)
     history_from: Mapped[date | None] = mapped_column(Date)
+    # Count Shopify test orders in sales figures (off: real sales only).
+    include_test_orders: Mapped[bool] = mapped_column(Boolean, default=False)
     # Orders updated at or after this time are fetched by the next refresh.
     orders_cursor: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     orders_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

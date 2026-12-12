@@ -725,7 +725,9 @@ function shopifyOut(ws) {
       orders_synced_at: new Date(Date.now() - 11 * 60e3).toISOString(),
       products_synced_at: new Date(Date.now() - 5 * 3600e3).toISOString(),
       orders: importing ? 1840 : SHOP_DAILY.slice(-365).reduce((a, d) => a + d.orders, 0),
-      excluded_orders: importing ? 0 : 3,
+      excluded_orders: importing ? 0 : state.shopifyTestOrders ? 1 : 3,
+      test_orders: importing ? 0 : 2,
+      include_test_orders: !!state.shopifyTestOrders,
       first_order: importing ? addDays(iso(today), -60) : addDays(iso(today), -365),
       last_order: addDays(iso(today), -1),
       products: SHOP_PRODUCTS.length,
@@ -1084,6 +1086,11 @@ async function api(req, res, url) {
     return json(res, connOut(ws));
   }
   if (rest === "/google-ads") return json(res, connOut(ws));
+  if (rest.startsWith("/shopify/stores/") && req.method === "PUT") {
+    const b = await body(req);
+    if (typeof b.include_test_orders === "boolean") state.shopifyTestOrders = b.include_test_orders;
+    return json(res, shopifyOut(ws));
+  }
   if (rest === "/shopify" || rest.startsWith("/shopify/")) return json(res, shopifyOut(ws));
   if (rest === "/sales") return json(res, salesOut(ws, q));
   if (rest === "/google-ads/refresh") {

@@ -117,7 +117,9 @@ Check the figures:
   same currency) ad spend, total ROAS and cost per new customer.
 - Compare with Shopify admin > Analytics > Reports > **Sales over time** for the same
   dates: getmatics net sales = gross sales - discounts - returns, without shipping
-  and taxes, by the store's time zone. Test orders and cancelled orders are left out.
+  and taxes, by the store's time zone. Cancelled orders are left out, and so are test
+  orders unless **Include test orders in sales** is ticked on the store row (handy on a
+  development store, where orders paid with the test gateway are test orders).
 - Estimated profit appears only when at least 90% of units sold have a cost per item.
   A missing cost stays missing; it is never counted as zero.
 - Look at the raw rows if a number differs:

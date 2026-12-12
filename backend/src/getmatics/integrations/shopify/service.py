@@ -109,6 +109,7 @@ class StoreView:
     connected_at: datetime | None
     orders: int
     excluded_orders: int
+    test_orders: int  # not cancelled
     first_order: date | None
     last_order: date | None
     products: int
@@ -147,7 +148,8 @@ async def list_stores(session: AsyncSession, workspace_id: uuid.UUID) -> list[St
                     func.count(),
                     func.min(m.orders.c.order_date),
                     func.max(m.orders.c.order_date),
-                    func.count().filter(m.orders.c.test | m.orders.c.cancelled_at.is_not(None)),
+                    func.count().filter(m.orders.c.cancelled_at.is_not(None)),
+                    func.count().filter(m.orders.c.test & m.orders.c.cancelled_at.is_(None)),
                 ).where(m.orders.c.store_id == s.id)
             )
         ).one()
@@ -170,7 +172,8 @@ async def list_stores(session: AsyncSession, workspace_id: uuid.UUID) -> list[St
                 orders=counts[0],
                 first_order=counts[1],
                 last_order=counts[2],
-                excluded_orders=counts[3],
+                excluded_orders=counts[3] + (0 if s.include_test_orders else counts[4]),
+                test_orders=counts[4],
                 products=products or 0,
                 variants_with_cost=variants[1],
                 variants=variants[0],
@@ -193,12 +196,20 @@ async def get_store(
 
 
 async def update_store(
-    session: AsyncSession, workspace_id: uuid.UUID, store_id: uuid.UUID, history_months: int
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    store_id: uuid.UUID,
+    history_months: int | None = None,
+    include_test_orders: bool | None = None,
 ) -> None:
     await require_manage(session, workspace_id)
     store = await get_store(session, workspace_id, store_id)
     async with system_session() as sys:
         row = await sys.get(m.ShopifyStore, store.id)
+        if include_test_orders is not None:
+            row.include_test_orders = include_test_orders
+        if history_months is None:
+            return
         if history_months > row.history_months:
             # Longer history: export again from the new start (rows are upserted).
             row.history_done = False

@@ -425,6 +425,8 @@ export function DataSources({
   const [syncLabel, syncTone] = summary && summary.state !== "none" ? SYNC_STATE[summary.state] : [label, tone];
   const hasStore = (shop?.stores.length ?? 0) > 0;
   const [storeSales, setStoreSales] = useState<StoreSales | null>(null);
+  // Reload the card's figures when a store's test-order setting changes.
+  const testOrdersKey = shop?.stores.map((s) => s.include_test_orders).join(",") ?? "";
   useEffect(() => {
     if (!hasStore) return;
     // Store orders refresh every 30 minutes, so the card's 30 days run to today.
@@ -432,7 +434,7 @@ export function DataSources({
     start.setDate(start.getDate() - 29);
     const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     api.sales(workspaceId, isoDay(start), isoDay(new Date()), 1).then(setStoreSales).catch(() => setStoreSales(null));
-  }, [workspaceId, hasStore]);
+  }, [workspaceId, hasStore, testOrdersKey]);
   const shopState = hasStore ? SHOPIFY_STATE[shop!.stores[0].sync_state] : null;
 
   return (
