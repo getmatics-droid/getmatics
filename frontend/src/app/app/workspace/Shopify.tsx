@@ -25,7 +25,7 @@ export const SHOPIFY_STATE: Record<ShopifySyncState, [string, Tone]> = {
 export const SHOPIFY_RETURN: Record<string, { title: string; text: string; error: boolean }> = {
   connected: { title: "Shopify store connected", text: "Its order history is importing now. Sales appear on Overview as soon as it is done.", error: false },
   cancelled: { title: "Shopify approval was cancelled", text: "Nothing was changed. Connect again when you are ready.", error: true },
-  address: { title: "That doesn't look like a Shopify store address", text: "Use the store's myshopify.com address, for example your-store.myshopify.com.", error: true },
+  address: { title: "That doesn't look like a Shopify store address", text: "Use the store's myshopify.com address (Shopify admin > Settings > Domains), or paste the admin link admin.shopify.com/store/....", error: true },
   not_set_up: {
     title: "This store isn't set up on this server yet",
     text: "Add the Shopify app's keys for this store to the server settings (see the Shopify setup guide), then try again.",
@@ -298,7 +298,7 @@ export function ShopifySection({
         ) : (
           <div className="empty" style={{ borderTop: "1px solid var(--line)" }}>
             <p className="small muted">
-              Type your store&apos;s address and click Connect. Shopify asks you to approve read access, then you come back here and the import starts.
+              Type your store&apos;s myshopify.com address and click Connect. It can differ from the store name: find it in Shopify admin under Settings &gt; Domains, or paste the admin link (admin.shopify.com/store/&hellip;). Shopify asks you to approve read access, then you come back here and the import starts.
             </p>
           </div>
         )}

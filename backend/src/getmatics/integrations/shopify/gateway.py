@@ -34,10 +34,13 @@ class ReconnectNeeded(ShopifyError):
 
 
 def normalize_shop(value: str) -> str | None:
-    """'My-Store', 'my-store.myshopify.com' or 'https://my-store.myshopify.com/admin'
-    -> 'my-store.myshopify.com'. None if it is not a myshopify.com address."""
+    """'My-Store', 'my-store.myshopify.com', 'https://my-store.myshopify.com/admin' or the
+    admin link 'admin.shopify.com/store/my-store' -> 'my-store.myshopify.com'.
+    None if it is not a myshopify.com address."""
     v = (value or "").strip().lower()
-    v = re.sub(r"^https?://", "", v).split("/")[0]
+    v = re.sub(r"^https?://", "", v)
+    admin = re.match(r"^admin\.shopify\.com/store/([^/?#]+)", v)
+    v = admin.group(1) if admin else v.split("/")[0].split("?")[0]
     if v and "." not in v:
         v += ".myshopify.com"
     return v if SHOP_RE.match(v) else None
