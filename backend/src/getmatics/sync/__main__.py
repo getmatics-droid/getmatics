@@ -7,7 +7,8 @@ python -m getmatics.sync run [--max-minutes 50]
 
 python -m getmatics.sync loop [--poll-seconds 30]
     Keep running: work the queue as jobs appear (e.g. right after a user picks
-    accounts) and plan on schedule. For docker compose locally.
+    accounts) and plan on schedule; step every connected Shopify store (start or
+    check its bulk export). For docker compose locally.
 
 python -m getmatics.sync plan [--mode manual|intraday|daily|weekly]
     Queue jobs now, without running them.
@@ -22,6 +23,8 @@ import logging
 from getmatics.config import get_settings
 from getmatics.db import get_engine
 from getmatics.integrations.google_ads.gateway import GoogleAdsRest
+from getmatics.integrations.shopify import sync as shopify_sync
+from getmatics.integrations.shopify.gateway import ShopifyRest
 from getmatics.logging_setup import configure_logging
 from getmatics.sync import planner
 from getmatics.sync.worker import Worker
@@ -31,15 +34,19 @@ log = logging.getLogger("getmatics.sync")
 
 async def _run(max_minutes: float) -> None:
     await planner.plan_due()
+    await shopify_sync.run_all(ShopifyRest(get_settings()))
     await Worker(GoogleAdsRest(get_settings())).run(max_seconds=max_minutes * 60)
 
 
 async def _loop(poll_seconds: float) -> None:
     worker = Worker(GoogleAdsRest(get_settings()))
+    shopify = ShopifyRest(get_settings())
     log.info("sync loop started", extra={"poll_seconds": poll_seconds})
     while True:
         try:
             await planner.plan_due()
+            # Shopify first: each store takes one short step (start or check an export).
+            await shopify_sync.run_all(shopify)
             await worker.run(max_seconds=600)
         except Exception:  # noqa: BLE001 - keep the loop alive (e.g. database restarting)
             log.exception("sync loop iteration failed")

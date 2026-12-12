@@ -66,6 +66,20 @@ class Settings(BaseSettings):
     # stops for the day at this number (raise it after moving to Basic access).
     google_ads_daily_operation_limit: int = Field(default=2880, ge=1)
 
+    # Shopify app (Shopify Dev Dashboard > Apps > your app > Settings). Stores connect
+    # through OAuth with this app. For pilot stores before Shopify's app review, a
+    # single-store (custom distribution) app per store can be listed in
+    # SHOPIFY_STORE_APPS as "shop.myshopify.com=client_id:client_secret" entries,
+    # separated by commas. Those stores use their own app; all others use this one.
+    shopify_client_id: str = ""
+    shopify_client_secret: SecretStr = SecretStr("")
+    shopify_store_apps: SecretStr = SecretStr("")
+    shopify_api_version: str = "2026-10"
+    # Level 1 data only: no customer names, emails, phone numbers or addresses.
+    shopify_scopes: str = "read_orders,read_all_orders,read_products,read_inventory,read_customers"
+    # How often changed orders are fetched once the history is in.
+    shopify_order_refresh_minutes: int = Field(default=30, ge=5)
+
     # Fernet key(s) that encrypt Google refresh tokens at rest. Comma-separated: the
     # first one encrypts, all of them decrypt (for key rotation). Generate with:
     #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
@@ -148,6 +162,28 @@ class Settings(BaseSettings):
     @property
     def google_ads_configured(self) -> bool:
         return not self.google_ads_missing_settings
+
+    @property
+    def shopify_callback_url(self) -> str:
+        return self.app_base_url.rstrip("/") + "/integrations/shopify/callback"
+
+    @property
+    def shopify_missing_settings(self) -> list[str]:
+        """Names (never values) of the settings Shopify still needs."""
+        has_app = bool(self.shopify_client_id.strip()) and bool(
+            self.shopify_client_secret.get_secret_value().strip()
+        )
+        has_store_apps = bool(self.shopify_store_apps.get_secret_value().strip())
+        missing = []
+        if not has_app and not has_store_apps:
+            missing += ["SHOPIFY_CLIENT_ID", "SHOPIFY_CLIENT_SECRET"]
+        if not self.credentials_encryption_key.get_secret_value().strip():
+            missing.append("CREDENTIALS_ENCRYPTION_KEY")
+        return missing
+
+    @property
+    def shopify_configured(self) -> bool:
+        return not self.shopify_missing_settings
 
 
 @lru_cache

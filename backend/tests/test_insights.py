@@ -90,14 +90,15 @@ async def test_questions_follow_connected_sources_and_priority(client, ws):  # n
     ranks = [insights.SEVERITY.index(q["priority"]) for q in out["questions"] if q["answer"]]
     assert ranks == sorted(ranks)
 
-    # Connecting Shopify (simulated) makes partial answers complete and lights up
-    # Shopify-only questions as needing that integration's data.
+    # Connecting Shopify (simulated, without store figures) lights up Shopify-only
+    # questions as needing that integration's data. Answers that don't include store
+    # figures stay partial (see test_shopify for the real thing).
     _, inputs = await _insights(client, ws)
     inputs["connected"] = ["google_ads", "shopify"]
     more = {q["id"]: q for q in insights.build(inputs)["questions"]}
     # Shopify isn't read yet, so its questions stay unanswered instead of empty.
     assert more["cac"]["status"] == "unavailable" and more["cac"]["answer"] is None
-    assert more["mobile_sales"]["status"] == "answered"
+    assert more["mobile_sales"]["status"] == "partial"
     assert more["profit"]["missing"] == ["product_costs"]
 
 
