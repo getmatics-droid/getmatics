@@ -59,6 +59,10 @@ def _sign(params: dict[str, str], secret: str = SECRET) -> dict[str, str]:
 
 def test_normalize_shop():
     assert normalize_shop("My-Store") == "my-store.myshopify.com"
+    assert normalize_shop("https://admin.shopify.com/store/ab12cd-3x/settings") == (
+        "ab12cd-3x.myshopify.com"
+    )
+    assert normalize_shop("admin.shopify.com/store/ab12cd-3x?x=1") == "ab12cd-3x.myshopify.com"
     assert normalize_shop("https://my-store.myshopify.com/admin") == "my-store.myshopify.com"
     assert normalize_shop("evil.com") is None
     assert normalize_shop("a.myshopify.com.evil.com") is None
@@ -442,6 +446,7 @@ async def test_connect_sync_and_sales(client, shopify):
     store = (await client.get(f"/api/workspaces/{ws_id}/shopify")).json()["stores"][0]
     assert store["name"] == "Test Store" and store["currency_code"] == "USD"
     assert store["orders"] == 5 and store["variants_with_cost"] == 2
+    assert store["excluded_orders"] == 2
     assert store["customers_count"] == 42
 
     # Ad spend of 50 USD in the period, via a Google Ads account in the same workspace.

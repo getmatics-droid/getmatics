@@ -725,6 +725,7 @@ function shopifyOut(ws) {
       orders_synced_at: new Date(Date.now() - 11 * 60e3).toISOString(),
       products_synced_at: new Date(Date.now() - 5 * 3600e3).toISOString(),
       orders: importing ? 1840 : SHOP_DAILY.slice(-365).reduce((a, d) => a + d.orders, 0),
+      excluded_orders: importing ? 0 : 3,
       first_order: importing ? addDays(iso(today), -60) : addDays(iso(today), -365),
       last_order: addDays(iso(today), -1),
       products: SHOP_PRODUCTS.length,

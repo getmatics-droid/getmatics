@@ -211,6 +211,8 @@ class StoreOut(BaseModel):
     orders_synced_at: datetime | None
     products_synced_at: datetime | None
     orders: int
+    # Test or cancelled orders: imported but not counted in sales figures.
+    excluded_orders: int
     first_order: date | None
     last_order: date | None
     products: int
@@ -251,6 +253,7 @@ def _out(v: service.StoreView, internal: bool) -> StoreOut:
         orders_synced_at=s.orders_synced_at,
         products_synced_at=s.products_synced_at,
         orders=v.orders,
+        excluded_orders=v.excluded_orders,
         first_order=v.first_order,
         last_order=v.last_order,
         products=v.products,
