@@ -2074,7 +2074,7 @@ def _chg(now: float | None, before: float | None) -> float | None:
 def _store_line(f: _Fmt, b: dict[str, Any]) -> str:
     t, p = b["totals"], b["previous"]
     return (
-        f"Store: {f.money(t['net_sales'])} net sales from {t['orders']} orders "
+        f"Store: {f.money(t['net_sales'])} net sales from {f.num(t['orders'])} orders "
         f"({f.change(_chg(t['net_sales'], p['net_sales']))} vs {b['previous_start']} to "
         f"{b['previous_end']})."
     )
@@ -2101,7 +2101,7 @@ def _store_answer(q: Q, ctx: _Ctx) -> dict[str, Any]:
         b = store["last_month"]
         lt, lp = b["totals"], b["previous"]
         ans = (
-            f"{f.money(lt['net_sales'])} net sales from {lt['orders']} orders "
+            f"{f.money(lt['net_sales'])} net sales from {f.num(lt['orders'])} orders "
             f"({b['start']} to {b['end']})"
             f"{_vs(_chg(lt['net_sales'], lp['net_sales']), 'on the month before')}."
         )
@@ -2120,7 +2120,7 @@ def _store_answer(q: Q, ctx: _Ctx) -> dict[str, Any]:
         ch = _chg(mt["net_sales"], mp["net_sales"])
         ans = (
             f"This month so far ({b['start']} to {b['end']}): {f.money(mt['net_sales'])} net "
-            f"sales from {mt['orders']} orders, against {f.money(mp['net_sales'])} in the same "
+            f"sales from {f.num(mt['orders'])} orders, against {f.money(mp['net_sales'])} in the same "
             f"days of last month ({f.change(ch)})."
         )
         details = [
@@ -2136,7 +2136,7 @@ def _store_answer(q: Q, ctx: _Ctx) -> dict[str, Any]:
     elif qid == "aov":
         if t["orders"]:
             ans = (
-                f"{f.money(t['average_order_value'])} per order across {t['orders']} orders "
+                f"{f.money(t['average_order_value'])} per order across {f.num(t['orders'])} orders "
                 f"(after discounts, before shipping and tax)"
                 f"{_vs(_chg(t['average_order_value'], prev['average_order_value']), 'on the period before')}."
             )
@@ -2147,12 +2147,12 @@ def _store_answer(q: Q, ctx: _Ctx) -> dict[str, Any]:
         days = [d for d in per["daily"] if d["orders"]]
         if days:
             best = max(days, key=lambda d: d["net_sales"])
-            ans = f"{best['date']}: {f.money(best['net_sales'])} net sales from {best['orders']} orders."
+            ans = f"{best['date']}: {f.money(best['net_sales'])} net sales from {f.num(best['orders'])} orders."
             details = [
                 {
                     "label": d["date"],
                     "value": f.money(d["net_sales"]),
-                    "sub": f"{d['orders']} orders",
+                    "sub": f"{f.num(d['orders'])} orders",
                 }
                 for d in sorted(days, key=lambda d: -d["net_sales"])[:5]
             ]
@@ -2193,7 +2193,7 @@ def _store_answer(q: Q, ctx: _Ctx) -> dict[str, Any]:
         if bl.get("cost_per_new_customer") is not None:
             ans = (
                 f"{f.money(bl['cost_per_new_customer'])} of Google Ads spend per new customer "
-                f"({t['new_customers']} new customers, {f.money(bl['ad_spend'])} spend). "
+                f"({f.num(t['new_customers'])} new customers, {f.money(bl['ad_spend'])} spend). "
                 "All new customers are counted, whatever brought them."
             )
             details = [
@@ -2255,7 +2255,7 @@ def _store_answer(q: Q, ctx: _Ctx) -> dict[str, Any]:
     elif qid == "returning_customers":
         if t["customers"]:
             ans = (
-                f"{t['returning_customers']} of {t['customers']} customers had bought before; "
+                f"{f.num(t['returning_customers'])} of {f.num(t['customers'])} customers had bought before; "
                 f"{f.pct(t['returning_order_share'])} of orders came from returning customers. "
                 "Based on the order history getmatics has imported."
             )

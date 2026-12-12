@@ -5,6 +5,8 @@
 //
 //   npm run build && node dev/demo-server.mjs           # starts at onboarding (new user)
 //   DEMO=ready node dev/demo-server.mjs                  # starts with imported data
+//   DEMO=ready DEMO_SHOPIFY=1 node dev/demo-server.mjs   # ... plus a connected Shopify store
+//   (DEMO_SHOPIFY=importing: the store's history is still importing)
 //   open http://localhost:4000
 //
 // Development only. Nothing here is used by the real app.
@@ -654,10 +656,241 @@ function targetsForInsights(ws, currency) {
   };
 }
 
+// ---------- Shopify (DEMO_SHOPIFY=1 | importing) ----------
+
+const SHOP_PRODUCTS = [
+  // title, price, unit cost (null = no cost per item in Shopify), popularity
+  ["Trailblazer Hiking Boots", 149, 62, 9],
+  ["Summit 2-Person Tent", 289, 131, 5],
+  ["Ridge Down Jacket", 219, 88, 6],
+  ["Merino Trail Socks (3 pack)", 32, 9, 14],
+  ["Alpine 45L Backpack", 179, 74, 5],
+  ["Basecamp Sleeping Bag", 159, 66, 4],
+  ["Titanium Camp Mug", 29, 8, 8],
+  ["Trekking Poles (pair)", 89, null, 4],
+  ["Headlamp 400", 45, 14, 7],
+  ["Packable Rain Shell", 129, 51, 5],
+];
+const SHOP_DAILY = []; // { date, orders, gross, discounts, refunds, newC, retC, lines: {i: [units, net]} }
+{
+  let sd = 11;
+  const r = () => ((sd = (sd * 16807) % 2147483647) - 1) / 2147483646;
+  const weights = SHOP_PRODUCTS.reduce((a, p) => a + p[3], 0);
+  for (let i = HISTORY_DAYS; i >= 1; i--) {
+    const date = addDays(iso(today), -i);
+    const dow = new Date(date + "T00:00:00Z").getUTCDay();
+    const weekly = [0.9, 1.0, 1.04, 1.02, 1.0, 1.08, 0.96][dow];
+    const growth = 0.75 + 0.3 * ((HISTORY_DAYS - i) / HISTORY_DAYS);
+    const orders = Math.round(34 * weekly * growth * (0.8 + r() * 0.4));
+    const lines = {};
+    let gross = 0;
+    for (let o = 0; o < orders; o++) {
+      const items = 1 + Math.floor(r() * 2.2);
+      for (let k = 0; k < items; k++) {
+        let pick = r() * weights;
+        let idx = 0;
+        while (pick > SHOP_PRODUCTS[idx][3]) pick -= SHOP_PRODUCTS[idx++][3];
+        const price = SHOP_PRODUCTS[idx][1];
+        lines[idx] ??= [0, 0];
+        lines[idx][0] += 1;
+        lines[idx][1] += price * 0.93;
+        gross += price;
+      }
+    }
+    const discounts = Math.round(gross * 0.07 * 100) / 100;
+    const refunds = Math.round(gross * (0.02 + r() * 0.04) * 100) / 100;
+    const newC = Math.round(orders * (0.58 + r() * 0.1));
+    SHOP_DAILY.push({ date, orders, gross: Math.round(gross * 100) / 100, discounts, refunds, newC, retC: orders - newC, lines });
+  }
+}
+const SHOPIFY_DEMO = process.env.DEMO_SHOPIFY ?? "";
+
+function shopifyOut(ws) {
+  const stores = [];
+  if (SHOPIFY_DEMO && state.workspaces[ws]) {
+    const importing = SHOPIFY_DEMO === "importing";
+    stores.push({
+      id: "store1",
+      shop_domain: "northwind-outdoor.myshopify.com",
+      name: "Northwind Outdoor",
+      currency_code: "USD",
+      time_zone: "America/New_York",
+      status: "connected",
+      sync_state: importing ? "importing_history" : "up_to_date",
+      last_error: null,
+      connected_at: addDays(iso(today), -12) + "T10:02:00Z",
+      history_months: 12,
+      history_done: !importing,
+      history_from: addDays(iso(today), -365),
+      orders_synced_at: new Date(Date.now() - 11 * 60e3).toISOString(),
+      products_synced_at: new Date(Date.now() - 5 * 3600e3).toISOString(),
+      orders: importing ? 1840 : SHOP_DAILY.slice(-365).reduce((a, d) => a + d.orders, 0),
+      first_order: importing ? addDays(iso(today), -60) : addDays(iso(today), -365),
+      last_order: addDays(iso(today), -1),
+      products: SHOP_PRODUCTS.length,
+      variants: 46,
+      variants_with_cost: 43,
+      customers_count: 9214,
+    });
+  }
+  return { workspace_id: ws, configured: true, missing_settings: [], can_manage: true, can_delete_data: true, max_history_months: 48, stores };
+}
+
+function storeTotals(start, end) {
+  const days = SHOP_DAILY.filter((d) => d.date >= start && d.date <= end);
+  const t = { orders: 0, gross_sales: 0, discounts: 0, refunds: 0, new_customers: 0, returning_customers: 0 };
+  const lines = {};
+  for (const d of days) {
+    t.orders += d.orders;
+    t.gross_sales += d.gross;
+    t.discounts += d.discounts;
+    t.refunds += d.refunds;
+    t.new_customers += d.newC;
+    t.returning_customers += d.retC;
+    for (const [i, [u, n]] of Object.entries(d.lines)) {
+      lines[i] ??= [0, 0];
+      lines[i][0] += u;
+      lines[i][1] += n;
+    }
+  }
+  const r2 = (v) => Math.round(v * 100) / 100;
+  let cost = 0;
+  let costedNet = 0;
+  let net = 0;
+  for (const [i, [u, n]] of Object.entries(lines)) {
+    net += n;
+    if (SHOP_PRODUCTS[i][2] != null) {
+      cost += u * SHOP_PRODUCTS[i][2];
+      costedNet += n;
+    }
+  }
+  const retCustomers = Math.round(t.returning_customers * 0.8);
+  return {
+    totals: {
+      orders: t.orders,
+      gross_sales: r2(t.gross_sales),
+      discounts: r2(t.discounts),
+      refunds: r2(t.refunds),
+      net_sales: r2(t.gross_sales - t.discounts - t.refunds),
+      shipping: r2(t.orders * 6.4),
+      tax: r2((t.gross_sales - t.discounts) * 0.07),
+      average_order_value: t.orders ? r2((t.gross_sales - t.discounts) / t.orders) : null,
+      units: Object.values(lines).reduce((a, [u]) => a + u, 0),
+      customers: t.new_customers + retCustomers,
+      new_customers: t.new_customers,
+      returning_customers: retCustomers,
+      returning_order_share: t.orders ? Math.round((t.returning_customers / t.orders) * 10000) / 10000 : null,
+      product_cost: r2(cost),
+      cost_coverage: net ? Math.round((costedNet / net) * 10000) / 10000 : null,
+    },
+    lines,
+  };
+}
+
+function spendBetween(ws, start, end) {
+  return Math.round(scope(ws, { start, end }).rows(start, end).reduce((a, f) => a + f.cost, 0) * 100) / 100;
+}
+
+function blendedOf(t, spend) {
+  const r2 = (v) => (v == null ? null : Math.round(v * 100) / 100);
+  const ok = (t.cost_coverage ?? 0) >= 0.9;
+  const profit = ok ? r2(t.net_sales - t.product_cost - (spend || 0)) : null;
+  return {
+    ad_spend: spend || null,
+    total_roas: spend ? r2(t.net_sales / spend) : null,
+    cost_per_new_customer: spend && t.new_customers ? r2(spend / t.new_customers) : null,
+    ad_spend_share_of_sales: spend && t.net_sales ? Math.round((spend / t.net_sales) * 10000) / 10000 : null,
+    estimated_profit: profit,
+    estimated_margin: profit != null && t.net_sales ? Math.round((profit / t.net_sales) * 10000) / 10000 : null,
+  };
+}
+
+function topProducts(lines, limit, sort = "net_sales") {
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const rows = Object.entries(lines).map(([i, [u, n]]) => {
+    const [title, , unitCost] = SHOP_PRODUCTS[i];
+    const cost = unitCost == null ? null : u * unitCost;
+    const profit = cost == null ? null : n - cost;
+    return { product: title, units: u, orders: Math.round(u * 0.9), net_sales: r2(n), product_cost: cost == null ? null : r2(cost), gross_profit: profit == null ? null : r2(profit), margin: profit == null ? null : Math.round((profit / n) * 10000) / 10000, cost_known: cost != null };
+  });
+  const key = sort === "units" ? "units" : sort === "profit" ? "gross_profit" : "net_sales";
+  return rows.sort((a, b) => (b[key] ?? -1e12) - (a[key] ?? -1e12)).slice(0, limit);
+}
+
+function salesOut(ws, q) {
+  const yesterday = addDays(iso(today), -1);
+  const end = q.end ?? yesterday;
+  const start = q.start ?? addDays(end, -29);
+  const days = Math.round((Date.parse(end) - Date.parse(start)) / DAY) + 1;
+  const ps = addDays(start, -days);
+  const pe = addDays(start, -1);
+  const store = shopifyOut(ws).stores[0];
+  const base = { period: { start, end }, previous_period: { start: ps, end: pe }, source: "Shopify (orders, refunds and product costs as recorded in the store)", connected: !!store, stores: [], currencies: [], warnings: [] };
+  if (!store) return { ...base, warnings: ["No Shopify store is connected to this workspace."] };
+  base.stores = [{ name: store.name, currency: "USD", status: "connected", history_complete: store.history_done, last_synced_at: store.orders_synced_at, customers_count: store.customers_count }];
+  if (!store.history_done) base.warnings.push("The store's order history is still importing; figures may be incomplete.");
+  const cur = storeTotals(start, end);
+  const prev = storeTotals(ps, pe);
+  const spend = spendBetween(ws, start, end);
+  const prevSpend = spendBetween(ws, ps, pe);
+  const daily = [];
+  for (let d = start; d <= end; d = addDays(d, 1)) {
+    const x = SHOP_DAILY.find((r) => r.date === d);
+    daily.push({ date: d, orders: x?.orders ?? 0, net_sales: x ? Math.round((x.gross - x.discounts - x.refunds) * 100) / 100 : 0, refunds: x?.refunds ?? 0, ad_spend: spendBetween(ws, d, d) });
+  }
+  const channels = [
+    ["google / cpc", 0.38],
+    ["direct", 0.21],
+    ["google", 0.14],
+    ["klaviyo / email", 0.11],
+    ["instagram", 0.08],
+    ["facebook / paid", 0.05],
+    ["pos", 0.03],
+  ].map(([source, share]) => ({ source, orders: Math.round(cur.totals.orders * share), sales: Math.round(cur.totals.gross_sales * 0.93 * share * 100) / 100 }));
+  base.currencies.push({
+    currency: "USD",
+    totals: cur.totals,
+    previous: prev.totals,
+    blended: blendedOf(cur.totals, spend),
+    previous_blended: blendedOf(prev.totals, prevSpend),
+    top_products: topProducts(cur.lines, Number(q.products ?? 10)),
+    channels,
+    daily,
+  });
+  return base;
+}
+
+function storeInsightInputs(ws, q, s) {
+  if (!shopifyOut(ws).stores.length) return null;
+  const sales = salesOut(ws, q);
+  const cur = sales.currencies[0];
+  const yesterday = addDays(iso(today), -1);
+  const monthStart = yesterday.slice(0, 8) + "01";
+  const lmEnd = addDays(monthStart, -1);
+  const lmStart = lmEnd.slice(0, 8) + "01";
+  const backMonth = (d) => { const p = addDays(d.slice(0, 8) + "01", -1); return p.slice(0, 8) + String(Math.min(Number(d.slice(8)), Number(p.slice(8)))).padStart(2, "0"); };
+  const block = (start, end, ps, pe) => ({ start, end, previous_start: ps, previous_end: pe, totals: storeTotals(start, end).totals, previous: storeTotals(ps, pe).totals });
+  const lines = storeTotals(sales.period.start, sales.period.end).lines;
+  return {
+    currency: "USD",
+    costs_known: (cur.totals.cost_coverage ?? 0) >= 0.9,
+    period: { totals: cur.totals, previous: cur.previous, blended: cur.blended, previous_blended: cur.previous_blended, daily: cur.daily, top_products: cur.top_products, profitable_products: topProducts(lines, 10, "profit") },
+    last_month: block(lmStart, lmEnd, addDays(lmStart, -1).slice(0, 8) + "01", addDays(lmStart, -1)),
+    month_to_date: block(monthStart, yesterday, backMonth(monthStart), backMonth(yesterday)),
+    last_7_days: block(addDays(yesterday, -6), yesterday, addDays(yesterday, -13), addDays(yesterday, -7)),
+    warnings: sales.warnings,
+  };
+}
+
 function insightInputs(ws, q) {
   const sc = scope(ws, q);
   const s = summary(sc);
   const base = { currency: "USD", period: s.period, previous_period: s.previous_period, totals: s.totals, accounts: sc.accounts.length, mixed_currency: false, last_activity: s.last_activity, connected: ["google_ads"], today: iso(today), targets: targetsForInsights(ws, "USD"), sync: { failed_reports: [], connection: "connected" } };
+  const store = storeInsightInputs(ws, q, s);
+  if (store) {
+    base.store = store;
+    base.connected = ["google_ads", "shopify", ...(store.costs_known ? ["product_costs"] : [])];
+  }
   if (!s.totals) return base;
   const at = (start, end) => scope(ws, { ...q, start, end });
   const all = { limit: "200" };
@@ -850,6 +1083,8 @@ async function api(req, res, url) {
     return json(res, connOut(ws));
   }
   if (rest === "/google-ads") return json(res, connOut(ws));
+  if (rest === "/shopify" || rest.startsWith("/shopify/")) return json(res, shopifyOut(ws));
+  if (rest === "/sales") return json(res, salesOut(ws, q));
   if (rest === "/google-ads/refresh") {
     state.conns[ws].accounts_refreshed_at = new Date().toISOString();
     return json(res, connOut(ws));
@@ -951,6 +1186,10 @@ createServer(async (req, res) => {
       return redirect(res, "/");
     }
     if (signedOut && url.pathname.startsWith("/api/")) return json(res, { detail: "Not signed in" }, 401);
+    if (url.pathname === "/integrations/shopify/connect") {
+      const ws = url.searchParams.get("workspace_id");
+      return redirect(res, `/app/workspace/?id=${ws}&tab=data&shopify_error=not_set_up#shopify`);
+    }
     if (url.pathname === "/integrations/google-ads/connect") {
       const ws = url.searchParams.get("workspace_id");
       for (const w of orgOf(ws).workspaces) Object.assign(state.conns[w], { status: "connected", google_email: "ads@northwind.example", connected_at: new Date().toISOString(), accounts_refreshed_at: new Date().toISOString() });

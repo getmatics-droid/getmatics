@@ -473,4 +473,10 @@ async def run_all(gateway: ShopifyGateway) -> dict[str, str]:
         except Exception:  # noqa: BLE001 - one store's failure must not stop the others
             log.exception("shopify sync step failed", extra={"store_id": str(store_id)})
             results[str(store_id)] = "crashed"
+            continue
+        if results[str(store_id)] not in ("idle", "waiting"):
+            log.info(
+                "shopify sync step",
+                extra={"store_id": str(store_id), "result": results[str(store_id)]},
+            )
     return results

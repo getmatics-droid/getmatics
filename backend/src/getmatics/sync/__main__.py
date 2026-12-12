@@ -12,6 +12,10 @@ python -m getmatics.sync loop [--poll-seconds 30]
 
 python -m getmatics.sync plan [--mode manual|intraday|daily|weekly]
     Queue jobs now, without running them.
+
+python -m getmatics.sync shopify [--max-minutes 15]
+    Sync every connected Shopify store now and print each step, until every store
+    is up to date (for testing from the terminal).
 """
 
 from __future__ import annotations
@@ -53,10 +57,33 @@ async def _loop(poll_seconds: float) -> None:
         await asyncio.sleep(poll_seconds)
 
 
+async def _shopify(max_minutes: float) -> None:
+    import time
+
+    gateway = ShopifyRest(get_settings())
+    stop = time.monotonic() + max_minutes * 60
+    while True:
+        results = await shopify_sync.run_all(gateway)
+        if not results:
+            print("No connected Shopify store.")
+            return
+        for store_id, result in results.items():
+            print(f"{store_id}: {result}", flush=True)
+        if all(r in ("idle", "reconnect", "not_connected") for r in results.values()):
+            print("Every store is up to date.")
+            return
+        if time.monotonic() > stop:
+            print("Stopped: time is up (the sync loop will carry on).")
+            return
+        await asyncio.sleep(5)
+
+
 async def _main(args: argparse.Namespace) -> None:
     try:
         if args.command == "run":
             await _run(args.max_minutes)
+        elif args.command == "shopify":
+            await _shopify(args.max_minutes)
         elif args.command == "loop":
             await _loop(args.poll_seconds)
         else:
@@ -74,10 +101,12 @@ def main() -> None:
     run.add_argument("--max-minutes", type=float, default=50)
     loop = sub.add_parser("loop")
     loop.add_argument("--poll-seconds", type=float, default=30)
+    shop = sub.add_parser("shopify")
+    shop.add_argument("--max-minutes", type=float, default=15)
     plan = sub.add_parser("plan")
     plan.add_argument("--mode", choices=sorted(planner.MODES), default="manual")
     args = parser.parse_args()
-    if settings.google_ads_missing_settings:
+    if settings.google_ads_missing_settings and args.command != "shopify":
         log.warning(
             "Google Ads settings missing; nothing can sync",
             extra={"missing": settings.google_ads_missing_settings},
