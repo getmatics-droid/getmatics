@@ -446,6 +446,7 @@ async def test_connect_sync_and_sales(client, shopify):
     store = (await client.get(f"/api/workspaces/{ws_id}/shopify")).json()["stores"][0]
     assert store["name"] == "Test Store" and store["currency_code"] == "USD"
     assert store["orders"] == 5 and store["variants_with_cost"] == 2
+    assert store["excluded_orders"] == 2
     assert store["customers_count"] == 42
 
     # Ad spend of 50 USD in the period, via a Google Ads account in the same workspace.

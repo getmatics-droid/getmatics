@@ -427,8 +427,11 @@ export function DataSources({
   const [storeSales, setStoreSales] = useState<StoreSales | null>(null);
   useEffect(() => {
     if (!hasStore) return;
-    const r = presetRange("last30");
-    api.sales(workspaceId, r.start, r.end, 1).then(setStoreSales).catch(() => setStoreSales(null));
+    // Store orders refresh every 30 minutes, so the card's 30 days run to today.
+    const start = new Date();
+    start.setDate(start.getDate() - 29);
+    const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    api.sales(workspaceId, isoDay(start), isoDay(new Date()), 1).then(setStoreSales).catch(() => setStoreSales(null));
   }, [workspaceId, hasStore]);
   const shopState = hasStore ? SHOPIFY_STATE[shop!.stores[0].sync_state] : null;
 
@@ -801,7 +804,8 @@ function IntegrationHealth({
   connected: boolean;
   shopify: { label: string; tone: Tone; connected: boolean } | null;
 }) {
-  const total = SOURCES.length;
+  // Planned sources can't be connected yet, so they don't count towards the total.
+  const total = SOURCES.filter((s) => s.status !== "planned").length;
   const n = (connected ? 1 : 0) + (shopify?.connected ? 1 : 0);
   const r = 52;
   const c = 2 * Math.PI * r;

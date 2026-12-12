@@ -82,6 +82,9 @@ function StoreRow({
             {store.first_order ? ` · ${fmtDay(store.first_order, true)} – ${fmtDay(store.last_order, true)}` : ""}
           </div>
           <div className="xsmall muted">
+            {store.excluded_orders > 0
+              ? `${num(store.excluded_orders)} test or cancelled order${store.excluded_orders === 1 ? "" : "s"} not counted in sales · `
+              : ""}
             {historyLabel(store.history_months)} of history · {costCoverage(store)}
           </div>
         </div>

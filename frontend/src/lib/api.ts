@@ -343,6 +343,8 @@ export interface ShopifyStore {
   orders_synced_at: string | null;
   products_synced_at: string | null;
   orders: number;
+  /** Test or cancelled orders: imported but left out of sales figures. */
+  excluded_orders: number;
   first_order: string | null;
   last_order: string | null;
   products: number;

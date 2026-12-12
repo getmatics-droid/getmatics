@@ -108,6 +108,7 @@ class StoreView:
     connection_error: str | None
     connected_at: datetime | None
     orders: int
+    excluded_orders: int
     first_order: date | None
     last_order: date | None
     products: int
@@ -146,6 +147,7 @@ async def list_stores(session: AsyncSession, workspace_id: uuid.UUID) -> list[St
                     func.count(),
                     func.min(m.orders.c.order_date),
                     func.max(m.orders.c.order_date),
+                    func.count().filter(m.orders.c.test | m.orders.c.cancelled_at.is_not(None)),
                 ).where(m.orders.c.store_id == s.id)
             )
         ).one()
@@ -168,6 +170,7 @@ async def list_stores(session: AsyncSession, workspace_id: uuid.UUID) -> list[St
                 orders=counts[0],
                 first_order=counts[1],
                 last_order=counts[2],
+                excluded_orders=counts[3],
                 products=products or 0,
                 variants_with_cost=variants[1],
                 variants=variants[0],
