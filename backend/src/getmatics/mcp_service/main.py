@@ -36,25 +36,31 @@ from getmatics.tenancy import permissions
 from getmatics.tenancy.models import Workspace
 
 INSTRUCTIONS = """\
-getmatics answers questions about the user's Google Ads performance from data it has
-imported for one workspace. All tools are read-only.
+getmatics answers questions about the user's Google Ads performance and, when a
+Shopify store is connected, the store's sales, from data it has imported for one
+workspace. All tools are read-only.
 
-- Money is in each account's own currency. When accounts use different currencies,
+- Money is in each account's or store's own currency. When currencies differ,
   totals are given per currency; never add them together.
-- Conversions and conversion value are Google-reported (platform figures), not
-  verified sales. ROAS = conversion value / spend.
-- Use the platform terms. Never call conversions "sales" or "orders", conversion
-  value "revenue", cost per conversion "CAC", value per conversion "AOV", or ROAS
-  "profit". A conversion may be a lead, a sign-up or a page view, depending on the
-  conversion action.
-- Questions about sales, revenue, profit, margin, customers or CAC need store or
-  CRM data (for example Shopify), which is not connected yet. Say so, then answer
+- Google Ads conversions and conversion value are Google-reported (platform figures),
+  not verified sales. ROAS = conversion value / spend.
+- For Google Ads figures use the platform terms: never call conversions "sales" or
+  "orders", conversion value "revenue", cost per conversion "CAC", value per
+  conversion "AOV", or ROAS "profit". A conversion may be a lead, a sign-up or a page
+  view, depending on the conversion action.
+- Sales, orders, revenue, average order value, customers, ad spend per new customer
+  and profit come from the Shopify store: use get_store_sales and get_top_products.
+  "Total ROAS" there is store net sales / Google Ads spend (all sales, whatever
+  brought them). Estimated profit = net sales - product cost - Google Ads spend; say
+  that other costs are not included. If no store is connected, say so, then answer
   with the closest Google Ads metric and name it correctly.
-- Dates are in each account's time zone. Without dates, answers cover the last 30
-  complete days. get_account_overview gives today's date and the dates that have data.
-- Every answer has data_quality and warnings (for example recent days whose
-  conversions may still change, or days not imported yet). Mention them when they
-  affect the answer, and always say which period the figures cover.
+- Dates are in each account's or store's time zone. Without dates, answers cover the
+  last 30 complete days. get_account_overview gives today's date and the dates that
+  have data.
+- Every answer has data quality notes or warnings (for example recent days whose
+  conversions may still change, history still importing, or products without a
+  cost). Mention them when they affect the answer, and always say which period the
+  figures cover.
 """
 
 
@@ -109,7 +115,7 @@ def build_server() -> MCPServer:
         mcp = MCPServer(
             name="getmatics",
             title="getmatics",
-            description="Ask about your Google Ads performance.",
+            description="Ask about your Google Ads performance and Shopify store sales.",
             instructions=INSTRUCTIONS,
             website_url=settings.oauth_issuer,
             version=__version__,

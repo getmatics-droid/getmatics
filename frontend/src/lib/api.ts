@@ -323,6 +323,103 @@ export interface AiConnections {
   connections: AiConnection[];
 }
 
+// ---------- Shopify (backend getmatics/integrations/shopify, metrics/sales.py) ----------
+
+export type ShopifySyncState = "importing_history" | "refreshing" | "up_to_date" | "needs_attention" | "needs_reconnect" | "error" | "disconnected";
+
+export interface ShopifyStore {
+  id: string;
+  shop_domain: string;
+  name: string | null;
+  currency_code: string | null;
+  time_zone: string | null;
+  status: "connected" | "needs_reconnect" | "error" | "disconnected";
+  sync_state: ShopifySyncState;
+  last_error: string | null;
+  connected_at: string | null;
+  history_months: number;
+  history_done: boolean;
+  history_from: string | null;
+  orders_synced_at: string | null;
+  products_synced_at: string | null;
+  orders: number;
+  first_order: string | null;
+  last_order: string | null;
+  products: number;
+  variants: number;
+  variants_with_cost: number;
+  customers_count: number | null;
+}
+
+export interface ShopifyConnection {
+  workspace_id: string;
+  configured: boolean;
+  missing_settings: string[];
+  can_manage: boolean;
+  can_delete_data: boolean;
+  max_history_months: number;
+  stores: ShopifyStore[];
+}
+
+export interface StoreTotals {
+  orders: number;
+  gross_sales: number;
+  discounts: number;
+  refunds: number;
+  net_sales: number;
+  shipping: number;
+  tax: number;
+  average_order_value: number | null;
+  units: number;
+  customers: number;
+  new_customers: number;
+  returning_customers: number;
+  returning_order_share: number | null;
+  product_cost: number | null;
+  cost_coverage: number | null;
+}
+
+export interface StoreBlended {
+  ad_spend: number | null;
+  total_roas: number | null;
+  cost_per_new_customer: number | null;
+  ad_spend_share_of_sales: number | null;
+  estimated_profit: number | null;
+  estimated_margin?: number | null;
+}
+
+export interface StoreProduct {
+  product: string;
+  units: number;
+  orders: number;
+  net_sales: number;
+  product_cost: number | null;
+  gross_profit: number | null;
+  margin: number | null;
+  cost_known: boolean;
+}
+
+export interface StoreSalesCurrency {
+  currency: string;
+  totals: StoreTotals;
+  previous: StoreTotals;
+  blended: StoreBlended;
+  previous_blended: StoreBlended;
+  top_products: StoreProduct[];
+  channels: { source: string; orders: number; sales: number }[];
+  daily?: { date: string; orders: number; net_sales: number; refunds: number; ad_spend: number }[];
+}
+
+export interface StoreSales {
+  period: { start: string; end: string };
+  previous_period: { start: string; end: string };
+  source: string;
+  connected: boolean;
+  stores: { name: string; currency: string | null; status: string; history_complete: boolean; last_synced_at: string | null; customers_count: number | null }[];
+  currencies: StoreSalesCurrency[];
+  warnings: string[];
+}
+
 export class NotSignedIn extends Error {}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -506,6 +603,25 @@ export const api = {
     }),
   googleAdsConnectUrl: (workspaceId: string) =>
     `/integrations/google-ads/connect?workspace_id=${encodeURIComponent(workspaceId)}`,
+  shopify: (workspaceId: string) => request<ShopifyConnection>(`/api/workspaces/${encodeURIComponent(workspaceId)}/shopify`),
+  shopifyConnectUrl: (workspaceId: string, shop: string) =>
+    `/integrations/shopify/connect?workspace_id=${encodeURIComponent(workspaceId)}&shop=${encodeURIComponent(shop)}`,
+  updateShopifyStore: (workspaceId: string, storeId: string, history_months: number) =>
+    request<ShopifyConnection>(`/api/workspaces/${encodeURIComponent(workspaceId)}/shopify/stores/${storeId}`, {
+      method: "PUT",
+      body: JSON.stringify({ history_months }),
+    }),
+  syncShopifyStore: (workspaceId: string, storeId: string) =>
+    request<ShopifyConnection>(`/api/workspaces/${encodeURIComponent(workspaceId)}/shopify/stores/${storeId}/sync`, { method: "POST" }),
+  disconnectShopifyStore: (workspaceId: string, storeId: string, deleteData = false) =>
+    request<ShopifyConnection>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/shopify/stores/${storeId}${deleteData ? "?delete_data=true" : ""}`,
+      { method: "DELETE" },
+    ),
+  sales: (workspaceId: string, start: string, end: string, products = 10) =>
+    request<StoreSales>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/sales?start=${start}&end=${end}&products=${products}`,
+    ),
 };
 
 // ---------- insights (rule-based; see backend getmatics/metrics/insights.py) ----------

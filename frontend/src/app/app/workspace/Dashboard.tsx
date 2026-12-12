@@ -29,6 +29,7 @@ import { ErrorState, LoadingState } from "@/components/states";
 import { workspaceHref } from "@/components/AppShell";
 import { GoalProgressCard } from "./Goals";
 import { useInsights } from "./Insights";
+import { StoreStrip } from "./Sales";
 
 type Totals = Record<string, Change>;
 type TrendEnv = Envelope<MetricRow> & { granularity?: string };
@@ -419,6 +420,8 @@ export function Dashboard({
             Every card and chart on this page is filtered to one campaign.
           </Note>
         )}
+
+        {!campaign && !account && <StoreStrip workspaceId={workspaceId} range={range} />}
 
         <div className="stat-grid">
           {(["cost", "conversions_value", "conversions", "roas"] as MetricKey[]).map((k, i) => (

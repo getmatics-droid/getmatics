@@ -7,10 +7,15 @@ python -m getmatics.sync run [--max-minutes 50]
 
 python -m getmatics.sync loop [--poll-seconds 30]
     Keep running: work the queue as jobs appear (e.g. right after a user picks
-    accounts) and plan on schedule. For docker compose locally.
+    accounts) and plan on schedule; step every connected Shopify store (start or
+    check its bulk export). For docker compose locally.
 
 python -m getmatics.sync plan [--mode manual|intraday|daily|weekly]
     Queue jobs now, without running them.
+
+python -m getmatics.sync shopify [--max-minutes 15]
+    Sync every connected Shopify store now and print each step, until every store
+    is up to date (for testing from the terminal).
 """
 
 from __future__ import annotations
@@ -22,6 +27,8 @@ import logging
 from getmatics.config import get_settings
 from getmatics.db import get_engine
 from getmatics.integrations.google_ads.gateway import GoogleAdsRest
+from getmatics.integrations.shopify import sync as shopify_sync
+from getmatics.integrations.shopify.gateway import ShopifyRest
 from getmatics.logging_setup import configure_logging
 from getmatics.sync import planner
 from getmatics.sync.worker import Worker
@@ -31,25 +38,52 @@ log = logging.getLogger("getmatics.sync")
 
 async def _run(max_minutes: float) -> None:
     await planner.plan_due()
+    await shopify_sync.run_all(ShopifyRest(get_settings()))
     await Worker(GoogleAdsRest(get_settings())).run(max_seconds=max_minutes * 60)
 
 
 async def _loop(poll_seconds: float) -> None:
     worker = Worker(GoogleAdsRest(get_settings()))
+    shopify = ShopifyRest(get_settings())
     log.info("sync loop started", extra={"poll_seconds": poll_seconds})
     while True:
         try:
             await planner.plan_due()
+            # Shopify first: each store takes one short step (start or check an export).
+            await shopify_sync.run_all(shopify)
             await worker.run(max_seconds=600)
         except Exception:  # noqa: BLE001 - keep the loop alive (e.g. database restarting)
             log.exception("sync loop iteration failed")
         await asyncio.sleep(poll_seconds)
 
 
+async def _shopify(max_minutes: float) -> None:
+    import time
+
+    gateway = ShopifyRest(get_settings())
+    stop = time.monotonic() + max_minutes * 60
+    while True:
+        results = await shopify_sync.run_all(gateway)
+        if not results:
+            print("No connected Shopify store.")
+            return
+        for store_id, result in results.items():
+            print(f"{store_id}: {result}", flush=True)
+        if all(r in ("idle", "reconnect", "not_connected") for r in results.values()):
+            print("Every store is up to date.")
+            return
+        if time.monotonic() > stop:
+            print("Stopped: time is up (the sync loop will carry on).")
+            return
+        await asyncio.sleep(5)
+
+
 async def _main(args: argparse.Namespace) -> None:
     try:
         if args.command == "run":
             await _run(args.max_minutes)
+        elif args.command == "shopify":
+            await _shopify(args.max_minutes)
         elif args.command == "loop":
             await _loop(args.poll_seconds)
         else:
@@ -67,10 +101,12 @@ def main() -> None:
     run.add_argument("--max-minutes", type=float, default=50)
     loop = sub.add_parser("loop")
     loop.add_argument("--poll-seconds", type=float, default=30)
+    shop = sub.add_parser("shopify")
+    shop.add_argument("--max-minutes", type=float, default=15)
     plan = sub.add_parser("plan")
     plan.add_argument("--mode", choices=sorted(planner.MODES), default="manual")
     args = parser.parse_args()
-    if settings.google_ads_missing_settings:
+    if settings.google_ads_missing_settings and args.command != "shopify":
         log.warning(
             "Google Ads settings missing; nothing can sync",
             extra={"missing": settings.google_ads_missing_settings},

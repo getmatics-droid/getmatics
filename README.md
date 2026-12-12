@@ -139,6 +139,19 @@ groups; products (Shopping and Performance Max); monthly campaign totals. Conver
 actions are stored with their counting type, attribution model and lookback windows.
 Each report can be downloaded as CSV from the workspace's Reports tab.
 
+## Shopify
+
+A workspace can connect Shopify stores (Integrations > Shopify, or the app's install
+link). getmatics imports orders, refunds, products and product costs through GraphQL
+bulk operations (history once, then changed orders every 30 minutes and products
+daily) and shows them on the **Sales** tab, the Overview, Insights, business goals and
+the MCP tools `get_store_sales` and `get_top_products`. Net sales exclude shipping,
+taxes, test and cancelled orders; total ROAS is shown only when the store and Google
+Ads use the same currency; estimated profit only when at least 90% of units sold have
+a cost per item. No customer names, emails or addresses are read.
+`python -m getmatics.sync shopify` runs the store sync in the foreground. App setup,
+keys and terminal test steps: [docs/shopify-setup.md](docs/shopify-setup.md).
+
 ## Checking imported data against Google Ads
 
 `python -m getmatics.reconcile` re-runs each report's query live for a period and
