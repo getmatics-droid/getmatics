@@ -211,8 +211,11 @@ class StoreOut(BaseModel):
     orders_synced_at: datetime | None
     products_synced_at: datetime | None
     orders: int
-    # Test or cancelled orders: imported but not counted in sales figures.
+    # Orders imported but not counted in sales figures (cancelled, and test orders
+    # unless include_test_orders is on).
     excluded_orders: int
+    test_orders: int
+    include_test_orders: bool
     first_order: date | None
     last_order: date | None
     products: int
@@ -232,7 +235,8 @@ class ShopifyOut(BaseModel):
 
 
 class StoreUpdate(BaseModel):
-    history_months: int = Field(ge=1, le=MAX_HISTORY_MONTHS)
+    history_months: int | None = Field(default=None, ge=1, le=MAX_HISTORY_MONTHS)
+    include_test_orders: bool | None = None
 
 
 def _out(v: service.StoreView, internal: bool) -> StoreOut:
@@ -254,6 +258,8 @@ def _out(v: service.StoreView, internal: bool) -> StoreOut:
         products_synced_at=s.products_synced_at,
         orders=v.orders,
         excluded_orders=v.excluded_orders,
+        test_orders=v.test_orders,
+        include_test_orders=s.include_test_orders,
         first_order=v.first_order,
         last_order=v.last_order,
         products=v.products,
@@ -300,14 +306,16 @@ async def update_store(
     workspace_id: uuid.UUID, store_id: uuid.UUID, body: StoreUpdate, user_id: UserId
 ):
     async def fn(session):
-        await service.update_store(session, workspace_id, store_id, body.history_months)
+        await service.update_store(
+            session, workspace_id, store_id, body.history_months, body.include_test_orders
+        )
         await audit.record(
             session,
             "shopify.updated",
             actor=user_id,
             workspace_id=workspace_id,
             target=str(store_id),
-            details={"history_months": body.history_months},
+            details=body.model_dump(exclude_none=True),
         )
 
     await _act(user_id, workspace_id, fn)

@@ -343,8 +343,12 @@ export interface ShopifyStore {
   orders_synced_at: string | null;
   products_synced_at: string | null;
   orders: number;
-  /** Test or cancelled orders: imported but left out of sales figures. */
+  /** Imported but left out of sales figures: cancelled, and test orders unless included. */
   excluded_orders: number;
+  /** Test orders (not cancelled) among the imported orders. */
+  test_orders: number;
+  /** Store setting: count Shopify test orders in sales figures. */
+  include_test_orders: boolean;
   first_order: string | null;
   last_order: string | null;
   products: number;
@@ -608,10 +612,10 @@ export const api = {
   shopify: (workspaceId: string) => request<ShopifyConnection>(`/api/workspaces/${encodeURIComponent(workspaceId)}/shopify`),
   shopifyConnectUrl: (workspaceId: string, shop: string) =>
     `/integrations/shopify/connect?workspace_id=${encodeURIComponent(workspaceId)}&shop=${encodeURIComponent(shop)}`,
-  updateShopifyStore: (workspaceId: string, storeId: string, history_months: number) =>
+  updateShopifyStore: (workspaceId: string, storeId: string, changes: { history_months?: number; include_test_orders?: boolean }) =>
     request<ShopifyConnection>(`/api/workspaces/${encodeURIComponent(workspaceId)}/shopify/stores/${storeId}`, {
       method: "PUT",
-      body: JSON.stringify({ history_months }),
+      body: JSON.stringify(changes),
     }),
   syncShopifyStore: (workspaceId: string, storeId: string) =>
     request<ShopifyConnection>(`/api/workspaces/${encodeURIComponent(workspaceId)}/shopify/stores/${storeId}/sync`, { method: "POST" }),

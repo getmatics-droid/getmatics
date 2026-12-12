@@ -1,8 +1,9 @@
 """Store sales from Shopify, and blended figures with Google Ads spend.
 
 Definitions (shown in the portal's "How it works" and given to ChatGPT):
-  orders          orders placed in the period (store's own dates), without test
-                  orders and cancelled orders
+  orders          orders placed in the period (store's own dates), without cancelled
+                  orders, and without test orders unless the store's "include test
+                  orders" setting is on
   gross sales     product prices before discounts (order subtotal + discounts)
   discounts       order discounts
   refunds         money refunded in the period (by refund date), including any
@@ -59,7 +60,8 @@ async def stores(session: AsyncSession, workspace_id: uuid.UUID) -> list[dict[st
         text(
             """
             SELECT s.id, s.name, s.shop_domain, s.currency_code, s.time_zone,
-                   s.history_done, s.orders_synced_at, s.customers_count, i.status
+                   s.history_done, s.orders_synced_at, s.customers_count, s.include_test_orders,
+                   i.status
             FROM shopify_stores s JOIN integrations i ON i.id = s.integration_id
             WHERE s.workspace_id = :ws ORDER BY s.created_at
             """
@@ -72,7 +74,9 @@ async def stores(session: AsyncSession, workspace_id: uuid.UUID) -> list[dict[st
 _ORDERS = """
   FROM shop_orders o
   WHERE o.workspace_id = :ws AND o.store_id = ANY(:stores)
-    AND NOT o.test AND o.cancelled_at IS NULL
+    AND (NOT o.test
+         OR o.store_id IN (SELECT id FROM shopify_stores WHERE include_test_orders))
+    AND o.cancelled_at IS NULL
 """
 
 
@@ -106,7 +110,9 @@ async def _totals(
             SELECT coalesce(sum(f.amount), 0) FROM shop_refunds f
             JOIN shop_orders o ON o.store_id = f.store_id AND o.order_id = f.order_id
             WHERE f.workspace_id = :ws AND f.store_id = ANY(:stores)
-              AND NOT o.test AND o.cancelled_at IS NULL
+              AND (NOT o.test
+                   OR o.store_id IN (SELECT id FROM shopify_stores WHERE include_test_orders))
+              AND o.cancelled_at IS NULL
               AND f.refund_date BETWEEN :start AND :end
             """
         ),
@@ -131,7 +137,9 @@ async def _totals(
                 FROM shop_orders o
                 JOIN firsts f ON f.store_id = o.store_id AND f.customer_id = o.customer_id
                 WHERE o.workspace_id = :ws AND o.store_id = ANY(:stores)
-                  AND NOT o.test AND o.cancelled_at IS NULL
+                  AND (NOT o.test
+                       OR o.store_id IN (SELECT id FROM shopify_stores WHERE include_test_orders))
+                  AND o.cancelled_at IS NULL
                   AND o.order_date BETWEEN :start AND :end
                 """
                 ),
@@ -156,7 +164,9 @@ async def _totals(
                 LEFT JOIN shop_variants v
                   ON v.store_id = l.store_id AND v.variant_id = l.variant_id
                 WHERE l.workspace_id = :ws AND l.store_id = ANY(:stores)
-                  AND NOT o.test AND o.cancelled_at IS NULL
+                  AND (NOT o.test
+                       OR o.store_id IN (SELECT id FROM shopify_stores WHERE include_test_orders))
+                  AND o.cancelled_at IS NULL
                   AND o.order_date BETWEEN :start AND :end
                 """
                 ),
@@ -238,7 +248,8 @@ async def daily(
               SELECT order_date AS d, count(*) AS orders,
                      sum(subtotal + discounts) AS gross, sum(discounts) AS discounts
               FROM shop_orders
-              WHERE workspace_id = :ws AND store_id = ANY(:stores) AND NOT test
+              WHERE workspace_id = :ws AND store_id = ANY(:stores) AND (NOT test
+                   OR store_id IN (SELECT id FROM shopify_stores WHERE include_test_orders))
                 AND cancelled_at IS NULL AND order_date BETWEEN :start AND :end
               GROUP BY order_date
             ),
@@ -246,7 +257,8 @@ async def daily(
               SELECT f.refund_date AS d, sum(f.amount) AS refunds
               FROM shop_refunds f
               JOIN shop_orders x ON x.store_id = f.store_id AND x.order_id = f.order_id
-              WHERE f.workspace_id = :ws AND f.store_id = ANY(:stores) AND NOT x.test
+              WHERE f.workspace_id = :ws AND f.store_id = ANY(:stores) AND (NOT x.test
+                   OR x.store_id IN (SELECT id FROM shopify_stores WHERE include_test_orders))
                 AND x.cancelled_at IS NULL AND f.refund_date BETWEEN :start AND :end
               GROUP BY f.refund_date
             ),
@@ -310,7 +322,9 @@ async def top_products(
             LEFT JOIN shop_variants v
               ON v.store_id = l.store_id AND v.variant_id = l.variant_id
             WHERE l.workspace_id = :ws AND l.store_id = ANY(:stores)
-              AND NOT o.test AND o.cancelled_at IS NULL
+              AND (NOT o.test
+                   OR o.store_id IN (SELECT id FROM shopify_stores WHERE include_test_orders))
+              AND o.cancelled_at IS NULL
               AND o.order_date BETWEEN :start AND :end
             GROUP BY 1
             ORDER BY {order} DESC NULLS LAST, title

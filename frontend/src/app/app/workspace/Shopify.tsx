@@ -83,7 +83,7 @@ function StoreRow({
           </div>
           <div className="xsmall muted">
             {store.excluded_orders > 0
-              ? `${num(store.excluded_orders)} test or cancelled order${store.excluded_orders === 1 ? "" : "s"} not counted in sales · `
+              ? `${num(store.excluded_orders)} ${store.include_test_orders ? "cancelled" : "test or cancelled"} order${store.excluded_orders === 1 ? "" : "s"} not counted in sales · `
               : ""}
             {historyLabel(store.history_months)} of history · {costCoverage(store)}
           </div>
@@ -154,7 +154,7 @@ function StoreRow({
               disabled={busy}
               onChange={(e) => {
                 const months = Number(e.target.value);
-                void act(async () => setShop(await api.updateShopifyStore(workspaceId, store.id, months)));
+                void act(async () => setShop(await api.updateShopifyStore(workspaceId, store.id, { history_months: months })));
               }}
             >
               {HISTORY_CHOICES.filter((m) => m <= conn.max_history_months).map((m) => (
@@ -163,6 +163,28 @@ function StoreRow({
                 </option>
               ))}
             </select>
+          )}
+        </div>
+        <div>
+          <span className="xsmall muted">Test orders</span>
+          <Chip tone={store.include_test_orders ? "warn" : "neutral"}>{store.include_test_orders ? "Counted" : "Not counted"}</Chip>
+          <span className="xsmall ink-2">
+            {num(store.test_orders)} test order{store.test_orders === 1 ? "" : "s"} imported.{" "}
+            {store.include_test_orders ? "They are included in sales, so figures are not real sales." : "Sales show real orders only."}
+          </span>
+          {conn.can_manage && (
+            <label className="xsmall" style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: busy ? "default" : "pointer" }}>
+              <input
+                type="checkbox"
+                checked={store.include_test_orders}
+                disabled={busy}
+                onChange={(e) => {
+                  const include = e.target.checked;
+                  void act(async () => setShop(await api.updateShopifyStore(workspaceId, store.id, { include_test_orders: include })));
+                }}
+              />
+              Include test orders in sales
+            </label>
           )}
         </div>
       </div>
