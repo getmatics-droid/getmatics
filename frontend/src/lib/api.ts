@@ -1,15 +1,170 @@
-export type Role = "owner" | "admin" | "analyst";
+/** Organization role. Owners and admins see and manage every workspace. */
+export type Role = "owner" | "admin" | "member";
+/** Effective role in one workspace. */
+export type WorkspaceRole = "owner" | "admin" | "manager" | "analyst" | "viewer" | "client_viewer";
+export type Capability = "read" | "export" | "ai" | "view_integrations" | "view_team" | "manage" | "invite";
+export type AccountType = "business" | "agency";
+export type BusinessModel = "ecommerce" | "lead_generation" | "local" | "saas" | "other";
 
-export interface Workspace {
+export const ROLE_LABEL: Record<string, string> = {
+  owner: "Owner",
+  admin: "Admin",
+  member: "Member",
+  manager: "Manager",
+  analyst: "Analyst",
+  viewer: "Viewer",
+  client_viewer: "Client viewer",
+};
+
+export const ROLE_HELP: Record<string, string> = {
+  owner: "Full access to every workspace, the team and the organization.",
+  admin: "Full access to every workspace and the team.",
+  manager: "Manages this workspace: accounts, goals, profile and invitations.",
+  analyst: "Reads everything, downloads reports and connects AI.",
+  viewer: "Reads dashboards, insights and reports.",
+  client_viewer: "For your client: reads dashboards and reports; no internal pages.",
+};
+
+export const BUSINESS_MODELS: Record<BusinessModel, string> = {
+  ecommerce: "E-commerce",
+  lead_generation: "Services and lead generation",
+  local: "Local business",
+  saas: "SaaS or subscriptions",
+  other: "Other",
+};
+
+export interface Profile {
+  website: string | null;
+  industry: string | null;
+  business_model: BusinessModel | null;
+  country: string | null;
+  currency: string | null;
+  time_zone: string | null;
+}
+
+export type GoogleAdsStatus =
+  | "not_connected"
+  | "connected"
+  | "needs_reconnect"
+  | "error"
+  | "disconnected";
+
+export interface Workspace extends Profile {
   id: string;
   organization_id: string;
   name: string;
+  google_ads_status: GoogleAdsStatus;
+  role: WorkspaceRole | null;
+  capabilities: Capability[];
+  archived_at?: string | null;
+}
+
+export interface TeamMember {
+  user_id: string;
+  email: string;
+  name: string | null;
+  role: string;
+  org_role: string;
+  workspaces: { id: string; name: string; role: string }[];
+  is_you: boolean;
+}
+
+export interface Invitation {
+  id: string;
+  email: string;
+  role: string;
+  workspace_id: string | null;
+  workspace_name: string | null;
+  status: "pending" | "expired" | "accepted" | "revoked";
+  created_at: string;
+  expires_at: string;
+  emailed: boolean;
+  link: string | null;
+}
+
+export interface Team {
+  members: TeamMember[];
+  invitations: Invitation[];
+  can_invite: boolean;
+  can_manage_admins: boolean;
+}
+
+export interface PendingInvitation {
+  id: string;
+  organization_name: string;
+  workspace_name: string | null;
+  role: string;
+  invited_by: string | null;
+  expires_at: string;
+}
+
+export interface AdAccount {
+  customer_id: string;
+  name: string | null;
+  currency_code: string | null;
+  time_zone: string | null;
+  is_manager: boolean;
+  is_test_account: boolean;
+  google_status: string | null;
+  manager_customer_id: string | null;
+  level: number;
+  accessible: boolean;
+  selectable: boolean;
+  selected: boolean;
+  history_months: number;
+  /** The workspace that has this account otherwise (moving it brings its history). */
+  other_workspace_id: string | null;
+  other_workspace_name: string | null;
+  /** True: it is being imported there now; false: it was there before. */
+  other_selected: boolean;
+  /** Also imported in these workspaces (set up before one account = one workspace). */
+  also_in: string[];
+  google_email: string | null;
+}
+
+/** A Google login connected to the organization (shared by all its workspaces). */
+export interface GoogleLogin {
+  id: string;
+  google_email: string | null;
+  status: Exclude<GoogleAdsStatus, "not_connected">;
+  connected_at: string | null;
+  accounts_refreshed_at: string | null;
+  last_error: string | null;
+  can_manage: boolean;
+}
+
+export interface GoogleAdsConnection {
+  workspace_id: string;
+  organization_id: string;
+  logins: GoogleLogin[];
+  configured: boolean;
+  missing_settings: string[];
+  can_manage: boolean;
+  status: GoogleAdsStatus;
+  google_email: string | null;
+  connected_at: string | null;
+  accounts_refreshed_at: string | null;
+  last_error: string | null;
+  default_history_months: number;
+  max_daily_history_months: number;
+  max_history_months: number;
+  accounts: AdAccount[];
+}
+
+export interface AccountChoice {
+  customer_id: string;
+  selected: boolean;
+  history_months: number;
+  /** Confirms taking the account (and its history) from another workspace. */
+  move?: boolean;
 }
 
 export interface Organization {
   id: string;
   name: string;
   role: Role;
+  account_type: AccountType;
+  onboarding_complete: boolean;
   workspaces: Workspace[];
 }
 
@@ -21,33 +176,701 @@ export interface Me {
   organizations: Organization[];
 }
 
+export type SyncState = "waiting" | "importing" | "partial" | "up_to_date" | "attention";
+export type RecentState = "current" | "updating" | "behind" | "failed" | "blocked" | "waiting";
+export type HistoryState = "complete" | "importing" | "incomplete" | "paused" | "failed" | "waiting";
+
+export interface ReportCoverage {
+  report: string;
+  title: string;
+  kind: string;
+  applies: boolean;
+  requested_from: string;
+  first_date: string | null;
+  last_date: string | null;
+  last_synced_at: string | null;
+  state: HistoryState | "not_applicable";
+}
+
+export interface FailedJob {
+  id: string;
+  report: string;
+  title: string;
+  kind: string;
+  date_from: string;
+  date_to: string;
+  finished_at: string | null;
+  error: string | null;
+}
+
+export interface AccountSync {
+  customer_id: string;
+  name: string | null;
+  currency_code: string | null;
+  time_zone: string | null;
+  history_months: number;
+  state: SyncState;
+  recent: { state: RecentState; detail: string };
+  history: { state: HistoryState; detail: string; paused: boolean; complete_reports: number; applicable_reports: number };
+  failed_jobs: FailedJob[];
+  progress: number;
+  target_from: string;
+  data_from: string | null;
+  data_to: string | null;
+  last_synced_at: string | null;
+  last_attempt_at?: string | null;
+  queued: number;
+  running: number;
+  failed: number;
+  errors: string[];
+  reports: ReportCoverage[];
+}
+
+export interface SyncStatus {
+  workspace_id: string;
+  can_manage: boolean;
+  connection: string | null;
+  summary: { state: SyncState | "none"; importing: boolean; message: string };
+  operations_today: number;
+  operation_limit: number;
+  next_run_at?: string | null;
+  accounts: AccountSync[];
+}
+
+export interface ReportInfo {
+  name: string;
+  title: string;
+  kind: "entity" | "daily" | "monthly";
+}
+
+export type Num = number | null;
+
+export interface Change {
+  current: Num;
+  previous: Num;
+  change: Num;
+  change_pct: Num;
+}
+
+export interface DataQuality {
+  status: "complete" | "partial" | "outdated" | "pending" | "unavailable";
+  warnings: string[];
+  last_synced_at: string | null;
+}
+
+export interface EnvelopeAccount {
+  id: string;
+  name: string | null;
+  currency: string | null;
+  time_zone: string | null;
+}
+
+export interface Envelope<R, T = unknown> {
+  period: { start: string; end: string };
+  previous_period?: { start: string; end: string };
+  accounts?: EnvelopeAccount[];
+  totals_by_currency?: Record<string, unknown>[] | null;
+  currency: string | null;
+  results: R[];
+  totals: T | null;
+  data_quality: DataQuality;
+  warnings: string[];
+  /** Summary only: latest day with any activity, given when the period has none. */
+  last_activity?: string | null;
+  /** Ranked lists only: counts over every matching row. */
+  total_rows?: number;
+  facets?: Facets;
+}
+
+export interface Facets {
+  converting: number;
+  non_converting: number;
+  /** null when rows are in different currencies. */
+  non_converting_cost: Num;
+  by_match_type?: Record<string, { count: number; cost: Num; conversions: Num }>;
+  by_status?: Record<string, number>;
+}
+
+export type MetricRow = Record<string, string | number | null> & {
+  account: string;
+  currency: string | null;
+};
+
+export interface SummaryRow {
+  account: string;
+  account_name: string | null;
+  currency: string | null;
+  [metric: string]: Change | string | null;
+}
+
+export type MetricQuery = {
+  start: string;
+  end: string;
+  account?: string;
+} & Record<string, string | undefined>;
+
+export interface AiConnection {
+  id: string;
+  app_name: string;
+  client_host: string | null;
+  scopes: string[];
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export interface AiConnections {
+  mcp_url: string;
+  connections: AiConnection[];
+}
+
+// ---------- Shopify (backend getmatics/integrations/shopify, metrics/sales.py) ----------
+
+export type ShopifySyncState = "importing_history" | "refreshing" | "up_to_date" | "needs_attention" | "needs_reconnect" | "error" | "disconnected";
+
+export interface ShopifyStore {
+  id: string;
+  shop_domain: string;
+  name: string | null;
+  currency_code: string | null;
+  time_zone: string | null;
+  status: "connected" | "needs_reconnect" | "error" | "disconnected";
+  sync_state: ShopifySyncState;
+  last_error: string | null;
+  connected_at: string | null;
+  history_months: number;
+  history_done: boolean;
+  history_from: string | null;
+  orders_synced_at: string | null;
+  products_synced_at: string | null;
+  orders: number;
+  /** Imported but left out of sales figures: cancelled, and test orders unless included. */
+  excluded_orders: number;
+  /** Test orders (not cancelled) among the imported orders. */
+  test_orders: number;
+  /** Store setting: count Shopify test orders in sales figures. */
+  include_test_orders: boolean;
+  first_order: string | null;
+  last_order: string | null;
+  products: number;
+  variants: number;
+  variants_with_cost: number;
+  customers_count: number | null;
+}
+
+export interface ShopifyConnection {
+  workspace_id: string;
+  configured: boolean;
+  missing_settings: string[];
+  can_manage: boolean;
+  can_delete_data: boolean;
+  max_history_months: number;
+  stores: ShopifyStore[];
+}
+
+export interface StoreTotals {
+  orders: number;
+  gross_sales: number;
+  discounts: number;
+  refunds: number;
+  net_sales: number;
+  shipping: number;
+  tax: number;
+  average_order_value: number | null;
+  units: number;
+  customers: number;
+  new_customers: number;
+  returning_customers: number;
+  returning_order_share: number | null;
+  product_cost: number | null;
+  cost_coverage: number | null;
+}
+
+export interface StoreBlended {
+  ad_spend: number | null;
+  total_roas: number | null;
+  cost_per_new_customer: number | null;
+  ad_spend_share_of_sales: number | null;
+  estimated_profit: number | null;
+  estimated_margin?: number | null;
+}
+
+export interface StoreProduct {
+  product: string;
+  units: number;
+  orders: number;
+  net_sales: number;
+  product_cost: number | null;
+  gross_profit: number | null;
+  margin: number | null;
+  cost_known: boolean;
+}
+
+export interface StoreSalesCurrency {
+  currency: string;
+  totals: StoreTotals;
+  previous: StoreTotals;
+  blended: StoreBlended;
+  previous_blended: StoreBlended;
+  top_products: StoreProduct[];
+  channels: { source: string; orders: number; sales: number }[];
+  daily?: { date: string; orders: number; net_sales: number; refunds: number; ad_spend: number }[];
+}
+
+export interface StoreSales {
+  period: { start: string; end: string };
+  previous_period: { start: string; end: string };
+  source: string;
+  connected: boolean;
+  stores: { name: string; currency: string | null; status: string; history_complete: boolean; last_synced_at: string | null; customers_count: number | null }[];
+  currencies: StoreSalesCurrency[];
+  warnings: string[];
+}
+
 export class NotSignedIn extends Error {}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
-    ...init,
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
-  });
+  const send = () =>
+    fetch(path, {
+      ...init,
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    });
+  let res = await send();
+  // A proxy or tunnel in front of the app can drop a request (502-504). Reads are
+  // safe to repeat once; changes are not retried.
+  if ([502, 503, 504].includes(res.status) && (init?.method ?? "GET") === "GET") {
+    await new Promise((r) => setTimeout(r, 500));
+    res = await send();
+  }
   if (res.status === 401) throw new NotSignedIn();
+  if (res.status === 204) return undefined as T;
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    const detail = typeof body.detail === "string" ? body.detail : "Something went wrong.";
+    // FastAPI validation errors arrive as a list; show the first message.
+    const detail =
+      typeof body.detail === "string"
+        ? body.detail
+        : Array.isArray(body.detail) && typeof body.detail[0]?.msg === "string"
+          ? body.detail[0].msg.replace(/^Value error, /, "")
+          : "Something went wrong.";
     throw new Error(detail);
   }
   return res.json() as Promise<T>;
 }
 
+function googleAds(workspaceId: string) {
+  return `/api/workspaces/${encodeURIComponent(workspaceId)}/google-ads`;
+}
+
 export const api = {
   me: () => request<Me>("/api/me"),
-  createOrganization: (name: string) =>
+  createOrganization: (
+    name: string,
+    opts: { workspace_name?: string; account_type?: AccountType; profile?: Partial<Profile>; onboarding_complete?: boolean } = {},
+  ) =>
     request<Organization>("/api/organizations", {
       method: "POST",
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, ...opts }),
     }),
-  createWorkspace: (organizationId: string, name: string) =>
+  updateOrganization: (organizationId: string, body: { name?: string; account_type?: AccountType; onboarding_complete?: boolean }) =>
+    request<Organization>(`/api/organizations/${organizationId}`, { method: "PATCH", body: JSON.stringify(body) }),
+  createWorkspace: (organizationId: string, name: string, profile?: Partial<Profile>) =>
     request<Workspace>(`/api/organizations/${organizationId}/workspaces`, {
       method: "POST",
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, profile }),
     }),
+  updateWorkspace: (workspaceId: string, body: Partial<Profile> & { name?: string }) =>
+    request<Workspace>(`/api/workspaces/${encodeURIComponent(workspaceId)}`, { method: "PATCH", body: JSON.stringify(body) }),
+  workspaceTeam: (workspaceId: string) => request<Team>(`/api/workspaces/${encodeURIComponent(workspaceId)}/team`),
+  organizationTeam: (organizationId: string) => request<Team>(`/api/organizations/${organizationId}/team`),
+  invite: (workspaceId: string, email: string, role: string) =>
+    request<Invitation>(`/api/workspaces/${encodeURIComponent(workspaceId)}/invitations`, {
+      method: "POST",
+      body: JSON.stringify({ email, role }),
+    }),
+  inviteAdmin: (organizationId: string, email: string) =>
+    request<Invitation>(`/api/organizations/${organizationId}/invitations`, { method: "POST", body: JSON.stringify({ email }) }),
+  resendInvitation: (id: string) => request<Invitation>(`/api/invitations/${id}/resend`, { method: "POST" }),
+  revokeInvitation: (id: string) => request<void>(`/api/invitations/${id}/revoke`, { method: "POST" }),
+  pendingInvitations: () => request<PendingInvitation[]>("/api/invitations/pending"),
+  acceptInvitation: (body: { id?: string; token?: string }) =>
+    request<{ organization_id: string; workspace_id: string | null }>("/api/invitations/accept", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  setWorkspaceRole: (workspaceId: string, userId: string, role: string) =>
+    request<TeamMember>(`/api/workspaces/${encodeURIComponent(workspaceId)}/members/${userId}`, {
+      method: "PUT",
+      body: JSON.stringify({ role }),
+    }),
+  removeFromWorkspace: (workspaceId: string, userId: string) =>
+    request<void>(`/api/workspaces/${encodeURIComponent(workspaceId)}/members/${userId}`, { method: "DELETE" }),
+  setOrgRole: (organizationId: string, userId: string, role: "admin" | "member") =>
+    request<TeamMember>(`/api/organizations/${organizationId}/members/${userId}`, { method: "PUT", body: JSON.stringify({ role }) }),
+  removeFromOrganization: (organizationId: string, userId: string) =>
+    request<void>(`/api/organizations/${organizationId}/members/${userId}`, { method: "DELETE" }),
+  overview: (organizationId: string) => request<AgencyOverview>(`/api/organizations/${organizationId}/overview`),
+  archivedWorkspaces: (organizationId: string) => request<Workspace[]>(`/api/organizations/${organizationId}/archived-workspaces`),
+  archiveWorkspace: (workspaceId: string) => request<Workspace>(`/api/workspaces/${encodeURIComponent(workspaceId)}/archive`, { method: "POST" }),
+  restoreWorkspace: (workspaceId: string) => request<Workspace>(`/api/workspaces/${encodeURIComponent(workspaceId)}/restore`, { method: "POST" }),
+  workspace: (workspaceId: string) =>
+    request<Workspace>(`/api/workspaces/${encodeURIComponent(workspaceId)}`),
+  googleAds: (workspaceId: string) =>
+    request<GoogleAdsConnection>(googleAds(workspaceId)),
+  refreshGoogleAds: (workspaceId: string) =>
+    request<GoogleAdsConnection>(`${googleAds(workspaceId)}/refresh`, {
+      method: "POST",
+    }),
+  saveGoogleAdsAccounts: (workspaceId: string, accounts: AccountChoice[]) =>
+    request<GoogleAdsConnection>(`${googleAds(workspaceId)}/accounts`, {
+      method: "PUT",
+      body: JSON.stringify({ accounts }),
+    }),
+  disconnectGoogleLogin: (workspaceId: string, loginId: string) =>
+    request<GoogleAdsConnection>(`${googleAds(workspaceId)}/logins/${encodeURIComponent(loginId)}`, { method: "DELETE" }),
+  deleteAccountData: (workspaceId: string, customerId: string, confirm: string) =>
+    request<GoogleAdsConnection>(`${googleAds(workspaceId)}/accounts/${encodeURIComponent(customerId)}/delete-data`, {
+      method: "POST",
+      body: JSON.stringify({ confirm }),
+    }),
+  keepAccountHere: (workspaceId: string, customerId: string) =>
+    request<GoogleAdsConnection>(`${googleAds(workspaceId)}/accounts/${encodeURIComponent(customerId)}/keep-here`, { method: "POST" }),
+  syncStatus: (workspaceId: string) =>
+    request<SyncStatus>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/sync`,
+    ),
+  syncNow: (workspaceId: string) =>
+    request<SyncStatus>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/sync`,
+      {
+        method: "POST",
+      },
+    ),
+  retrySyncJob: (workspaceId: string, jobId: string) =>
+    request<SyncStatus>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/sync/jobs/${encodeURIComponent(jobId)}/retry`,
+      { method: "POST" },
+    ),
+  setHistoryPaused: (workspaceId: string, account: string, paused: boolean) =>
+    request<SyncStatus>(`/api/workspaces/${encodeURIComponent(workspaceId)}/sync/history`, {
+      method: "POST",
+      body: JSON.stringify({ account, paused }),
+    }),
+  aiConnections: (workspaceId: string) =>
+    request<AiConnections>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/ai-connections`,
+    ),
+  revokeAiConnection: (connectionId: string) =>
+    request<void>(`/api/ai-connections/${encodeURIComponent(connectionId)}`, {
+      method: "DELETE",
+    }),
+  reports: (workspaceId: string) =>
+    request<ReportInfo[]>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/reports`,
+    ),
+  exportUrl: (
+    workspaceId: string,
+    report: string,
+    params: { start?: string; end?: string; account?: string },
+  ) => {
+    const q = new URLSearchParams(
+      Object.entries(params).filter((e): e is [string, string] =>
+        Boolean(e[1]),
+      ),
+    );
+    const qs = q.toString();
+    return `/api/workspaces/${encodeURIComponent(workspaceId)}/reports/${report}/export${qs ? `?${qs}` : ""}`;
+  },
+  metrics: <E>(workspaceId: string, path: string, params: MetricQuery) => {
+    const q = new URLSearchParams(
+      Object.entries(params).filter((e): e is [string, string] =>
+        Boolean(e[1]),
+      ),
+    );
+    return request<E>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/metrics/${path}?${q}`,
+    );
+  },
+  targets: (workspaceId: string) =>
+    request<Targets>(`/api/workspaces/${encodeURIComponent(workspaceId)}/targets`),
+  goalProgress: (workspaceId: string) =>
+    request<GoalProgress>(`/api/workspaces/${encodeURIComponent(workspaceId)}/goals/progress`),
+  conversionOutcomes: (workspaceId: string) =>
+    request<ConversionOutcomes>(`/api/workspaces/${encodeURIComponent(workspaceId)}/conversion-outcomes`),
+  saveConversionOutcomes: (workspaceId: string, items: { account: string; conversion_action_id: number; outcome: Outcome }[]) =>
+    request<ConversionOutcomes>(`/api/workspaces/${encodeURIComponent(workspaceId)}/conversion-outcomes`, {
+      method: "PUT",
+      body: JSON.stringify({ items }),
+    }),
+  saveTargets: (workspaceId: string, body: TargetsIn) =>
+    request<Targets>(`/api/workspaces/${encodeURIComponent(workspaceId)}/targets`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  googleAdsConnectUrl: (workspaceId: string) =>
+    `/integrations/google-ads/connect?workspace_id=${encodeURIComponent(workspaceId)}`,
+  shopify: (workspaceId: string) => request<ShopifyConnection>(`/api/workspaces/${encodeURIComponent(workspaceId)}/shopify`),
+  shopifyConnectUrl: (workspaceId: string, shop: string) =>
+    `/integrations/shopify/connect?workspace_id=${encodeURIComponent(workspaceId)}&shop=${encodeURIComponent(shop)}`,
+  updateShopifyStore: (workspaceId: string, storeId: string, changes: { history_months?: number; include_test_orders?: boolean }) =>
+    request<ShopifyConnection>(`/api/workspaces/${encodeURIComponent(workspaceId)}/shopify/stores/${storeId}`, {
+      method: "PUT",
+      body: JSON.stringify(changes),
+    }),
+  syncShopifyStore: (workspaceId: string, storeId: string) =>
+    request<ShopifyConnection>(`/api/workspaces/${encodeURIComponent(workspaceId)}/shopify/stores/${storeId}/sync`, { method: "POST" }),
+  disconnectShopifyStore: (workspaceId: string, storeId: string, deleteData = false) =>
+    request<ShopifyConnection>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/shopify/stores/${storeId}${deleteData ? "?delete_data=true" : ""}`,
+      { method: "DELETE" },
+    ),
+  sales: (workspaceId: string, start: string, end: string, products = 10) =>
+    request<StoreSales>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/sales?start=${start}&end=${end}&products=${products}`,
+    ),
 };
+
+// ---------- insights (rule-based; see backend getmatics/metrics/insights.py) ----------
+
+export type Severity = "critical" | "warning" | "opportunity" | "info" | "good" | "none";
+
+export type Confidence = "high" | "medium" | "low";
+export type Basis = "target" | "account_average" | "previous_period" | "threshold" | "observed";
+
+export interface InsightImpact {
+  kind: "observed_spend" | "estimated_excess" | "opportunity";
+  amount: number | null;
+  text: string;
+}
+
+/** One alert or recommendation, with the evidence fields the guidelines require. */
+export interface InsightRecord {
+  id: string;
+  severity: Severity;
+  title: string;
+  detail: string;
+  why: string;
+  explanation: string;
+  action: string | null;
+  metrics: string[];
+  evidence: { label: string; value: string; status?: string }[];
+  entity: { type: string; id?: number | string | null; name: string; account?: string; status?: string | null; bidding_strategy?: string | null };
+  period: { start: string; end: string };
+  impact: InsightImpact | null;
+  source: string;
+  confidence: Confidence;
+  basis: Basis;
+  target: { name: string; label: string; value: number } | null;
+  limitations: string[];
+  link: { tab: string; [k: string]: unknown } | null;
+  items: { label: string; detail: string }[];
+}
+
+export type InsightAlert = InsightRecord;
+export type Recommendation = InsightRecord;
+
+export interface InsightCampaign {
+  account: string;
+  account_name: string | null;
+  campaign_id: number | null;
+  campaign: string;
+  channel: string | null;
+  status: string;
+  active: boolean;
+  bidding_strategy: string | null;
+  cost: number;
+  clicks: number;
+  conversions: number;
+  conversions_value: number;
+  roas: number | null;
+  cost_per_conversion: number | null;
+  share_of_spend: number;
+  search_budget_lost_impression_share: number | null;
+  verdict: "top" | "wasting" | "ok" | "unknown";
+  issue: "no_conversions" | "below_target" | "below_average" | null;
+  label: string | null;
+  confidence: Confidence;
+  severity: Severity;
+  budget_limited: boolean;
+  wasted: number;
+  reasons: string[];
+}
+
+export type Objective = "not_set" | "sales" | "leads" | "traffic" | "awareness";
+
+export type PrimaryOutcome = "purchase" | "lead" | "call" | "form" | "signup" | "any";
+export type Outcome = "purchase" | "lead" | "call" | "form" | "signup" | "other" | "ignore";
+
+export interface TargetsIn {
+  objective: Objective;
+  currency: string | null;
+  target_roas: number | null;
+  target_cpa: number | null;
+  monthly_budget: number | null;
+  min_conversions: number;
+  primary_outcome?: PrimaryOutcome | null;
+  target_cpl?: number | null;
+  monthly_leads?: number | null;
+  monthly_conversions?: number | null;
+  monthly_conversion_value?: number | null;
+  monthly_revenue?: number | null;
+  growth_pct?: number | null;
+  monthly_clicks?: number | null;
+  target_cpc?: number | null;
+}
+
+export interface Targets extends TargetsIn {
+  is_set: boolean;
+  updated_at: string | null;
+  can_edit: boolean;
+  objectives: Record<Objective, string>;
+  primary_outcomes: Record<PrimaryOutcome, string>;
+}
+
+export type GoalState = "on_track" | "at_risk" | "off_track" | "unavailable" | "no_data";
+
+export interface GoalLine {
+  key: string;
+  label: string;
+  unit: "money" | "count" | "ratio" | "pct";
+  target: number;
+  actual: number | null;
+  projected: number | null;
+  higher_is_better: boolean;
+  state: GoalState;
+  reason: string | null;
+  basis: "month_to_date" | "projected" | "vs_same_days_last_month";
+}
+
+export interface GoalProgress {
+  is_set: boolean;
+  objective: Objective;
+  primary_outcome: PrimaryOutcome | null;
+  currency: string | null;
+  target_currency: string | null;
+  period: { start: string; end: string; days_elapsed: number; days_in_month: number } | null;
+  outcomes_mapped: boolean;
+  leads: number | null;
+  lines: GoalLine[];
+}
+
+export interface ConversionActionOutcome {
+  account: string;
+  account_name: string | null;
+  conversion_action_id: string;
+  name: string | null;
+  google_category: string | null;
+  status: string | null;
+  counted_in_conversions: boolean | null;
+  outcome: Outcome;
+  saved: boolean;
+  conversions: number;
+  conversions_value: number;
+}
+
+export interface ConversionOutcomes {
+  mapped: boolean;
+  can_edit: boolean;
+  actions: ConversionActionOutcome[];
+  outcomes: Record<Outcome, string>;
+  period?: { start: string; end: string };
+}
+
+export interface QuestionDetail {
+  label: string;
+  value: string;
+  sub?: string;
+  change?: number | null;
+  severity?: Severity;
+}
+
+export interface InsightQuestion {
+  id: string;
+  section: string;
+  question: string;
+  status: "answered" | "partial" | "unavailable";
+  priority: Severity;
+  answer: string | null;
+  details: QuestionDetail[];
+  missing: string[];
+  hint: string | null;
+  note: string | null;
+}
+
+export interface Insights {
+  status: "ok" | "no_data" | "mixed_currency";
+  accounts: { id: string; name: string | null; currency: string | null }[];
+  currency: string | null;
+  period: { start: string; end: string };
+  previous_period: { start: string; end: string };
+  last_activity?: string | null;
+  headline: {
+    cost: number;
+    conversions: number;
+    conversions_value: number;
+    roas: number | null;
+    cost_per_conversion: number | null;
+    value_tracking: boolean;
+    changes: Record<string, number | null>;
+    spend_without_conversions: number;
+    spend_without_conversions_share: number | null;
+    estimated_excess: number;
+    threshold_note: string | null;
+    summary: string;
+  } | null;
+  sample: { conversions: number; minimum: number; enough: boolean; note: string; lag_days: number } | null;
+  judged_against?: "target" | "account_average";
+  target_used?: { name: string; label: string; value: number } | null;
+  suggested_period?: { start: string; end: string } | null;
+  alerts: InsightAlert[];
+  metric_flags: Record<string, { severity: Severity; reason: string; alert: string }>;
+  campaigns: {
+    top: InsightCampaign[];
+    wasting: InsightCampaign[];
+    history: { campaign: string; campaign_id: number | null; account: string; status: string; cost: number; conversions: number }[];
+    count: number;
+  };
+  recommendations: Recommendation[];
+  questions: InsightQuestion[];
+  sources: { id: string; name: string; connected: boolean; hint: string }[];
+  rules: string[];
+  data_quality: DataQuality;
+  warnings: string[];
+}
+
+// ---------- agency overview (backend getmatics/metrics/portfolio.py) ----------
+export interface ClientKpi {
+  key: "roas" | "cpl" | "cpc" | "cpm" | "cpa";
+  label: string;
+  unit: "ratio" | "money";
+  higher_is_better: boolean;
+  value: number | null;
+  reason: string | null;
+  target: number | null;
+  state: GoalState | null;
+}
+
+export interface ClientRow {
+  id: string;
+  name: string;
+  role: string | null;
+  objective: Objective;
+  connection: GoogleAdsStatus;
+  accounts: number;
+  currency: string | null;
+  mixed_currency: boolean;
+  spend: number | null;
+  spend_previous: number | null;
+  period: { start: string; end: string; days_elapsed: number; days_in_month: number } | null;
+  kpi: ClientKpi | null;
+  goals: Record<GoalState, number>;
+  last_synced_at: string | null;
+  data_to: string | null;
+  importing: boolean;
+}
+
+export interface AgencyOverview {
+  organization: { id: string; name: string | null; account_type: AccountType | null; can_manage: boolean };
+  clients: ClientRow[];
+  spend_by_currency: { currency: string; spend: number; clients: number }[];
+}

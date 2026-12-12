@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import logging
 from html import escape
+from urllib.parse import urlsplit
 
-from fastapi import FastAPI
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
@@ -16,17 +17,80 @@ from getmatics.auth.routes import router as auth_router
 from getmatics.auth.workos import IdentityProvider, WorkOSAuthKit
 from getmatics.config import get_settings
 from getmatics.db import get_engine
+from getmatics.integrations.google_ads.gateway import GoogleAdsGateway, GoogleAdsRest
+from getmatics.integrations.routes import api_router as google_ads_api_router
+from getmatics.integrations.routes import oauth_router as google_ads_oauth_router
+from getmatics.integrations.shopify import routes as shopify_routes
+from getmatics.integrations.shopify.gateway import ShopifyGateway, ShopifyRest
 from getmatics.logging_setup import configure_logging
+from getmatics.metrics.portfolio import router as portfolio_router
+from getmatics.metrics.routes import router as metrics_router
+from getmatics.oauth.routes import api_router as ai_connections_router
+from getmatics.oauth.routes import router as oauth_router
+from getmatics.ratelimit import APP_LIMITS, RateLimitMiddleware
+from getmatics.sync.routes import router as sync_router
+from getmatics.tenancy.team import router as team_router
 
 log = logging.getLogger(__name__)
 
 
-def create_app(identity_provider: IdentityProvider | None = None) -> FastAPI:
+def create_app(
+    identity_provider: IdentityProvider | None = None,
+    google_ads: GoogleAdsGateway | None = None,
+    shopify: ShopifyGateway | None = None,
+) -> FastAPI:
     settings = get_settings()
     configure_logging(settings.log_level)
 
     app = FastAPI(title="getmatics", version=__version__, docs_url="/api/docs", redoc_url=None)
     app.state.identity_provider = identity_provider or WorkOSAuthKit(settings)
+    app.state.google_ads = google_ads or GoogleAdsRest(settings)
+    app.state.shopify = shopify or ShopifyRest(settings)
+    if settings.google_ads_missing_settings:
+        log.warning(
+            "Google Ads connect is off until these settings are set",
+            extra={"missing": settings.google_ads_missing_settings},
+        )
+
+    # Cookies belong to one host. If someone opens http://127.0.0.1:8000 while
+    # APP_BASE_URL is http://localhost:8000, sign-in and Google connect would lose
+    # their cookies on the way back. Send page visits to the configured address.
+    base = urlsplit(settings.app_base_url)
+
+    @app.middleware("http")
+    async def canonical_host(request: Request, call_next):
+        path = request.url.path
+        # Behind a tunnel or proxy (VS Code dev tunnels, ngrok) the Host header can be
+        # rewritten to localhost; the public host then arrives as X-Forwarded-Host.
+        forwarded = request.headers.get("x-forwarded-host", "").split(",")[0].strip()
+        if (
+            request.method == "GET"
+            and (forwarded or request.url.netloc) != base.netloc
+            and not path.startswith(("/api/", "/healthz", "/readyz", "/.well-known/"))
+        ):
+            query = f"?{request.url.query}" if request.url.query else ""
+            return RedirectResponse(f"{base.scheme}://{base.netloc}{path}{query}", 307)
+        return await call_next(request)
+
+    # MCP clients that run in a browser (MCP Inspector) call the OAuth metadata, token,
+    # registration and revocation endpoints cross-origin. No cookies are involved there.
+    cors_paths = ("/.well-known/", "/oauth/token", "/oauth/register", "/oauth/revoke")
+
+    @app.middleware("http")
+    async def oauth_cors(request: Request, call_next):
+        if not request.url.path.startswith(cors_paths):
+            return await call_next(request)
+        headers = {
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+            "Access-Control-Allow-Headers": "Content-Type, Authorization, MCP-Protocol-Version",
+            "Access-Control-Max-Age": "600",
+        }
+        if request.method == "OPTIONS":
+            return Response(status_code=204, headers=headers)
+        response = await call_next(request)
+        response.headers.update(headers)
+        return response
 
     @app.get("/healthz", include_in_schema=False)
     async def healthz():
@@ -43,6 +107,17 @@ def create_app(identity_provider: IdentityProvider | None = None) -> FastAPI:
 
     app.include_router(auth_router)
     app.include_router(api_router)
+    app.include_router(google_ads_oauth_router)
+    app.include_router(google_ads_api_router)
+    app.include_router(shopify_routes.oauth_router)
+    app.include_router(shopify_routes.webhook_router)
+    app.include_router(shopify_routes.api_router)
+    app.include_router(sync_router)
+    app.include_router(metrics_router)
+    app.include_router(oauth_router)
+    app.include_router(ai_connections_router)
+    app.include_router(team_router)
+    app.include_router(portfolio_router)
 
     portal = settings.portal_path
     if (portal / "index.html").is_file():
@@ -62,6 +137,7 @@ def create_app(identity_provider: IdentityProvider | None = None) -> FastAPI:
                 status_code=503,
             )
 
+    app.add_middleware(RateLimitMiddleware, limits=APP_LIMITS)
     return app
 
 

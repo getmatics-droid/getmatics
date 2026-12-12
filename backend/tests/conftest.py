@@ -10,6 +10,10 @@ os.environ["ENVIRONMENT"] = "test"
 os.environ["SESSION_SECRET"] = "test-secret-" + "x" * 40
 os.environ["APP_BASE_URL"] = "http://testserver"
 os.environ["PORTAL_DIR"] = "/nonexistent"
+os.environ["GOOGLE_OAUTH_CLIENT_ID"] = "test-client.apps.googleusercontent.com"
+os.environ["GOOGLE_OAUTH_CLIENT_SECRET"] = "test-google-secret"
+# A fixed, test-only Fernet key (not used anywhere real).
+os.environ["CREDENTIALS_ENCRYPTION_KEY"] = "dGVzdC1vbmx5LWtleS1ub3QtYS1zZWNyZXQtMDAwMDA="
 if os.environ.get("TEST_DATABASE_URL"):
     os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]
 

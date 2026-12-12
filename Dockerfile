@@ -21,8 +21,13 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY backend/ ./
 RUN uv sync --frozen --no-dev
 COPY --from=portal /portal/out /srv/portal
-ENV PORTAL_DIR=/srv/portal SERVICE=app PORT=8080
+# Which proxies may set X-Forwarded-For/-Proto/-Host (client IP for rate limits, https
+# for redirects). Only the local host by default; docker compose sets '*' so dev
+# tunnels work; production sets its load balancer (see docs/security-checklist.md).
+ENV PORTAL_DIR=/srv/portal SERVICE=app PORT=8080 FORWARDED_ALLOW_IPS=127.0.0.1
 RUN useradd --system --uid 10001 app
 USER app
 EXPOSE 8080
-CMD ["sh", "-c", "exec uvicorn getmatics.${SERVICE}_service.main:app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips='*'"]
+# Keep idle connections open longer than proxies and tunnels do (uvicorn's default is
+# 5 s). Otherwise a proxy can reuse a connection uvicorn already closed and answer 504.
+CMD ["sh", "-c", "exec uvicorn getmatics.${SERVICE}_service.main:app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips=\"${FORWARDED_ALLOW_IPS}\" --timeout-keep-alive 75"]

@@ -32,6 +32,17 @@ class Settings(BaseSettings):
     # Public address of the app service, e.g. http://localhost:8000 or the Cloud Run URL.
     app_base_url: str = "http://localhost:8000"
 
+    # Public address of the mcp service (the ChatGPT plugin's MCP server), without
+    # "/mcp". Locally http://localhost:8001; on Cloud Run the mcp service URL.
+    mcp_base_url: str = "http://localhost:8001"
+
+    # AI connections (OAuth for ChatGPT and other MCP clients).
+    oauth_access_token_seconds: int = Field(default=3600, ge=60)
+    oauth_refresh_token_days: int = Field(default=60, ge=1)
+    # Client ID Metadata Documents are fetched from the client's HTTPS URL. Hosts on
+    # private networks are refused (SSRF). Tests and local tools may turn that off.
+    oauth_cimd_allow_private_hosts: bool = False
+
     # Postgres. Neon gives postgresql://...; we switch the driver to psycopg 3.
     database_url: SecretStr = SecretStr("postgresql://getmatics:getmatics@localhost:5432/getmatics")
 
@@ -43,6 +54,36 @@ class Settings(BaseSettings):
     # Signs the session and OAuth state cookies. At least 32 random characters.
     session_secret: SecretStr = SecretStr("")
     session_max_age_seconds: int = Field(default=7 * 24 * 3600, ge=300)
+
+    # Google OAuth client (Google Cloud console > APIs & Services > Credentials, type
+    # "Web application"). Its Cloud project's Google Ads API access level (Explorer,
+    # Basic, ...) applies to every call; no developer token is sent.
+    google_oauth_client_id: str = ""
+    google_oauth_client_secret: SecretStr = SecretStr("")
+    google_ads_api_version: str = "v26"
+    google_ads_api_base_url: str = "https://googleads.googleapis.com"
+    # Explorer access allows 2,880 operations a day per Cloud project. The sync worker
+    # stops for the day at this number (raise it after moving to Basic access).
+    google_ads_daily_operation_limit: int = Field(default=2880, ge=1)
+
+    # Shopify app (Shopify Dev Dashboard > Apps > your app > Settings). Stores connect
+    # through OAuth with this app. For pilot stores before Shopify's app review, a
+    # single-store (custom distribution) app per store can be listed in
+    # SHOPIFY_STORE_APPS as "shop.myshopify.com=client_id:client_secret" entries,
+    # separated by commas. Those stores use their own app; all others use this one.
+    shopify_client_id: str = ""
+    shopify_client_secret: SecretStr = SecretStr("")
+    shopify_store_apps: SecretStr = SecretStr("")
+    shopify_api_version: str = "2026-10"
+    # Level 1 data only: no customer names, emails, phone numbers or addresses.
+    shopify_scopes: str = "read_orders,read_all_orders,read_products,read_inventory,read_customers"
+    # How often changed orders are fetched once the history is in.
+    shopify_order_refresh_minutes: int = Field(default=30, ge=5)
+
+    # Fernet key(s) that encrypt Google refresh tokens at rest. Comma-separated: the
+    # first one encrypts, all of them decrypt (for key rotation). Generate with:
+    #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    credentials_encryption_key: SecretStr = SecretStr("")
 
     # Folder with the built Next.js portal (static export), served at "/".
     # A relative path is taken from the backend/ folder. The Docker image sets its own.
@@ -90,6 +131,59 @@ class Settings(BaseSettings):
     @property
     def auth_callback_url(self) -> str:
         return self.app_base_url.rstrip("/") + "/auth/callback"
+
+    @property
+    def oauth_issuer(self) -> str:
+        """The authorization server's issuer: the app service's base URL, exactly."""
+        return self.app_base_url.rstrip("/")
+
+    @property
+    def mcp_resource(self) -> str:
+        """The MCP server's canonical resource URL (RFC 8707 / 9728)."""
+        return self.mcp_base_url.rstrip("/") + "/mcp"
+
+    @property
+    def google_ads_callback_url(self) -> str:
+        return self.app_base_url.rstrip("/") + "/integrations/google-ads/callback"
+
+    @property
+    def google_ads_missing_settings(self) -> list[str]:
+        """Names (never values) of the settings Google Ads still needs."""
+        return [
+            name
+            for name, value in (
+                ("GOOGLE_OAUTH_CLIENT_ID", self.google_oauth_client_id.strip()),
+                ("GOOGLE_OAUTH_CLIENT_SECRET", self.google_oauth_client_secret.get_secret_value()),
+                ("CREDENTIALS_ENCRYPTION_KEY", self.credentials_encryption_key.get_secret_value()),
+            )
+            if not value.strip()
+        ]
+
+    @property
+    def google_ads_configured(self) -> bool:
+        return not self.google_ads_missing_settings
+
+    @property
+    def shopify_callback_url(self) -> str:
+        return self.app_base_url.rstrip("/") + "/integrations/shopify/callback"
+
+    @property
+    def shopify_missing_settings(self) -> list[str]:
+        """Names (never values) of the settings Shopify still needs."""
+        has_app = bool(self.shopify_client_id.strip()) and bool(
+            self.shopify_client_secret.get_secret_value().strip()
+        )
+        has_store_apps = bool(self.shopify_store_apps.get_secret_value().strip())
+        missing = []
+        if not has_app and not has_store_apps:
+            missing += ["SHOPIFY_CLIENT_ID", "SHOPIFY_CLIENT_SECRET"]
+        if not self.credentials_encryption_key.get_secret_value().strip():
+            missing.append("CREDENTIALS_ENCRYPTION_KEY")
+        return missing
+
+    @property
+    def shopify_configured(self) -> bool:
+        return not self.shopify_missing_settings
 
 
 @lru_cache
