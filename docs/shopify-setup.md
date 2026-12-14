@@ -45,10 +45,8 @@ After approval the store appears under Integrations and the first import starts.
      (`read_inventory` gives product cost per item; `read_all_orders` gives orders
      older than 60 days; `read_customers` only lets the order carry the customer id)
    - **Webhooks API version**: `2026-10`
-   - **Webhook subscriptions** (if the version form offers them; required for the
-     review, optional for a local test): `app/uninstalled` and the compliance topics
-     `customers/data_request`, `customers/redact`, `shop/redact`, all to
-     `<APP_BASE_URL>/integrations/shopify/webhooks`
+   - Webhooks: the Dev Dashboard has no fields for the compliance webhooks. They are
+     set with the Shopify CLI, see "Webhooks and the review checks" below.
 3. Release the version.
 4. Under **API access > Protected customer data**, request access to protected
    customer data (level 1) and give the reason: "Counts new and returning customers
@@ -135,12 +133,71 @@ history depth on the store row imports the longer period.
 To test removal: **Disconnect** keeps the imported data; **Delete data** (org admins)
 removes it. Uninstalling the app in Shopify marks the store "Reconnect needed".
 
-## 4. Go-live (later)
+## 4. Webhooks and the review checks
+
+Shopify's automated checks "Provides mandatory compliance webhooks" and "Verifies
+webhooks with HMAC signatures" send test webhooks to the app and expect 200 for a
+correctly signed request and 401 for a bad signature. getmatics answers at
+`<APP_BASE_URL>/integrations/shopify/webhooks` (one address for every topic). Two
+things are needed for the checks to pass:
+
+- the subscriptions must be in the app's configuration, which only the Shopify CLI
+  can set (the Dev Dashboard has no fields for compliance webhooks);
+- the address must be reachable over https while the checks run, so getmatics must
+  be deployed, or running locally behind a tunnel.
+
+Steps with a temporary tunnel (Windows PowerShell):
+
+1. Start a tunnel to the local app and keep this window open:
+   ```powershell
+   winget install --id Cloudflare.cloudflared
+   cloudflared tunnel --url http://localhost:8000
+   ```
+   It prints an address like `https://words-words.trycloudflare.com`. (A VS Code dev
+   tunnel on port 8000 with visibility Public works too.)
+2. In `.env` set `APP_BASE_URL` to that address (no trailing slash), add
+   `<APP_BASE_URL>/auth/callback` to the WorkOS redirects, and restart:
+   `docker compose up -d --force-recreate`.
+3. Install the Shopify CLI (needs Node.js 20 or later): `npm install -g @shopify/cli@latest`.
+4. Link the app's current configuration into a local folder (it is git-ignored):
+   ```powershell
+   mkdir shopify-app; cd shopify-app
+   shopify app config link
+   ```
+   Sign in, pick your Partner organization and the getmatics app. This writes
+   `shopify.app.toml` with the app's current settings.
+5. In that file, set `application_url` to `<APP_BASE_URL>/integrations/shopify/install`,
+   `redirect_urls` to `["<APP_BASE_URL>/integrations/shopify/callback"]`, and replace
+   any `[webhooks]` section with:
+   ```toml
+   [webhooks]
+   api_version = "2026-10"
+
+   [[webhooks.subscriptions]]
+   topics = ["app/uninstalled"]
+   uri = "<APP_BASE_URL>/integrations/shopify/webhooks"
+
+   [[webhooks.subscriptions]]
+   compliance_topics = ["customers/data_request", "customers/redact", "shop/redact"]
+   uri = "<APP_BASE_URL>/integrations/shopify/webhooks"
+   ```
+   (write the real address in place of `<APP_BASE_URL>`).
+6. `shopify app deploy` and confirm. This releases a new app version with these
+   settings.
+7. With docker compose and the tunnel still running, run the automated checks again
+   on the app's distribution / submission page. Deliveries appear under the app's
+   **Logs** in the Dev Dashboard, and in `docker compose logs -f app`.
+
+A quick tunnel gets a new address each time it starts. The review itself needs a
+permanent address, so before submitting deploy getmatics (app.getmatics.com), put that
+address in `shopify.app.toml` and run `shopify app deploy` again.
+
+## 5. Go-live (later)
 
 1. Deploy (see the VPS guide) so the app has its final https address, and update the
    app version URLs to it.
 2. Set the app's distribution to **Public** (unlisted). This cannot be changed later.
-3. Submit for review with: privacy policy URL, the compliance webhooks above, demo
+3. Submit for review with: privacy policy URL, the compliance webhooks (section 4), demo
    store and getmatics demo login for the reviewer, the protected customer data
    (level 1) answers, and the reason for `read_all_orders` (reports cover up to 4
    years of history).

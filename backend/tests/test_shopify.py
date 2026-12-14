@@ -637,6 +637,17 @@ async def test_webhooks_need_valid_signature(client, shopify):
     )
     assert (await client.get(f"/api/workspaces/{ws_id}/shopify")).json()["stores"] == []
 
+    # Shopify's review checks: an unknown shop with a valid signature gets 200, a
+    # missing signature 401, for every compliance topic.
+    other = {**headers("customers/data_request"), "X-Shopify-Shop-Domain": "unknown.myshopify.com"}
+    for topic in ("customers/data_request", "customers/redact", "shop/redact"):
+        other["X-Shopify-Topic"] = topic
+        r = await client.post("/integrations/shopify/webhooks", content=body, headers=other)
+        assert r.status_code == 200, topic
+    no_sig = {k: v for k, v in other.items() if k != "X-Shopify-Hmac-Sha256"}
+    r = await client.post("/integrations/shopify/webhooks", content=body, headers=no_sig)
+    assert r.status_code == 401
+
 
 @pytest.mark.usefixtures("database")
 async def test_other_users_cannot_see_store_or_sales(client, shopify):

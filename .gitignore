@@ -20,3 +20,7 @@ node_modules/
 .DS_Store
 .idea/
 .vscode/
+
+# Shopify CLI working folder (shopify.app.toml holds tunnel/deploy addresses)
+shopify-app/
+.shopify/
