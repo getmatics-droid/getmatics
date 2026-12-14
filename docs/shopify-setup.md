@@ -137,8 +137,9 @@ removes it. Uninstalling the app in Shopify marks the store "Reconnect needed".
 
 ## 4. Go-live (later)
 
-1. Deploy (see the VPS guide) so the app has its final https address, and update the
-   app version URLs to it.
+1. Deploy (docs/deploy-vps.md) so the app has its final address
+   (`https://app.getmatics.com`), then push the production configuration (URLs,
+   scopes and all webhooks) from `shopify-app/` with `npx shopify app deploy`.
 2. Set the app's distribution to **Public** (unlisted). This cannot be changed later.
 3. Submit for review with: privacy policy URL, the compliance webhooks above, demo
    store and getmatics demo login for the reviewer, the protected customer data

@@ -1,0 +1,38 @@
+# Shopify app configuration for the production getmatics (app.getmatics.com).
+# Pushed to Shopify with the Shopify CLI (see README.md in this folder):
+#   npx @shopify/cli@latest app deploy
+# client_id is the app's public identifier (not a secret). Paste the Client ID from
+# the Dev Dashboard before the first deploy. The client secret never goes here.
+
+client_id = "PASTE_CLIENT_ID_HERE"
+name = "getmatics"
+application_url = "https://app.getmatics.com/integrations/shopify/install"
+embedded = false
+
+[access_scopes]
+# read_inventory: cost per item; read_all_orders: orders older than 60 days;
+# read_customers: only the customer id on each order (no names, emails or addresses).
+scopes = "read_orders,read_all_orders,read_products,read_inventory,read_customers"
+
+[auth]
+redirect_urls = [
+  "https://app.getmatics.com/integrations/shopify/callback",
+]
+
+[webhooks]
+api_version = "2026-10"
+
+  [[webhooks.subscriptions]]
+  topics = [ "app/uninstalled" ]
+  uri = "https://app.getmatics.com/integrations/shopify/webhooks"
+
+  # Mandatory privacy (GDPR) webhooks, required for the App Store / public review.
+  [[webhooks.subscriptions]]
+  compliance_topics = [ "customers/data_request", "customers/redact", "shop/redact" ]
+  uri = "https://app.getmatics.com/integrations/shopify/webhooks"
+
+[pos]
+embedded = false
+
+[build]
+automatically_update_urls_on_dev = false

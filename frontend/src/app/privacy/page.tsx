@@ -31,6 +31,12 @@ export default function Privacy() {
           email address is shown so you know which login is connected.
         </li>
         <li>
+          <b>Shopify store data</b>: when you connect a Shopify store we receive access tokens (stored encrypted) and
+          import, read-only, orders, order lines, refunds, discounts, sales channels, products, variants and cost per
+          item. A customer is kept only as Shopify&apos;s numeric customer id, to count new and returning customers;
+          we do not request or store customer names, emails, phone numbers or addresses.
+        </li>
+        <li>
           <b>AI connections</b>: when you connect getmatics to an AI assistant such as ChatGPT, we record which app
           you approved, for which workspace, and when it was last used. We store access tokens only as one-way
           hashes.
@@ -48,7 +54,7 @@ export default function Privacy() {
 
       <h2>How we use it</h2>
       <ul>
-        <li>To show your reports, insights and goal progress in getmatics.</li>
+        <li>To show your reports, sales, insights and goal progress in getmatics.</li>
         <li>
           To answer questions you ask an AI assistant you connected: the assistant receives only the figures needed
           for that question, from the one workspace you chose when connecting.
@@ -90,6 +96,11 @@ export default function Privacy() {
         <li>
           Disconnecting Google deletes the stored Google token at once. Owners and admins can delete an account&apos;s
           imported data at any time in Integrations; it is deleted at once.
+        </li>
+        <li>
+          Uninstalling the getmatics app from a Shopify store deletes its stored tokens at once; Shopify then asks us
+          to erase the store&apos;s data, which we do automatically. When Shopify asks us to redact a customer, we
+          remove that customer&apos;s id from the orders.
         </li>
         <li>AI connection tokens expire within 60 days of last use, and end at once when you disconnect them.</li>
         <li>Server logs: 30 days. Audit log: while your organization exists.</li>

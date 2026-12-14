@@ -84,6 +84,24 @@ Also set, outside the server:
   `getmatics.com`; homepage `https://getmatics.com/`, privacy policy
   `https://getmatics.com/privacy/`.
 
+## Shopify
+
+The Shopify app's settings live in `shopify-app/shopify.app.toml` (app URL
+`https://app.getmatics.com/integrations/shopify/install`, redirect
+`/integrations/shopify/callback`, scopes, and the webhooks `app/uninstalled`,
+`customers/data_request`, `customers/redact`, `shop/redact` to
+`/integrations/shopify/webhooks`). Push them from your computer once the server
+answers on HTTPS: see `shopify-app/README.md`. Put the same app's Client ID and
+secret in `deploy/prod/.env` and restart (`docker compose ... up -d`).
+
+Check the webhook endpoint answers (an unsigned request must be refused):
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" -X POST https://app.getmatics.com/integrations/shopify/webhooks
+# 401
+```
+Shopify's own check: Dev Dashboard > your app > Monitoring / Webhooks, or trigger a
+test with `npx shopify app webhook trigger --topic customers/redact --address https://app.getmatics.com/integrations/shopify/webhooks`.
+
 ## Updates
 
 ```bash
