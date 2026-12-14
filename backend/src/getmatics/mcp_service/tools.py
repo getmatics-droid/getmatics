@@ -29,7 +29,8 @@ from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from getmatics.db import tenant_session
-from getmatics.metrics import goals, service
+from getmatics.integrations import service as integrations_service
+from getmatics.metrics import goals, sales, service
 from getmatics.metrics import insights as insights_service
 from getmatics.metrics.dictionary import METRICS, SORTABLE
 from getmatics.oauth import SCOPE
@@ -122,6 +123,32 @@ async def _run(
         raise ToolError(f"Not found: {exc}. Check the account id.") from exc
     except service.BadRequest as exc:
         raise ToolError(str(exc)) from exc
+    log.info(
+        "mcp tool call",
+        extra={"tool": tool, "ms": round((time.monotonic() - began) * 1000)},
+    )
+    return _clean(result)
+
+
+async def _run_store(
+    tool: str,
+    start: date | None,
+    end: date | None,
+    fn: Callable[[AsyncSession, uuid.UUID, date, date], Awaitable[dict[str, Any]]],
+) -> dict[str, Any]:
+    """Store (Shopify) tools: no Google Ads account needed."""
+    user_id, workspace_id = _grant()
+    s0, e0 = _period(start, end)
+    began = time.monotonic()
+    async with tenant_session(user_id) as s:
+        if not await integrations_service.can_read(s, workspace_id):
+            raise ToolError("This workspace is not available any more. Reconnect getmatics.")
+        if not await sales.stores(s, workspace_id):
+            raise ToolError(
+                "No Shopify store is connected to this workspace. Connect it in getmatics "
+                "(Integrations) to answer questions about sales, orders and customers."
+            )
+        result = await fn(s, workspace_id, s0, e0)
     log.info(
         "mcp tool call",
         extra={"tool": tool, "ms": round((time.monotonic() - began) * 1000)},
@@ -360,6 +387,81 @@ def register(mcp: MCPServer) -> None:
         )
 
     @mcp.tool(
+        name="get_store_sales",
+        description=(
+            "Shopify store sales for a period, compared with the previous period of the "
+            "same length: orders, gross sales, discounts, refunds, net sales, average order "
+            "value, units, new and returning customers, product cost, and with Google Ads "
+            "spend: total ROAS (net sales / ad spend), ad spend per new customer and "
+            "estimated profit. Also where orders came from (UTM source / referrer) and, "
+            "optionally, sales per day. Use for sales, revenue, orders, AOV, customers, CAC "
+            "and profit questions."
+        ),
+        annotations=_read_only("Get store sales"),
+        meta=SECURITY,
+    )
+    async def get_store_sales(
+        start_date: Annotated[
+            date | None,
+            Field(
+                description="First day (YYYY-MM-DD), in the store's time zone. "
+                "Default: 30 days before end_date."
+            ),
+        ] = None,
+        end_date: EndDate = None,
+        include_daily: Annotated[
+            bool, Field(description="Add net sales, orders and ad spend per day.")
+        ] = False,
+    ) -> dict[str, Any]:
+        async def fn(s, ws, s0, e0):
+            out = await sales.summary(s, ws, s0, e0, include_daily=include_daily, products_limit=5)
+            out["definitions"] = sales.__doc__
+            return out
+
+        return await _run_store("get_store_sales", start_date, end_date, fn)
+
+    @mcp.tool(
+        name="get_top_products",
+        description=(
+            "Best products in the Shopify store for a period: units, orders, net sales, "
+            "product cost, gross profit and margin (profit only where Shopify has a cost "
+            "per item). Sort by net sales, units or gross profit."
+        ),
+        annotations=_read_only("Get top products"),
+        meta=SECURITY,
+    )
+    async def get_top_products(
+        start_date: StartDate = None,
+        end_date: EndDate = None,
+        sort_by: Annotated[
+            Literal["net_sales", "units", "profit"], Field(description="What to rank by.")
+        ] = "net_sales",
+        limit: Annotated[int, Field(ge=1, le=50, description="How many products.")] = 10,
+    ) -> dict[str, Any]:
+        async def fn(s, ws, s0, e0):
+            stores = await sales.stores(s, ws)
+            out: dict[str, Any] = {
+                "period": {"start": s0, "end": e0},
+                "source": sales.SOURCE,
+                "currencies": [],
+            }
+            by_currency: dict[str, list] = {}
+            for st in stores:
+                by_currency.setdefault(st["currency_code"] or "?", []).append(st["id"])
+            for currency, ids in by_currency.items():
+                out["currencies"].append(
+                    {
+                        "currency": currency,
+                        "products": await sales.top_products(
+                            s, ws, ids, s0, e0, limit, sort=sort_by
+                        ),
+                    }
+                )
+            return out
+
+        return await _run_store("get_top_products", start_date, end_date, fn)
+
+    @mcp.tool(
         name="get_metric_definitions",
         description="How each metric is defined and calculated (for example ROAS or CTR).",
         annotations=_read_only("Get metric definitions"),
@@ -373,4 +475,5 @@ def register(mcp: MCPServer) -> None:
                 for m in METRICS.values()
             ],
             "source": service.SOURCE,
+            "store_definitions": sales.__doc__,
         }

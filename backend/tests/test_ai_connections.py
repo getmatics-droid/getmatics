@@ -370,6 +370,8 @@ async def test_tools_list_annotations(portal):
         "get_goal_progress",
         "get_performance_breakdown",
         "find_campaigns_and_ads",
+        "get_store_sales",
+        "get_top_products",
         "get_metric_definitions",
     }
     for t in tools.values():
@@ -388,8 +390,11 @@ async def test_tool_without_accounts_explains(portal):
     _, tok = await connect(portal, ws)
     async with mcp_client() as c:
         result = await call_tool(c, tok["access_token"], "get_performance_summary")
+        store = await call_tool(c, tok["access_token"], "get_store_sales")
     assert result["isError"] is True
     assert "No Google Ads accounts" in result["content"][0]["text"]
+    assert store["isError"] is True
+    assert "No Shopify store is connected" in store["content"][0]["text"]
 
 
 async def test_revoking_in_portal_stops_the_token(portal):

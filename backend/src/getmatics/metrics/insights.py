@@ -23,12 +23,12 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from getmatics.integrations import service as integrations_service
 from getmatics.integrations.models import IntegrationStatus
-from getmatics.metrics import goals, quality, service, targets
+from getmatics.metrics import goals, quality, sales, service, targets
 from getmatics.sync import dates
 from getmatics.sync import tables as t
 
@@ -117,7 +117,7 @@ BIDDING_NAMES = {
 
 SOURCES: dict[str, dict[str, str]] = {
     "google_ads": {"name": "Google Ads", "hint": "Connect Google Ads"},
-    "shopify": {"name": "Shopify", "hint": "Connect Shopify (coming soon)"},
+    "shopify": {"name": "Shopify", "hint": "Connect Shopify in Integrations"},
     "meta_ads": {"name": "Meta Ads", "hint": "Connect Meta Ads (coming soon)"},
     "google_analytics": {
         "name": "Google Analytics",
@@ -129,7 +129,7 @@ SOURCES: dict[str, dict[str, str]] = {
     },
     "product_costs": {
         "name": "Product costs",
-        "hint": "Add product costs (comes with Shopify)",
+        "hint": "Add a cost per item to your products in Shopify",
     },
 }
 
@@ -161,6 +161,8 @@ async def connected_sources(session: AsyncSession, scope: service.Scope) -> list
         out.add("google_ads")
     else:
         out.discard("google_ads")
+    if await sales.stores(session, scope.workspace_id):
+        out.add("shopify")  # also when disconnected: its history still answers
     return sorted(out)
 
 
@@ -251,6 +253,10 @@ async def gather(
     }
     if out["targets"].get("objective") != "not_set" or await _any_goal(session, scope):
         out["goals"] = _plain(await goals.progress(session, scope))
+    if "shopify" in out["connected"]:
+        out["store"] = await store_inputs(session, scope, today)
+        if (out["store"] or {}).get("costs_known"):
+            out["connected"] = sorted({*out["connected"], "product_costs"})
     if summary["totals"] is None:
         return out
 
@@ -314,6 +320,75 @@ async def gather(
     )
     out["calendar"]["month_to_date"] = mtd
     return out
+
+
+async def store_inputs(
+    session: AsyncSession, scope: service.Scope, today: date
+) -> dict[str, Any] | None:
+    """Shopify figures for the store questions (one currency only; None otherwise)."""
+    env = await sales.summary(session, scope.workspace_id, scope.start, scope.end)
+    if len(env["currencies"]) != 1:
+        return None
+    cur = env["currencies"][0]
+    ids = [
+        r[0]
+        for r in (
+            await session.execute(
+                text("SELECT id FROM shopify_stores WHERE workspace_id = :w"),
+                {"w": scope.workspace_id},
+            )
+        ).all()
+    ]
+    ws = scope.workspace_id
+
+    async def block(start: date, end: date, ps: date, pe: date) -> dict[str, Any]:
+        now = await sales._totals(session, ws, ids, start, end)
+        before = await sales._totals(session, ws, ids, ps, pe)
+        return _plain(
+            {
+                "start": start,
+                "end": end,
+                "previous_start": ps,
+                "previous_end": pe,
+                "totals": now,
+                "previous": before,
+            }
+        )
+
+    yesterday = today - timedelta(days=1)
+    lm_end = yesterday.replace(day=1) - timedelta(days=1)
+    lm_start = lm_end.replace(day=1)
+    before_lm_end = lm_start - timedelta(days=1)
+    mtd_start = yesterday.replace(day=1)
+    cov = cur["totals"]["cost_coverage"]
+    return {
+        "currency": cur["currency"],
+        "costs_known": cov is not None and cov >= sales.COST_COVERAGE_MIN,
+        "period": _plain(
+            {
+                "totals": cur["totals"],
+                "previous": cur["previous"],
+                "blended": cur["blended"],
+                "previous_blended": cur["previous_blended"],
+                "daily": cur.get("daily", []),
+                "top_products": cur["top_products"],
+                "profitable_products": await sales.top_products(
+                    session, ws, ids, scope.start, scope.end, 10, sort="profit"
+                ),
+            }
+        ),
+        "last_month": await block(lm_start, lm_end, before_lm_end.replace(day=1), before_lm_end),
+        "month_to_date": await block(
+            mtd_start, yesterday, _month_back(mtd_start), _month_back(yesterday)
+        ),
+        "last_7_days": await block(
+            yesterday - timedelta(days=6),
+            yesterday,
+            yesterday - timedelta(days=13),
+            yesterday - timedelta(days=7),
+        ),
+        "warnings": env["warnings"],
+    }
 
 
 async def insights(
@@ -1972,6 +2047,227 @@ def _answer(
     return {"answer": ans, "details": details, "priority": prio}
 
 
+# Questions answered from the store (Shopify). Business reports get a store line.
+STORE_ANSWERED = {
+    "sales_last_month",
+    "sales_vs_last_month",
+    "aov",
+    "best_sales_day",
+    "net_revenue",
+    "best_sellers",
+    "cac",
+    "profit",
+    "margin",
+    "profitable_products",
+    "profit_vs_last_month",
+    "returning_customers",
+}
+STORE_COMPLETES = {"weekly_report", "month_changes", "compare_periods"}
+
+
+def _chg(now: float | None, before: float | None) -> float | None:
+    if now is None or not before:
+        return None
+    return (now - before) / abs(before) * 100
+
+
+def _store_line(f: _Fmt, b: dict[str, Any]) -> str:
+    t, p = b["totals"], b["previous"]
+    return (
+        f"Store: {f.money(t['net_sales'])} net sales from {f.num(t['orders'])} orders "
+        f"({f.change(_chg(t['net_sales'], p['net_sales']))} vs {b['previous_start']} to "
+        f"{b['previous_end']})."
+    )
+
+
+def _store_answer(q: Q, ctx: _Ctx) -> dict[str, Any]:
+    store = ctx.inp.get("store")
+    qid = q["id"]
+    if not store:
+        return {"answer": "", "details": [], "priority": "info"}
+    f = _Fmt(store["currency"])
+    per = store["period"]
+    t, prev, bl = per["totals"], per["previous"], per["blended"]
+    ans, details, prio = "", [], "info"
+
+    def money_row(label, key, src=t, before=prev):
+        return {
+            "label": label,
+            "value": f.money(src[key]),
+            "change": _chg(src[key], before[key]) if before else None,
+        }
+
+    if qid == "sales_last_month":
+        b = store["last_month"]
+        lt, lp = b["totals"], b["previous"]
+        ans = (
+            f"{f.money(lt['net_sales'])} net sales from {f.num(lt['orders'])} orders "
+            f"({b['start']} to {b['end']})"
+            f"{_vs(_chg(lt['net_sales'], lp['net_sales']), 'on the month before')}."
+        )
+        details = [
+            money_row("Net sales", "net_sales", lt, lp),
+            {
+                "label": "Orders",
+                "value": f.num(lt["orders"]),
+                "change": _chg(lt["orders"], lp["orders"]),
+            },
+            money_row("Average order", "average_order_value", lt, lp),
+        ]
+    elif qid == "sales_vs_last_month":
+        b = store["month_to_date"]
+        mt, mp = b["totals"], b["previous"]
+        ch = _chg(mt["net_sales"], mp["net_sales"])
+        ans = (
+            f"This month so far ({b['start']} to {b['end']}): {f.money(mt['net_sales'])} net "
+            f"sales from {f.num(mt['orders'])} orders, against {f.money(mp['net_sales'])} in the same "
+            f"days of last month ({f.change(ch)})."
+        )
+        details = [
+            money_row("Net sales", "net_sales", mt, mp),
+            {
+                "label": "Orders",
+                "value": f.num(mt["orders"]),
+                "change": _chg(mt["orders"], mp["orders"]),
+            },
+        ]
+        if ch is not None:
+            prio = "good" if ch >= 0 else "warning" if ch > -20 else "critical"
+    elif qid == "aov":
+        if t["orders"]:
+            ans = (
+                f"{f.money(t['average_order_value'])} per order across {f.num(t['orders'])} orders "
+                f"(after discounts, before shipping and tax)"
+                f"{_vs(_chg(t['average_order_value'], prev['average_order_value']), 'on the period before')}."
+            )
+            details = [money_row("Average order", "average_order_value")]
+        else:
+            ans = "No orders in this period."
+    elif qid == "best_sales_day":
+        days = [d for d in per["daily"] if d["orders"]]
+        if days:
+            best = max(days, key=lambda d: d["net_sales"])
+            ans = f"{best['date']}: {f.money(best['net_sales'])} net sales from {f.num(best['orders'])} orders."
+            details = [
+                {
+                    "label": d["date"],
+                    "value": f.money(d["net_sales"]),
+                    "sub": f"{f.num(d['orders'])} orders",
+                }
+                for d in sorted(days, key=lambda d: -d["net_sales"])[:5]
+            ]
+            prio = "good"
+        else:
+            ans = "No orders in this period."
+    elif qid == "net_revenue":
+        ans = (
+            f"{f.money(t['net_sales'])} net sales: {f.money(t['gross_sales'])} gross, minus "
+            f"{f.money(t['discounts'])} discounts and {f.money(t['refunds'])} refunds "
+            "(shipping and tax not included)."
+        )
+        details = [
+            money_row("Gross sales", "gross_sales"),
+            money_row("Discounts", "discounts"),
+            money_row("Refunds", "refunds"),
+            money_row("Net sales", "net_sales"),
+        ]
+        if t["gross_sales"] and t["refunds"] / t["gross_sales"] > 0.1:
+            prio = "warning"
+            ans += f" Refunds are {f.pct(t['refunds'] / t['gross_sales'])} of gross sales."
+    elif qid == "best_sellers":
+        top = per["top_products"][:8]
+        if top:
+            ans = f"“{top[0]['product']}” sold most: {f.money(top[0]['net_sales'])} from {top[0]['units']} units."
+            details = [
+                {
+                    "label": p["product"],
+                    "value": f.money(p["net_sales"]),
+                    "sub": f"{p['units']} units",
+                }
+                for p in top
+            ]
+            prio = "good"
+        else:
+            ans = "No products sold in this period."
+    elif qid == "cac":
+        if bl.get("cost_per_new_customer") is not None:
+            ans = (
+                f"{f.money(bl['cost_per_new_customer'])} of Google Ads spend per new customer "
+                f"({f.num(t['new_customers'])} new customers, {f.money(bl['ad_spend'])} spend). "
+                "All new customers are counted, whatever brought them."
+            )
+            details = [
+                {"label": "New customers", "value": f.num(t["new_customers"])},
+                {"label": "Google Ads spend", "value": f.money(bl["ad_spend"])},
+            ]
+        elif not t["new_customers"]:
+            ans = "No new customers in this period."
+        else:
+            ans = "Needs Google Ads spend in the store's currency for this period."
+    elif qid in ("profit", "margin"):
+        if bl.get("estimated_profit") is not None:
+            ans = (
+                f"About {f.money(bl['estimated_profit'])} estimated profit "
+                f"({f.pct(bl.get('estimated_margin'))} of net sales): {f.money(t['net_sales'])} net "
+                f"sales minus {f.money(t['product_cost'])} product cost and "
+                f"{f.money(bl['ad_spend'] or 0)} Google Ads spend. Other costs (shipping, fees, "
+                "staff) are not included."
+            )
+            details = [
+                money_row("Net sales", "net_sales"),
+                {"label": "Product cost", "value": f.money(t["product_cost"])},
+                {"label": "Google Ads spend", "value": f.money(bl["ad_spend"] or 0)},
+                {"label": "Estimated profit", "value": f.money(bl["estimated_profit"])},
+            ]
+            prio = "good" if bl["estimated_profit"] > 0 else "critical"
+        else:
+            cov = t.get("cost_coverage")
+            ans = (
+                f"Only {f.pct(cov or 0)} of product sales have a cost per item in Shopify, so "
+                "profit is not estimated."
+            )
+    elif qid == "profitable_products":
+        top = [p for p in per["profitable_products"] if p["gross_profit"] is not None][:8]
+        if top:
+            ans = (
+                f"“{top[0]['product']}” made the most gross profit: {f.money(top[0]['gross_profit'])} "
+                f"({f.pct(top[0]['margin'])} margin, before ad spend)."
+            )
+            details = [
+                {
+                    "label": p["product"],
+                    "value": f.money(p["gross_profit"]),
+                    "sub": f"{f.pct(p['margin'])} margin · {p['units']} units",
+                }
+                for p in top
+            ]
+            prio = "good"
+    elif qid == "profit_vs_last_month":
+        pb = per.get("previous_blended") or {}
+        now_p, before_p = bl.get("estimated_profit"), pb.get("estimated_profit")
+        if now_p is not None and before_p is not None:
+            ch = _chg(now_p, before_p)
+            ans = (
+                f"Estimated profit {f.money(now_p)} against {f.money(before_p)} in the period "
+                f"before ({f.change(ch)})."
+            )
+            prio = "good" if now_p >= before_p else "warning"
+    elif qid == "returning_customers":
+        if t["customers"]:
+            ans = (
+                f"{f.num(t['returning_customers'])} of {f.num(t['customers'])} customers had bought before; "
+                f"{f.pct(t['returning_order_share'])} of orders came from returning customers. "
+                "Based on the order history getmatics has imported."
+            )
+            details = [
+                {"label": "New customers", "value": f.num(t["new_customers"])},
+                {"label": "Returning customers", "value": f.num(t["returning_customers"])},
+            ]
+        else:
+            ans = "No orders with a customer in this period."
+    return {"answer": ans, "details": details, "priority": prio}
+
+
 def _questions(ctx: _Ctx, camps, alerts, recs) -> list[dict[str, Any]]:
     out = []
     for q in QUESTIONS:
@@ -1990,8 +2286,35 @@ def _questions(ctx: _Ctx, camps, alerts, recs) -> list[dict[str, Any]]:
                 }
             )
             continue
-        partial = [s for s in q["complete_with"] if s not in ctx.connected]
-        a = _answer(q, ctx, camps, alerts, recs)
+        # Shopify makes these complete only where the answer includes store figures.
+        partial = [
+            s
+            for s in q["complete_with"]
+            if s not in ctx.connected or (s == "shopify" and q["id"] not in STORE_COMPLETES)
+        ]
+        if q["id"] in STORE_ANSWERED:
+            a = _store_answer(q, ctx)
+        else:
+            a = _answer(q, ctx, camps, alerts, recs)
+            store = ctx.inp.get("store")
+            if a["answer"] and store and q["id"] in STORE_COMPLETES:
+                key = {
+                    "weekly_report": "last_7_days",
+                    "month_changes": "month_to_date",
+                }.get(q["id"])
+                if key:
+                    a["answer"] += " " + _store_line(_Fmt(store["currency"]), store[key])
+                else:
+                    per = store["period"]
+                    a["answer"] += " " + _store_line(
+                        _Fmt(store["currency"]),
+                        {
+                            "totals": per["totals"],
+                            "previous": per["previous"],
+                            "previous_start": ctx.inp["previous_period"]["start"],
+                            "previous_end": ctx.inp["previous_period"]["end"],
+                        },
+                    )
         if not a["answer"]:
             # The source is connected but getmatics can't read it yet: say so rather
             # than show an empty (or zero) answer.
@@ -2016,7 +2339,7 @@ def _questions(ctx: _Ctx, camps, alerts, recs) -> list[dict[str, Any]]:
                 "missing": partial,
                 "hint": SOURCES[partial[0]]["hint"] if partial else None,
                 "note": (
-                    "From Google Ads data only. "
+                    ("From Google Ads data only. " if "google_ads" in q["requires"] else "")
                     + " and ".join(SOURCES[s]["name"] for s in partial)
                     + " would make this complete."
                     if partial

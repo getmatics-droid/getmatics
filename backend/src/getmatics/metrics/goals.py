@@ -35,7 +35,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from getmatics.metrics import service, targets
+from getmatics.metrics import sales, service, targets
 from getmatics.sync import dates
 from getmatics.sync import tables as t
 from getmatics.tenancy.models import Base
@@ -401,14 +401,34 @@ async def progress(session: AsyncSession, scope: service.Scope) -> dict[str, Any
             reason=money_reason("monthly_conversion_value"),
         )
     if tg.get("monthly_revenue") is not None:
+        store_sales = await sales.summary(
+            session, scope.workspace_id, start, end, include_daily=False, products_limit=1
+        )
+        entries = store_sales["currencies"]
+        revenue = reason = None
+        if not store_sales["stores"]:
+            reason = (
+                "Connect your Shopify store to track revenue. "
+                "Google's conversion value is not revenue."
+            )
+        elif len(entries) != 1:
+            reason = "Stores use different currencies, so revenue can't be combined."
+        elif entries[0]["currency"] != tg.get("currency"):
+            reason = (
+                f"Target is in {tg.get('currency') or 'no currency'}; "
+                f"store sales are in {entries[0]['currency']}."
+            )
+        else:
+            revenue = _f(entries[0]["totals"]["net_sales"])
         line(
             "monthly_revenue",
-            "Revenue this month",
+            "Net sales this month (Shopify)",
             "money",
             tg["monthly_revenue"],
-            None,
-            reason="Needs verified sales from a store connection (Shopify, coming later). "
-            "Google's conversion value is not revenue.",
+            revenue,
+            projected=revenue * pace if revenue is not None else None,
+            basis="projected",
+            reason=reason,
         )
     if tg.get("monthly_clicks") is not None:
         line(
