@@ -41,7 +41,14 @@ ssh root@SERVER 'bash -s' < deploy/prod/harden.sh
 ```
 
 Then, keeping that session open, check `ssh deploy@SERVER` works in a new terminal.
-From now on log in only as `deploy`.
+From now on log in only as `deploy`. The script is safe to run again
+(`curl -fsSL .../main/deploy/prod/harden.sh | sudo bash`): it only adds SSH keys,
+never removes one.
+
+Locked out? Use the provider's browser console (Hostinger: VPS > Browser terminal),
+log in as root with the root password (reset it in the panel if needed), and add
+your computer's public key (`type $env:USERPROFILE\.ssh\id_ed25519.pub` in
+PowerShell shows it) as a new line in `/home/deploy/.ssh/authorized_keys`.
 
 | Layer | How |
 | --- | --- |
@@ -66,7 +73,7 @@ Caddy gets the HTTPS certificates by itself once DNS points at the server.
 
 ```bash
 # as the deploy user
-git clone https://github.com/getmatics-droid/getmatics.git && cd getmatics
+git clone -b main https://github.com/getmatics-droid/getmatics.git && cd getmatics
 cp deploy/prod/env.example deploy/prod/.env && chmod 600 deploy/prod/.env
 # fill in every value (secrets: see the comments in the file)
 docker compose -f deploy/prod/compose.yml up -d --build
