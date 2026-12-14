@@ -125,7 +125,7 @@ Check the figures:
 - Look at the raw rows if a number differs:
 
 ```powershell
-docker compose exec db psql -U getmatics -d getmatics -c "set app.bypass_rls = 'on'" -c "select name, order_date, subtotal, total_discounts, test, cancelled_at from shop_orders order by order_date desc limit 20;"
+docker compose exec db psql -U getmatics -d getmatics -c "set app.bypass_rls = 'on'" -c "select name, order_date, subtotal, discounts, total, test, cancelled_at from shop_orders order by order_date desc limit 20;"
 ```
 
 Changed or new orders are picked up every 30 minutes (`SHOPIFY_ORDER_REFRESH_MINUTES`),

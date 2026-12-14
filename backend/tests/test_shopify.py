@@ -184,6 +184,10 @@ def test_parse_orders_uses_store_dates_and_children():
     assert batch.orders[0]["order_date"] == date(2026, 11, 1)  # 3 AM UTC = previous day in NY
     assert batch.orders[0]["customer_id"] == 1
     assert batch.lines[0]["order_id"] == 1 and batch.lines[0]["net"] == Decimal("90")
+    # No subtotal from Shopify: taken from the line items, never left at zero.
+    no_sub = {**_order(2, "2026-11-02", "50"), "subtotalPriceSet": None}
+    batch = sync.parse_orders([no_sub, _line(12, 2, 7, 1, "50", "45")], "UTC")
+    assert batch.orders[0]["subtotal"] == Decimal("45")
     products, variants = sync.parse_products(
         [
             {"id": "gid://shopify/Product/7", "title": "Tent", "status": "ACTIVE"},

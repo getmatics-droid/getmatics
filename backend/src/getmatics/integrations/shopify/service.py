@@ -123,7 +123,8 @@ class StoreView:
             return self.status.value
         if not s.history_done:
             return "importing_history"
-        if s.bulk_kind == "orders" or s.bulk_kind == "products":
+        if s.bulk_kind in ("orders", "products") or s.orders_synced_at is None:
+            # Exporting now, or "Sync now" asked for a refresh the sync loop will start.
             return "refreshing"
         if s.last_error:
             return "needs_attention"

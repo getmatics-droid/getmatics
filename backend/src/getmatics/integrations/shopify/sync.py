@@ -156,7 +156,10 @@ def parse_orders(rows: list[dict[str, Any]], time_zone: str | None) -> OrderBatc
                     "test": bool(r.get("test")),
                     "financial_status": r.get("displayFinancialStatus"),
                     "source_name": r.get("sourceName"),
-                    "subtotal": _amount(r.get("subtotalPriceSet")),
+                    # None when Shopify sends no subtotal: filled in from the line items.
+                    "subtotal": (
+                        _amount(r["subtotalPriceSet"]) if r.get("subtotalPriceSet") else None
+                    ),
                     "discounts": _amount(r.get("totalDiscountsSet")),
                     "shipping": _amount(r.get("totalShippingPriceSet")),
                     "tax": _amount(r.get("totalTaxSet")),
@@ -197,6 +200,12 @@ def parse_orders(rows: list[dict[str, Any]], time_zone: str | None) -> OrderBatc
                 }
             )
     batch.refunds = [f for f in batch.refunds if f["refund_id"] is not None]
+    by_order: dict[int | None, Decimal] = {}
+    for line in batch.lines:
+        by_order[line["order_id"]] = by_order.get(line["order_id"], Decimal(0)) + line["net"]
+    for o in batch.orders:
+        if o["subtotal"] is None:
+            o["subtotal"] = by_order.get(o["order_id"], Decimal(0))
     return batch
 
 

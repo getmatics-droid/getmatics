@@ -97,6 +97,16 @@ function StoreRow({
             {label}
           </Chip>
           {conn.can_manage && (
+            <div className="row" style={{ gap: 6 }}>
+              {connected && (
+                <button
+                  className="btn btn-secondary btn-sm"
+                  disabled={busy || store.sync_state === "refreshing" || store.sync_state === "importing_history"}
+                  onClick={() => void act(async () => setShop(await api.syncShopifyStore(workspaceId, store.id)))}
+                >
+                  <IconRefresh /> {store.sync_state === "refreshing" ? "Syncing…" : "Sync now"}
+                </button>
+              )}
             <Popover
               trigger={(open, toggle) => (
                 <button className="btn btn-ghost btn-sm icon-btn" aria-expanded={open} onClick={toggle} aria-label="Store actions">
@@ -108,16 +118,6 @@ function StoreRow({
                 <div style={{ minWidth: 220 }}>
                   {connected ? (
                     <>
-                      <button
-                        className="menu-item"
-                        disabled={busy}
-                        onClick={() => {
-                          close();
-                          void act(async () => setShop(await api.syncShopifyStore(workspaceId, store.id)));
-                        }}
-                      >
-                        <IconRefresh /> Sync now
-                      </button>
                       <button className="menu-item" onClick={() => { setConfirming("disconnect"); close(); }}>
                         Disconnect
                       </button>
@@ -135,6 +135,7 @@ function StoreRow({
                 </div>
               )}
             </Popover>
+            </div>
           )}
         </div>
       </div>
