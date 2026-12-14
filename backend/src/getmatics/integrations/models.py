@@ -38,6 +38,11 @@ integration_status_enum = Enum(
     create_type=False,
 )
 
+# Integration.provider values. "demo" marks sample data made by getmatics.demo_data
+# (for the ChatGPT directory reviewer and product demos): nothing is synced for it.
+GOOGLE_ADS_PROVIDER = "google_ads"
+DEMO_PROVIDER = "demo"
+
 DEFAULT_HISTORY_MONTHS = 6
 MAX_DAILY_HISTORY_MONTHS = 37  # Google keeps daily data for 37 months (since June 2026)
 MAX_HISTORY_MONTHS = 48  # beyond 37 months: monthly totals only

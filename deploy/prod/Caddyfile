@@ -1,0 +1,41 @@
+# HTTPS for all three hosts, certificates from Let's Encrypt (automatic).
+#   SITE_DOMAIN  getmatics.com       public pages (home, privacy, terms, support)
+#   APP_DOMAIN   app.getmatics.com   the app, sign-in, OAuth for ChatGPT
+#   MCP_DOMAIN   mcp.getmatics.com   the MCP server ChatGPT calls (<MCP_DOMAIN>/mcp)
+{
+	email {$ACME_EMAIL}
+}
+
+(common) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}
+
+{$SITE_DOMAIN} {
+	import common
+	# The app answers here for public pages only and sends everything else to
+	# APP_DOMAIN (SITE_BASE_URL in .env).
+	reverse_proxy app:8080
+}
+
+www.{$SITE_DOMAIN} {
+	redir https://{$SITE_DOMAIN}{uri} permanent
+}
+
+{$APP_DOMAIN} {
+	import common
+	reverse_proxy app:8080
+}
+
+{$MCP_DOMAIN} {
+	import common
+	# No response buffering: MCP over streamable HTTP.
+	reverse_proxy mcp:8080 {
+		flush_interval -1
+	}
+}

@@ -27,7 +27,12 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from getmatics.db import system_session
-from getmatics.integrations.models import AdAccount, Integration, IntegrationStatus
+from getmatics.integrations.models import (
+    GOOGLE_ADS_PROVIDER,
+    AdAccount,
+    Integration,
+    IntegrationStatus,
+)
 from getmatics.sync import dates
 from getmatics.sync import tables as t
 from getmatics.sync.reports import (
@@ -144,6 +149,8 @@ async def active_accounts(
             AdAccount.selected.is_(True),
             AdAccount.accessible.is_(True),
             Integration.status == IntegrationStatus.CONNECTED,
+            # Sample-data workspaces (getmatics.demo_data) have nothing to fetch.
+            Integration.provider == GOOGLE_ADS_PROVIDER,
         )
     )
     if workspace_id is not None:

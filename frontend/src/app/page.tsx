@@ -5,6 +5,7 @@ import { api, Me } from "@/lib/api";
 import { Brand } from "@/components/AppShell";
 import { IconArrowRight, IconCheckCircle, IconLock } from "@/components/icons";
 import { Sparkline } from "@/components/charts";
+import { LegalFooter } from "@/components/Legal";
 
 const SAMPLE = [32, 35, 31, 38, 41, 39, 44, 47, 43, 49, 52, 50, 56, 58];
 
@@ -115,6 +116,7 @@ export default function Home() {
             </>
           )}
         </div>
+        <LegalFooter />
       </section>
     </div>
   );
