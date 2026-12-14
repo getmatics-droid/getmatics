@@ -16,6 +16,7 @@ import { handleError } from "@/lib/session";
 import { ChartCard, countChange, Donut, Legend, LineChart, StatCard, useToggleSet } from "@/components/viz";
 import { IconAlert, IconBox, IconCart, IconMoney, IconUsers, IconBars, IconWallet, IconInfo } from "@/components/icons";
 import { Range } from "@/components/RangePicker";
+import type { MetricDef } from "@/lib/metrics";
 import { Note } from "@/components/ui";
 import { ErrorState, LoadingState } from "@/components/states";
 import { workspaceHref } from "@/components/AppShell";
@@ -25,6 +26,24 @@ const SPEND = "var(--c-spend)";
 
 function moneyChange(cur: number | null | undefined, prev: number | null | undefined): Change | null {
   return countChange(cur ?? null, prev ?? null);
+}
+
+/** Formats the "was …" and arrow pills on the cards: money as money, better/worse colours. */
+function cardDef(kind: "money" | "count" | "ratio", direction: MetricDef["direction"]): MetricDef {
+  const fmt = (v: unknown, c: string | null) =>
+    kind === "money" ? money(v as number, c) : kind === "ratio" ? `${Number(v).toFixed(2)}x` : num(v as number);
+  return { direction, count: kind === "count", fmt, short: fmt } as unknown as MetricDef;
+}
+
+/** Store orders refresh every 30 minutes, so "last N days" on the Sales tab runs to today. */
+export function storeRange(range: Range): Range {
+  if (!["last7", "last30", "last90", "last365"].includes(range.preset)) return range;
+  const shift = (d: string) => {
+    const x = new Date(`${d}T12:00:00`);
+    x.setDate(x.getDate() + 1);
+    return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+  };
+  return { ...range, start: shift(range.start), end: shift(range.end) };
 }
 
 function useSales(workspaceId: string, range: Range, products = 10) {
@@ -228,6 +247,8 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
   const cards: ReactNode[] = [
     <StatCard
       key="net"
+      def={cardDef("money", "up")}
+      currency={c}
       hero
       icon={<IconMoney />}
       label="Net sales"
@@ -240,6 +261,8 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
     />,
     <StatCard
       key="orders"
+      def={cardDef("count", "up")}
+      currency={c}
       icon={<IconCart />}
       label="Orders"
       value={num(t.orders)}
@@ -251,6 +274,8 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
     />,
     <StatCard
       key="roas"
+      def={cardDef("ratio", "up")}
+      currency={c}
       icon={<IconBars />}
       label="Total ROAS"
       value={b.total_roas == null ? "—" : `${b.total_roas.toFixed(2)}x`}
@@ -262,6 +287,8 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
     />,
     <StatCard
       key="profit"
+      def={cardDef("money", "up")}
+      currency={c}
       icon={<IconWallet />}
       label="Estimated profit"
       value={b.estimated_profit == null ? "—" : money(b.estimated_profit, c)}
@@ -280,6 +307,8 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
     cards.push(
       <StatCard
         key="aov"
+      def={cardDef("money", "up")}
+      currency={c}
         icon={<IconBox />}
         label="Average order"
         value={money(t.average_order_value, c)}
@@ -290,6 +319,8 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
       />,
       <StatCard
         key="new"
+      def={cardDef("count", "up")}
+      currency={c}
         icon={<IconUsers />}
         label="New customers"
         value={num(t.new_customers)}
@@ -300,6 +331,8 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
       />,
       <StatCard
         key="cac"
+      def={cardDef("money", "down")}
+      currency={c}
         icon={<IconWallet />}
         label="Ad spend per new customer"
         value={b.cost_per_new_customer == null ? "—" : money(b.cost_per_new_customer, c)}
@@ -310,6 +343,8 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
       />,
       <StatCard
         key="spend"
+      def={cardDef("money", "neutral")}
+      currency={c}
         icon={<IconWallet />}
         label="Google Ads spend"
         value={b.ad_spend == null ? "—" : money(b.ad_spend, c)}
@@ -334,7 +369,8 @@ export function SalesView({
   head: ReactNode;
   canManage: boolean;
 }) {
-  const { data, error } = useSales(workspaceId, range);
+  const shown = storeRange(range);
+  const { data, error } = useSales(workspaceId, shown);
   const [hidden, toggle] = useToggleSet();
   if (error) {
     return (
@@ -365,11 +401,16 @@ export function SalesView({
     <>
       {head}
       <div className="stack">
-        {data.warnings.map((w) => (
-          <Note key={w} tone="neutral" icon={<IconInfo />} title={w.split(";")[0].split(",")[0]}>
-            {w}
-          </Note>
-        ))}
+        {data.warnings.map((w) => {
+          const cut = w.search(/[,;] /);
+          const title = cut < 0 ? w : w.slice(0, cut);
+          const rest = cut < 0 ? "" : w.slice(cut + 2);
+          return (
+            <Note key={w} tone="neutral" icon={<IconInfo />} title={title}>
+              {rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : null}
+            </Note>
+          );
+        })}
         {data.currencies.map((cur) => {
           const c = cur.currency;
           const daily = cur.daily ?? [];
@@ -381,7 +422,7 @@ export function SalesView({
                 <div className="span-8">
                   <ChartCard
                     title="Net sales and Google Ads spend"
-                    subtitle={`${fmtDay(range.start, true)} – ${fmtDay(range.end, true)} by day`}
+                    subtitle={`${fmtDay(shown.start, true)} – ${fmtDay(shown.end, true)} by day${shown.end !== range.end ? " (including today)" : ""}`}
                     csv={() => ({
                       headers: ["Date", `Net sales (${c})`, "Orders", `Refunds (${c})`, `Google Ads spend (${c})`],
                       rows: daily.map((d) => [d.date, d.net_sales, d.orders, d.refunds, d.ad_spend]),
@@ -437,7 +478,7 @@ export function SalesView({
           );
         })}
         <p className="xsmall muted">
-          <IconAlert size={12} style={{ verticalAlign: -2 }} /> {data.source}. Days follow the store&apos;s time zone. Total ROAS and profit use the
+          <IconAlert size={12} style={{ verticalAlign: -2 }} /> {data.source}. Days follow the store&apos;s time zone, and &ldquo;Last N days&rdquo; include today because orders refresh every 30 minutes. Total ROAS and profit use the
           workspace&apos;s Google Ads spend for the same days.
         </p>
       </div>
