@@ -1,14 +1,100 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, GoogleAdsConnection, Me, SyncStatus, Workspace } from "@/lib/api";
+import { api, GoogleAdsConnection, Me, ShopifyConnection, SyncStatus, Workspace } from "@/lib/api";
 import { fmtDay } from "@/lib/format";
 import { workspaceHref } from "@/components/AppShell";
 import { OnboardingLayout, StepTitle } from "@/components/Onboarding";
-import { IconAlert, IconArrowRight, IconCampaigns, IconCheck, IconClock, IconLock } from "@/components/icons";
+import { IconAlert, IconArrowRight, IconCampaigns, IconCart, IconCheck, IconCheckCircle, IconClock, IconLock } from "@/components/icons";
 import { Chip, Note, Progress } from "@/components/ui";
 import { SYNC_STATE } from "@/lib/status";
 import { AccountPicker } from "./AccountPicker";
+import { SHOPIFY_RETURN } from "./Shopify";
+
+/** Remembered per browser session so a skipped store step doesn't come back. */
+export const skipStoreKey = (workspaceId: string) => `gm-skip-store-${workspaceId}`;
+
+/** Optional onboarding step: connect a Shopify store, or skip on to Google Ads. */
+export function StoreStep({
+  me,
+  workspace,
+  shop,
+  returned,
+  onSkip,
+}: {
+  me: Me;
+  workspace: Workspace;
+  shop: ShopifyConnection;
+  returned?: string | null;
+  onSkip: () => void;
+}) {
+  const [address, setAddress] = useState("");
+  const message = returned ? SHOPIFY_RETURN[returned] : undefined;
+  return (
+    <OnboardingLayout me={me} step="store">
+      <StepTitle eyebrow={workspace.name} title="Connect your Shopify store">
+        Bring in your real sales, orders, products and costs, next to your ad spend. Optional: skip it if you don&apos;t sell
+        on Shopify, or connect later from Integrations.
+      </StepTitle>
+      {message?.error && (
+        <Note tone="bad" icon={<IconAlert />} title={message.title}>
+          {message.text}
+        </Note>
+      )}
+      <form
+        className="card card-pad stack"
+        style={{ gap: 20 }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (address.trim()) window.location.href = api.shopifyConnectUrl(workspace.id, address.trim(), true);
+        }}
+      >
+        <div className="row" style={{ gap: 14 }}>
+          <span className="icon-sq lg accent">
+            <IconCart size={20} />
+          </span>
+          <div className="grow">
+            <h2>Shopify</h2>
+            <span className="small muted">Orders, refunds, products and their costs, new and returning customers</span>
+          </div>
+        </div>
+        <ul className="checklist">
+          <li>
+            <IconLock /> Read-only. getmatics never changes your store.
+          </li>
+          <li>
+            <IconCheck /> No customer names, emails, phone numbers or addresses are imported.
+          </li>
+          <li>
+            <IconCheck /> Disconnect at any time from Integrations.
+          </li>
+        </ul>
+        <div className="field">
+          <label htmlFor="store-address">Store address</label>
+          <input
+            id="store-address"
+            className="input"
+            placeholder="your-store.myshopify.com"
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+            autoComplete="off"
+          />
+          <span className="hint">
+            The myshopify.com address (Shopify admin &gt; Settings &gt; Domains), or paste the admin link admin.shopify.com/store/&hellip;
+          </span>
+        </div>
+        <div className="spread">
+          <button type="button" className="btn btn-ghost" onClick={onSkip}>
+            Skip this step
+          </button>
+          <button className="btn btn-primary btn-lg" disabled={!address.trim() || !shop.configured}>
+            Connect store <IconArrowRight />
+          </button>
+        </div>
+      </form>
+    </OnboardingLayout>
+  );
+}
 
 export const RETURN_MESSAGES: Record<string, { title: string; text: string; error: boolean }> = {
   connected: { title: "Google Ads connected", text: "Choose the accounts to import.", error: false },
@@ -38,15 +124,22 @@ export function ConnectStep({
   workspace,
   conn,
   returned,
+  storeConnected,
 }: {
   me: Me;
   workspace: Workspace;
   conn: GoogleAdsConnection;
   returned?: string | null;
+  storeConnected?: boolean;
 }) {
   const message = returned ? RETURN_MESSAGES[returned] : undefined;
   return (
     <OnboardingLayout me={me} step="connect">
+      {storeConnected && (
+        <Note tone="good" icon={<IconCheckCircle />} title="Shopify store connected">
+          Its orders are importing in the background. Next, connect Google Ads, or skip it.
+        </Note>
+      )}
       <StepTitle eyebrow={workspace.name} title="Connect Google Ads">
         Sign in with the Google account that can see your ads. If it manages other accounts through a
         manager (MCC) account, they are listed too.

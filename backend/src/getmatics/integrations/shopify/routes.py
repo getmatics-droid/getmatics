@@ -64,7 +64,12 @@ def get_gateway(request: Request) -> ShopifyGateway:
 Gateway = Annotated[ShopifyGateway, Depends(get_gateway)]
 
 
-def _page(workspace_id: uuid.UUID | str, **params: str) -> str:
+def _page(workspace_id: uuid.UUID | str, setup: bool = False, **params: str) -> str:
+    """Back to Integrations, or, when connecting during onboarding, back to the setup
+    flow: the store step again after an error, the Google Ads step after success."""
+    if setup:
+        step = "store" if "shopify_error" in params else "google"
+        return "/app/workspace/?" + urlencode({"id": str(workspace_id), "setup": step, **params})
     return "/app/workspace/?" + urlencode({"id": str(workspace_id), "tab": "data", **params})
 
 
@@ -72,7 +77,9 @@ def _page(workspace_id: uuid.UUID | str, **params: str) -> str:
 
 
 @oauth_router.get("/connect")
-async def connect(workspace_id: uuid.UUID, shop: str, user_id: UserId, gateway: Gateway):
+async def connect(
+    workspace_id: uuid.UUID, shop: str, user_id: UserId, gateway: Gateway, setup: bool = False
+):
     settings = get_settings()
     try:
         async with tenant_session(user_id) as session:
@@ -84,11 +91,13 @@ async def connect(workspace_id: uuid.UUID, shop: str, user_id: UserId, gateway: 
 
     domain = normalize_shop(shop)
     if domain is None:
-        return RedirectResponse(_page(workspace_id, shopify_error="address"), status_code=302)
+        return RedirectResponse(
+            _page(workspace_id, setup, shopify_error="address"), status_code=302
+        )
     keys = app_for(settings, domain) if not settings.shopify_missing_settings else None
     if keys is None:
         return RedirectResponse(
-            _page(workspace_id, shopify_error="not_set_up", shop=domain), status_code=302
+            _page(workspace_id, setup, shopify_error="not_set_up", shop=domain), status_code=302
         )
     nonce = secrets.token_urlsafe(24)
     state = tokens.sign(
@@ -98,6 +107,7 @@ async def connect(workspace_id: uuid.UUID, shop: str, user_id: UserId, gateway: 
             "uid": str(user_id),
             "shop": domain,
             "cid": keys.client_id,
+            "setup": setup,
         },
         STATE_MAX_AGE,
         "shopify",
@@ -151,7 +161,9 @@ async def callback(
     domain = stored["shop"]
 
     def done(**params: str) -> RedirectResponse:
-        response = RedirectResponse(_page(workspace_id, **params), status_code=302)
+        response = RedirectResponse(
+            _page(workspace_id, bool(stored.get("setup")), **params), status_code=302
+        )
         response.delete_cookie(STATE_COOKIE, path="/integrations/shopify")
         return response
 
