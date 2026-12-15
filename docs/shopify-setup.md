@@ -45,10 +45,8 @@ After approval the store appears under Integrations and the first import starts.
      (`read_inventory` gives product cost per item; `read_all_orders` gives orders
      older than 60 days; `read_customers` only lets the order carry the customer id)
    - **Webhooks API version**: `2026-10`
-   - **Webhook subscriptions** (if the version form offers them; required for the
-     review, optional for a local test): `app/uninstalled` and the compliance topics
-     `customers/data_request`, `customers/redact`, `shop/redact`, all to
-     `<APP_BASE_URL>/integrations/shopify/webhooks`
+   - Webhooks: the Dev Dashboard has no fields for the compliance webhooks. They are
+     set with the Shopify CLI, see "Webhooks and the review checks" below.
 3. Release the version.
 4. Under **API access > Protected customer data**, request access to protected
    customer data (level 1) and give the reason: "Counts new and returning customers
@@ -135,13 +133,26 @@ history depth on the store row imports the longer period.
 To test removal: **Disconnect** keeps the imported data; **Delete data** (org admins)
 removes it. Uninstalling the app in Shopify marks the store "Reconnect needed".
 
-## 4. Go-live (later)
+## 4. Webhooks and the review checks
+
+Shopify's automated checks "Provides mandatory compliance webhooks" and "Verifies
+webhooks with HMAC signatures" send test webhooks to the app and expect 200 for a
+correctly signed request and 401 for a bad or missing signature. getmatics answers at
+`https://app.getmatics.com/integrations/shopify/webhooks` (one address for every
+topic) and accepts a request signed with any configured app's secret, so test
+webhooks for shops it has never seen are acknowledged.
+
+The subscriptions can only be registered with the Shopify CLI (the Dev Dashboard has
+no fields for compliance webhooks). They are in `shopify-app/shopify.app.toml`; push
+them with the steps in `shopify-app/README.md`, then run the checks again.
+
+## 5. Go-live (later)
 
 1. Deploy (docs/deploy-vps.md) so the app has its final address
    (`https://app.getmatics.com`), then push the production configuration (URLs,
    scopes and all webhooks) from `shopify-app/` with `npx shopify app deploy`.
 2. Set the app's distribution to **Public** (unlisted). This cannot be changed later.
-3. Submit for review with: privacy policy URL, the compliance webhooks above, demo
+3. Submit for review with: privacy policy URL, the compliance webhooks (section 4), demo
    store and getmatics demo login for the reviewer, the protected customer data
    (level 1) answers, and the reason for `read_all_orders` (reports cover up to 4
    years of history).

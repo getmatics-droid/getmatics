@@ -41,6 +41,7 @@ from getmatics.integrations.shopify.gateway import (
     ShopifyGateway,
     app_for,
     normalize_shop,
+    parse_store_apps,
     verify_hmac,
 )
 from getmatics.tenancy import permissions
@@ -365,6 +366,9 @@ webhook_router = APIRouter(prefix="/integrations/shopify", tags=["shopify"])
 
 @webhook_router.post("/webhooks")
 async def webhooks(request: Request):
+    """Uninstall and mandatory privacy compliance webhooks (customers/data_request,
+    customers/redact, shop/redact). Shopify signs the raw body with the app's client
+    secret; a missing or wrong signature gets 401, as Shopify requires."""
     import base64
     import hashlib
     import hmac as _hmac
@@ -374,19 +378,31 @@ async def webhooks(request: Request):
     given = request.headers.get("X-Shopify-Hmac-Sha256", "")
     topic = request.headers.get("X-Shopify-Topic", "")
     domain = normalize_shop(request.headers.get("X-Shopify-Shop-Domain", ""))
-    keys = app_for(get_settings(), domain) if domain else None
-    secrets_to_try = [keys.client_secret] if keys else []
-    ok = any(
+    settings = get_settings()
+    # The store's own app first, then every configured app (Shopify's automated
+    # review checks may use a shop this server has never seen).
+    secrets_to_try: list[str] = []
+    own = app_for(settings, domain) if domain else None
+    if own:
+        secrets_to_try.append(own.client_secret)
+    if settings.shopify_client_secret.get_secret_value():
+        secrets_to_try.append(settings.shopify_client_secret.get_secret_value())
+    secrets_to_try += [
+        k.client_secret
+        for k in parse_store_apps(settings.shopify_store_apps.get_secret_value()).values()
+    ]
+    ok = bool(given) and any(
         _hmac.compare_digest(
             base64.b64encode(_hmac.new(s.encode(), body, hashlib.sha256).digest()).decode(), given
         )
-        for s in secrets_to_try
+        for s in dict.fromkeys(secrets_to_try)
     )
-    if not ok or domain is None:
+    if not ok:
         raise HTTPException(401, "Invalid signature")
     try:
         payload = json.loads(body or b"{}")
     except ValueError:
         payload = {}
-    await service.handle_webhook(topic, domain, payload)
+    if domain:
+        await service.handle_webhook(topic, domain, payload if isinstance(payload, dict) else {})
     return {"ok": True}
