@@ -6,13 +6,14 @@ import { Brand } from "./AppShell";
 import { IconCheck, IconLock, IconLogout } from "./icons";
 import { Progress } from "./ui";
 
-export type OnboardingStep = "account" | "type" | "business" | "goals" | "connect" | "accounts" | "import";
+export type OnboardingStep = "account" | "type" | "business" | "goals" | "store" | "connect" | "accounts" | "import";
 
 const STEPS: { id: OnboardingStep; title: string; sub: string }[] = [
   { id: "account", title: "Create your account", sub: "Signed in" },
   { id: "type", title: "How you'll use it", sub: "Own business or clients" },
   { id: "business", title: "Business profile", sub: "Edit any time" },
   { id: "goals", title: "Goals", sub: "Optional" },
+  { id: "store", title: "Connect Shopify", sub: "Optional" },
   { id: "connect", title: "Connect Google Ads", sub: "Read-only access" },
   { id: "accounts", title: "Choose ad accounts", sub: "And how much history" },
   { id: "import", title: "Import your data", sub: "Runs in the background" },

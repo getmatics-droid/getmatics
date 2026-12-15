@@ -707,8 +707,8 @@ const SHOPIFY_DEMO = process.env.DEMO_SHOPIFY ?? "";
 
 function shopifyOut(ws) {
   const stores = [];
-  if (SHOPIFY_DEMO && state.workspaces[ws]) {
-    const importing = SHOPIFY_DEMO === "importing";
+  if ((SHOPIFY_DEMO || state.shopConnected?.[ws]) && state.workspaces[ws]) {
+    const importing = SHOPIFY_DEMO === "importing" || (!SHOPIFY_DEMO && !!state.shopConnected?.[ws]);
     stores.push({
       id: "store1",
       shop_domain: "northwind-outdoor.myshopify.com",
@@ -1196,6 +1196,11 @@ createServer(async (req, res) => {
     if (signedOut && url.pathname.startsWith("/api/")) return json(res, { detail: "Not signed in" }, 401);
     if (url.pathname === "/integrations/shopify/connect") {
       const ws = url.searchParams.get("workspace_id");
+      if (url.searchParams.get("setup") === "true") {
+        // Onboarding: pretend Shopify approved, and continue to the Google Ads step.
+        state.shopConnected = { ...(state.shopConnected ?? {}), [ws]: true };
+        return redirect(res, `/app/workspace/?id=${ws}&setup=google&shopify=connected`);
+      }
       return redirect(res, `/app/workspace/?id=${ws}&tab=data&shopify_error=not_set_up#shopify`);
     }
     if (url.pathname === "/integrations/google-ads/connect") {

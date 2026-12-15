@@ -22,7 +22,7 @@ import { DataSources } from "./DataSources";
 import { ReportsPanel } from "./ReportsPanel";
 import { SettingsView } from "./Settings";
 import { SalesView } from "./Sales";
-import { AccountsStep, ConnectStep, ImportStep, RETURN_MESSAGES } from "./Setup";
+import { AccountsStep, ConnectStep, ImportStep, RETURN_MESSAGES, skipStoreKey, StoreStep } from "./Setup";
 
 // Old links (?tab=overview / performance) keep working.
 const LEGACY: Record<string, Tab> = { overview: "data", performance: "dashboard", goals: "settings" };
@@ -52,6 +52,7 @@ function WorkspacePage() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [conn, setConn] = useState<GoogleAdsConnection | null>(null);
   const [shop, setShop] = useState<ShopifyConnection | null>(null);
+  const [shopLoaded, setShopLoaded] = useState(false);
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const range = useMemo(() => readRange(params), [params]);
@@ -103,7 +104,11 @@ function WorkspacePage() {
       })
       .catch((err) => setError(handleError(err, "Could not load this workspace.")));
     void loadStatus();
-    api.shopify(id).then(setShop).catch(() => setShop(null));
+    api
+      .shopify(id)
+      .then(setShop)
+      .catch(() => setShop(null))
+      .finally(() => setShopLoaded(true));
   }, [id, loadStatus]);
 
   // While a store's history is importing, refresh its state now and then.
@@ -156,14 +161,31 @@ function WorkspacePage() {
   }
   if (!me || !workspace || !conn) return <FullPageLoading />;
 
-  // ---------- onboarding: connect -> choose accounts -> first import ----------
+  // ---------- onboarding: Shopify (optional) -> Google Ads -> choose accounts -> first import ----------
   // Only people who can manage the workspace are walked through setup; everyone
   // else, and anyone who chose "Skip for now", sees the app with a short note.
   const anySelected = conn.accounts.some((a) => a.selected);
   const skipped = setup === "skip" || (typeof window !== "undefined" && sessionStorage.getItem(`gm-skip-connect-${workspace.id}`) === "1");
   const hasStore = (shop?.stores.length ?? 0) > 0;
-  if (conn.status === "not_connected" && !anySelected && conn.can_manage && !skipped && !hasStore && !shopifyReturned) {
-    return <ConnectStep me={me} workspace={workspace} conn={conn} returned={returned} />;
+  const inSetup = conn.status === "not_connected" && !anySelected && conn.can_manage && !skipped;
+  if (inSetup && !shopLoaded) return <FullPageLoading />;
+  const storeSkipped = typeof window !== "undefined" && sessionStorage.getItem(skipStoreKey(workspace.id)) === "1";
+  if (inSetup && shop?.configured && !hasStore && !storeSkipped && setup !== "google" && (!shopifyReturned || setup === "store")) {
+    return (
+      <StoreStep
+        me={me}
+        workspace={workspace}
+        shop={shop}
+        returned={params.get("shopify_error")}
+        onSkip={() => {
+          sessionStorage.setItem(skipStoreKey(workspace.id), "1");
+          navigate({ setup: "google", shopify_error: null, shop: null });
+        }}
+      />
+    );
+  }
+  if (inSetup && ((!hasStore && !shopifyReturned) || setup === "google")) {
+    return <ConnectStep me={me} workspace={workspace} conn={conn} returned={returned} storeConnected={params.get("shopify") === "connected"} />;
   }
   if ((conn.status === "connected" || conn.status === "error") && !anySelected && conn.can_manage) {
     return (

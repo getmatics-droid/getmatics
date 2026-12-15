@@ -291,10 +291,11 @@ async def _new_workspace(client) -> str:
     return org["workspaces"][0]["id"]
 
 
-async def _connect(client, shopify, ws_id, shop=SHOP, scopes=None):
-    r = await client.get(
-        "/integrations/shopify/connect", params={"workspace_id": ws_id, "shop": shop}
-    )
+async def _connect(client, shopify, ws_id, shop=SHOP, scopes=None, setup=False):
+    params = {"workspace_id": ws_id, "shop": shop}
+    if setup:
+        params["setup"] = "true"
+    r = await client.get("/integrations/shopify/connect", params=params)
     assert r.status_code == 302, r.text
     loc = r.headers["location"]
     if "shopify_error" in loc:
@@ -333,7 +334,17 @@ async def test_connect_rejects_bad_address_bad_hmac_and_missing_scope(client, sh
 
     r = await _connect(client, shopify, ws_id, scopes=("read_products",))
     assert "shopify_error=scope" in r.headers["location"]
+
+    # From onboarding: errors go back to the store step, success on to Google Ads.
+    r = await _connect(client, shopify, ws_id, shop="evil.com", setup=True)
+    assert (
+        "setup=store" in r.headers["location"] and "shopify_error=address" in r.headers["location"]
+    )
+    r = await _connect(client, shopify, ws_id, scopes=("read_products",), setup=True)
+    assert "setup=store" in r.headers["location"] and "tab=data" not in r.headers["location"]
     assert (await client.get(f"/api/workspaces/{ws_id}/shopify")).json()["stores"] == []
+    r = await _connect(client, shopify, ws_id, setup=True)
+    assert "setup=google" in r.headers["location"] and "shopify=connected" in r.headers["location"]
 
 
 @pytest.mark.usefixtures("database")

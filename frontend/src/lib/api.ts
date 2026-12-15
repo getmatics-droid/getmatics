@@ -610,8 +610,9 @@ export const api = {
   googleAdsConnectUrl: (workspaceId: string) =>
     `/integrations/google-ads/connect?workspace_id=${encodeURIComponent(workspaceId)}`,
   shopify: (workspaceId: string) => request<ShopifyConnection>(`/api/workspaces/${encodeURIComponent(workspaceId)}/shopify`),
-  shopifyConnectUrl: (workspaceId: string, shop: string) =>
-    `/integrations/shopify/connect?workspace_id=${encodeURIComponent(workspaceId)}&shop=${encodeURIComponent(shop)}`,
+  /** setup: connecting during onboarding, so Shopify sends the user back into the setup flow. */
+  shopifyConnectUrl: (workspaceId: string, shop: string, setup = false) =>
+    `/integrations/shopify/connect?workspace_id=${encodeURIComponent(workspaceId)}&shop=${encodeURIComponent(shop)}${setup ? "&setup=true" : ""}`,
   updateShopifyStore: (workspaceId: string, storeId: string, changes: { history_months?: number; include_test_orders?: boolean }) =>
     request<ShopifyConnection>(`/api/workspaces/${encodeURIComponent(workspaceId)}/shopify/stores/${storeId}`, {
       method: "PUT",
