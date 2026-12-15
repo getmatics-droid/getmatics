@@ -21,6 +21,8 @@ node_modules/
 .idea/
 .vscode/
 
-# Shopify CLI working folder (shopify.app.toml holds tunnel/deploy addresses)
-shopify-app/
-.shopify/
+# ChatGPT plugin package builds
+chatgpt-plugin/dist/
+
+# Production database backups on the server
+deploy/prod/backups/

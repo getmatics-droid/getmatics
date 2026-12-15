@@ -36,7 +36,7 @@ test that proves it; run `uv run pytest` in `backend/`. Updated with each releas
 | Rate limits per minute, per instance: register 10, token 60, authorize 30, revoke 30 per IP; MCP 120 per token and 300 per IP | Done | `test_security.py` (limiter and app) |
 | Registered AI clients never used are deleted after 24 hours | Done | `test_security.py::test_unused_registered_clients_are_forgotten_after_a_day` |
 | Forwarded headers trusted from 127.0.0.1 only by default (`FORWARDED_ALLOW_IPS`); compose sets `*` for dev tunnels | Done | review |
-| Production: set `FORWARDED_ALLOW_IPS` for the load balancer and confirm the client IP the rate limiter sees | Open | P0-G deploy |
+| Production: set `FORWARDED_ALLOW_IPS` for the load balancer and confirm the client IP the rate limiter sees | Set to Caddy's fixed address in deploy/prod/compose.yml; confirm after deploy | P0-G deploy |
 | Global rate limit across instances (Cloud Armor) | Open | when traffic warrants |
 
 ## Audit log
