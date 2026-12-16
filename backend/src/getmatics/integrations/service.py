@@ -30,6 +30,7 @@ from getmatics.integrations.google_ads.gateway import (
     TokenGrant,
 )
 from getmatics.integrations.models import (
+    DEMO_PROVIDER,
     MAX_HISTORY_MONTHS,
     AdAccount,
     Integration,
@@ -215,7 +216,11 @@ async def get_connection(
         (
             await session.scalars(
                 select(Integration)
-                .where(Integration.organization_id == org, Integration.provider == GOOGLE_ADS)
+                # Sample-data logins (getmatics.demo_data) show like a Google login.
+                .where(
+                    Integration.organization_id == org,
+                    Integration.provider.in_((GOOGLE_ADS, DEMO_PROVIDER)),
+                )
                 .order_by(Integration.connected_at.desc().nulls_last())
             )
         ).all()
