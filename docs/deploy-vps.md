@@ -91,6 +91,25 @@ Also set, outside the server:
   `getmatics.com`; homepage `https://getmatics.com/`, privacy policy
   `https://getmatics.com/privacy/`.
 
+## Moving WorkOS from Staging to Production
+
+WorkOS keeps users per environment, so in Production everyone gets a new WorkOS
+user id. getmatics keeps their accounts by matching the verified email while
+`WORKOS_RELINK_BY_EMAIL=true`.
+
+1. WorkOS dashboard: switch the environment (top left) to **Production** and finish
+   its setup. Under **Redirects** add `https://app.getmatics.com/auth/callback` (and
+   set it as default), sign-in endpoint `https://app.getmatics.com/auth/login`, logout
+   redirect `https://getmatics.com/`. Under **Authentication** turn on the methods you
+   want (Email + Password is needed for the ChatGPT reviewer).
+2. Copy the Production **Client ID** and **API key** (API Keys page).
+3. On the server, in `deploy/prod/.env`: set `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`
+   and `WORKOS_RELINK_BY_EMAIL=true`, then `docker compose -f compose.yml up -d`.
+4. Each person signs in again (Production asks them to sign up once with the same
+   email; it must be verified). They land in their existing workspaces.
+5. When everyone who matters has signed in, set `WORKOS_RELINK_BY_EMAIL=false` and
+   run `up -d` again.
+
 ## Shopify
 
 The Shopify app's settings live in `shopify-app/shopify.app.toml` (app URL
