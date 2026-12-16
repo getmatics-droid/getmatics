@@ -9,13 +9,13 @@ export const LEGAL = {
   product: "getmatics",
   // The person or company that operates getmatics (must match the verified
   // developer identity on the OpenAI Platform).
-  operator: "",
+  operator: "Getmatics",
   // Public contact address for support, privacy and deletion requests.
-  email: "",
+  email: "getmatics@gmail.com",
   // Country or state whose laws govern the Terms, e.g. "Pakistan" or "Delaware, USA".
-  jurisdiction: "",
+  jurisdiction: "Pakistan",
   // Date these texts take effect (update when they change).
-  effective: "",
+  effective: "16 December 2026",
 };
 
 export const LEGAL_MISSING = (["operator", "email", "jurisdiction", "effective"] as const).filter(
