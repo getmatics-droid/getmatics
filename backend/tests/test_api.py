@@ -209,3 +209,36 @@ async def test_failure_page_says_why(idp):
         await c.get("/auth/callback", params={"code": "c", "state": "s"})
         r = await c.get("/auth/callback", params={"code": "c", "state": "s"})
     assert r.status_code == 400 and "No sign-in cookie reached the app" in r.text
+
+
+@pytest.fixture
+def relink(monkeypatch):
+    monkeypatch.setenv("WORKOS_RELINK_BY_EMAIL", "true")
+    get_settings.cache_clear()
+    yield
+    monkeypatch.delenv("WORKOS_RELINK_BY_EMAIL")
+    get_settings.cache_clear()
+
+
+async def test_new_workos_id_with_same_verified_email_keeps_the_account(client, idp, relink):
+    """Moving WorkOS environments gives everyone a new user id; a verified email
+    relinks the existing account (and its organizations) instead of starting empty."""
+    email = f"move-{uuid.uuid4().hex[:6]}@example.com"
+    await sign_in(client, idp, f"user_staging_{uuid.uuid4().hex}", email)
+    org = (await client.post("/api/organizations", json={"name": "Moved shop"})).json()
+    await client.get("/auth/logout")
+
+    await sign_in(client, idp, f"user_prod_{uuid.uuid4().hex}", email.upper())
+    me = (await client.get("/api/me")).json()
+    assert [o["id"] for o in me["organizations"]] == [org["id"]]
+
+
+async def test_unverified_email_never_takes_over_an_account(client, idp, relink):
+    email = f"take-{uuid.uuid4().hex[:6]}@example.com"
+    await sign_in(client, idp, f"user_a_{uuid.uuid4().hex}", email)
+    await client.post("/api/organizations", json={"name": "Private"})
+    await client.get("/auth/logout")
+
+    await sign_in(client, idp, f"user_b_{uuid.uuid4().hex}", email, verified=False)
+    me = (await client.get("/api/me")).json()
+    assert me["organizations"] == []

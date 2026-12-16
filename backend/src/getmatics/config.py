@@ -57,6 +57,11 @@ class Settings(BaseSettings):
     workos_api_key: SecretStr = SecretStr("")
     workos_api_base_url: str = "https://api.workos.com"
 
+    # Turn on while moving WorkOS from Staging to Production (every user gets a new
+    # WorkOS id there): a sign-in with a verified email then keeps the existing account
+    # with that email. Turn it off again once everyone has signed in once.
+    workos_relink_by_email: bool = False
+
     # Signs the session and OAuth state cookies. At least 32 random characters.
     session_secret: SecretStr = SecretStr("")
     session_max_age_seconds: int = Field(default=7 * 24 * 3600, ge=300)
