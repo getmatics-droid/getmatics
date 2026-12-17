@@ -81,7 +81,7 @@ export default function Privacy() {
 
       <h2>Who we share it with</h2>
       <ul>
-        <li>Service providers that run getmatics for us: hosting (Google Cloud), database (Neon), sign-in (WorkOS).</li>
+        <li>Service providers that run getmatics for us: server hosting, where our database also runs (Hostinger), and sign-in (WorkOS).</li>
         <li>
           AI assistants you connect yourself, such as ChatGPT (OpenAI) or Claude (Anthropic). Their use of the answers is covered by their
           own privacy policies.
