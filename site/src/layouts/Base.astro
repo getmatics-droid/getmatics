@@ -1,16 +1,27 @@
 ---
+// Every page: head tags, JSON-LD, fonts, the design system (public/assets, from the MIT-licensed
+// taste-skill kit) and the light/dark palette. Pages put their own header, main and footer in the slot.
+import "@fontsource-variable/funnel-display";
+import "@fontsource-variable/funnel-sans";
+import "@fontsource/dm-mono/400.css";
+import "@fontsource/dm-mono/500.css";
 import { SITE, INDEXABLE } from "../site";
 
 interface Props {
-  title?: string;
+  title: string;
   description?: string;
   // Extra JSON-LD objects for this page (FAQPage, Article, ...).
   jsonLd?: Record<string, unknown>[];
+  // Fragment stylesheets this page uses (assets/ui/<name>/fragment.css).
+  fragments?: string[];
+  // Dealt moments (assets/moments/<id>), preloaded so they mount without a flash.
+  moments?: string[];
+  diagrams?: boolean;
 }
 
-const { title, description = SITE.description, jsonLd = [] } = Astro.props;
-const fullTitle = title ? `${title} | ${SITE.name}` : SITE.name;
+const { title, description = SITE.description, jsonLd = [], fragments = [], moments = [], diagrams = false } = Astro.props;
 const canonical = new URL(Astro.url.pathname, SITE.url).href;
+const share = new URL("/share.jpg", SITE.url).href;
 
 const graph = [
   {
@@ -34,35 +45,78 @@ const graph = [
 ];
 ---
 <!doctype html>
-<html lang="en">
+<html lang="en" data-type="software" data-radius="soft" data-ground="sage" data-buttons="arrow" data-motion>
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{fullTitle}</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
     {!INDEXABLE && <meta name="robots" content="noindex, nofollow" />}
-    <link rel="icon" href={SITE.logo} type="image/svg+xml" />
-    <link rel="sitemap" href="/sitemap-index.xml" />
+    <meta name="site-kind" content="software" />
+    <meta name="page-type" content="software" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content={SITE.name} />
-    <meta property="og:title" content={fullTitle} />
+    <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
-    <meta name="twitter:card" content="summary" />
+    <meta property="og:image" content={share} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href={SITE.logo} type="image/svg+xml" />
+    <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b0f0e" media="(prefers-color-scheme: dark)" />
+    <link rel="sitemap" href="/sitemap-index.xml" />
     <script type="application/ld+json" set:html={JSON.stringify({ "@context": "https://schema.org", "@graph": graph })} />
-    <style is:global>
-      :root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.6; }
-      body { margin: 0 auto; max-width: 46rem; padding: 2rem 1.25rem; }
+
+    <link rel="stylesheet" href="/assets/system.css" />
+    <link rel="stylesheet" href="/assets/ui/cards.css" />
+    <link rel="stylesheet" href="/assets/motion/motion.css" />
+    <link rel="stylesheet" href="/assets/backgrounds/backgrounds.css" />
+    <link rel="stylesheet" href="/assets/layout/layout.css" />
+    <link rel="stylesheet" href="/assets/icons/icon.css" />
+    <link rel="stylesheet" href="/assets/ui/base.css" />
+    {fragments.map((f) => <link rel="stylesheet" href={`/assets/ui/${f}/fragment.css`} />)}
+    {diagrams && <link rel="stylesheet" href="/assets/diagrams/diagram.css" />}
+    <style is:inline>
+      /* getmatics brand palette (the app's own colours), light by default */
+      :root {
+        --p-bg: #f7f8fa; --p-surface: #ffffff; --p-ink: #1c2530; --p-muted: #5b6878;
+        --p-accent: #14765a; --p-accent-ink: #ffffff; --p-action: #14765a; --p-action-ink: #ffffff;
+        --p-inv-bg: #152820; --p-inv-surface: #1f3a2e; --p-inv-ink: #f2f6f4; --p-inv-muted: #a3b5ad;
+        --p-inv-accent: #3cc597; --p-inv-accent-ink: #08130f; --p-inv-action: #f2f6f4; --p-inv-action-ink: #152820;
+        --font-display: "Funnel Display Variable", system-ui, sans-serif;
+        --font-text: "Funnel Sans Variable", system-ui, sans-serif;
+        --font-mono: "DM Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+        --display-weight: 400;
+        --display-tracking: -0.03em;
+        --display-tracking-xl: -0.04em;
+        --ly-scale: 0.98;
+      }
+      /* the lit ground behind product UI: the app's soft green */
+      html[data-ground="sage"] { --ground-bg: #d3e2db; --ground-surface: #e4eee9; --ground-ink: #152820; --ground-muted: #44574e; --ground-accent: #14765a; }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --p-bg: #0b0f0e; --p-surface: #131a18; --p-ink: #eef3f1; --p-muted: #93a59f;
+          --p-accent: #3cc597; --p-accent-ink: #08130f; --p-action: #3cc597; --p-action-ink: #08130f;
+          --p-inv-bg: #eef3f1; --p-inv-surface: #dfe7e3; --p-inv-ink: #0b0f0e; --p-inv-muted: #4a5a54;
+          --p-inv-accent: #14765a; --p-inv-accent-ink: #ffffff; --p-inv-action: #0b0f0e; --p-inv-action-ink: #eef3f1;
+        }
+        html[data-ground="sage"] { --ground-bg: #16241e; --ground-surface: #1d2e27; --ground-ink: #e4eee9; --ground-muted: #9fb3aa; --ground-accent: #3cc597; }
+      }
     </style>
+    <slot name="head" />
+    <script is:inline>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+    <script is:inline src="/assets/backgrounds/backgrounds.js"></script>
+    {moments.length > 0 && <script is:inline>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>}
+    {moments.length > 0 && <link rel="modulepreload" href="/assets/moments/moments.js" />}
+    {moments.length > 0 && <link rel="modulepreload" href="/assets/moments/lib.js" />}
+    {moments.map((m) => <link rel="modulepreload" href={`/assets/moments/${m}/moment.js`} />)}
   </head>
   <body>
-    <header><a href="/"><strong>{SITE.name}</strong></a></header>
-    <main><slot /></main>
-    <footer>
-      <nav>
-        <a href="https://getmatics.com/docs/">Docs</a> · <a href="https://getmatics.com/privacy/">Privacy</a> · <a href="https://getmatics.com/terms/">Terms</a> · <a href="https://getmatics.com/support/">Support</a>
-      </nav>
-    </footer>
+    <slot />
+    <script is:inline type="module" src="/assets/system.js"></script>
+    <script is:inline type="module" src="/assets/motion/motion.js"></script>
+    <script is:inline type="module" src="/assets/layout/layout.js"></script>
+    {diagrams && <script is:inline type="module" src="/assets/diagrams/mount.js"></script>}
   </body>
 </html>

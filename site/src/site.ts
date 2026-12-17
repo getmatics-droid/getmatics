@@ -4,7 +4,7 @@ export const SITE = {
   url: "https://getmatics.com",
   appUrl: "https://app.getmatics.com",
   description:
-    "getmatics connects your Google Ads and Shopify data and answers performance questions in ChatGPT.",
+    "AI analytics for Google Ads and Shopify: see what is working, what is wasting spend, and ask about your numbers in ChatGPT.",
   logo: "/icon.svg",
 };
 
