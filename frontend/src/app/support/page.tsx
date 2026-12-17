@@ -24,6 +24,25 @@ export default function Support() {
         <li>Ask, for example: &quot;How did my Google Ads do in the last 30 days?&quot;</li>
       </ol>
 
+      <h2>Use getmatics in Claude</h2>
+      <ol>
+        <li>
+          <a href="/">Create a getmatics account</a> and connect Google Ads (and Shopify, if you have a store).
+        </li>
+        <li>
+          In Claude (web, desktop or mobile), open <b>Customize &gt; Connectors</b>. If getmatics is listed, connect
+          it from there. Otherwise choose <b>Add custom connector</b> and paste{" "}
+          <code>https://mcp.getmatics.com/mcp</code>. On Team and Enterprise plans an Owner adds it under
+          Organization settings &gt; Connectors first.
+        </li>
+        <li>Sign in to getmatics when asked and choose the workspace Claude may read.</li>
+        <li>Ask, for example: &quot;Which campaigns spent the most last week and what did they return?&quot;</li>
+      </ol>
+      <p>
+        In Claude Code, run <code>claude mcp add --transport http getmatics https://mcp.getmatics.com/mcp</code>{" "}
+        and sign in with <code>/mcp</code>.
+      </p>
+
       <h2>Common questions</h2>
       <p>
         <b>Can getmatics change my campaigns?</b> No. Access is read-only; it reports and suggests what to review.
@@ -37,8 +56,8 @@ export default function Support() {
         sign-ups depending on your conversion actions. Store data such as Shopify is not connected yet.
       </p>
       <p>
-        <b>How do I disconnect?</b> In getmatics, open AI connections and remove ChatGPT, or disconnect it in
-        ChatGPT&apos;s settings. To remove Google access, disconnect it in Integrations or at{" "}
+        <b>How do I disconnect?</b> In getmatics, open AI connections and remove ChatGPT or Claude, or disconnect
+        it in that assistant&apos;s settings. To remove Google access, disconnect it in Integrations or at{" "}
         <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.
       </p>
       <p>

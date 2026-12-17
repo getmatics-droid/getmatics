@@ -164,6 +164,7 @@ def register(mcp: MCPServer) -> None:
             "zone, today's date in that time zone, which dates have data, and when data "
             "was last synced. Use first when unsure which accounts or dates are available."
         ),
+        title="Get account overview",
         annotations=_read_only("Get account overview"),
         meta=SECURITY,
     )
@@ -183,6 +184,7 @@ def register(mcp: MCPServer) -> None:
             "CTR, CPC, cost per conversion, ROAS) per account and overall, each compared "
             "with the previous period of the same length."
         ),
+        title="Get performance summary",
         annotations=_read_only("Get performance summary"),
         meta=SECURITY,
     )
@@ -207,6 +209,7 @@ def register(mcp: MCPServer) -> None:
             "Spend, clicks, conversions, value and ratios per day, week or month for a "
             "period, per account. Use for questions about change over time."
         ),
+        title="Get performance trend",
         annotations=_read_only("Get performance trend"),
         meta=SECURITY,
     )
@@ -234,6 +237,7 @@ def register(mcp: MCPServer) -> None:
             "groups or Shopping products by a metric for a period, with filters. Use for "
             "'top', 'worst', 'which ... spent without converting' questions."
         ),
+        title="Get performance report",
         annotations=_read_only("Get performance report"),
         meta=SECURITY,
     )
@@ -302,6 +306,7 @@ def register(mcp: MCPServer) -> None:
             "not a guaranteed saving. Use for 'how am I doing', 'what should I fix', weekly "
             "reports and what-changed questions. Thresholds are in 'rules'."
         ),
+        title="Get insights and recommendations",
         annotations=_read_only("Get insights and recommendations"),
         meta=SECURITY,
     )
@@ -327,6 +332,7 @@ def register(mcp: MCPServer) -> None:
             "never treat them as zero. Conversion value is Google-reported, not revenue. "
             "Use for 'am I on track', 'how many leads this month' and goal questions."
         ),
+        title="Get goal progress",
         annotations=_read_only("Get goal progress"),
         meta=SECURITY,
     )
@@ -344,6 +350,7 @@ def register(mcp: MCPServer) -> None:
         description=(
             "Split a period's performance by device, country, hour of day or day of week."
         ),
+        title="Get performance breakdown",
         annotations=_read_only("Get performance breakdown"),
         meta=SECURITY,
     )
@@ -371,6 +378,7 @@ def register(mcp: MCPServer) -> None:
             "Find campaigns, ad groups, asset groups, keywords and ads whose name or text "
             "contains some words, to get their ids for other questions."
         ),
+        title="Find campaigns and ads",
         annotations=_read_only("Find campaigns and ads"),
         meta=SECURITY,
     )
@@ -397,6 +405,7 @@ def register(mcp: MCPServer) -> None:
             "optionally, sales per day. Use for sales, revenue, orders, AOV, customers, CAC "
             "and profit questions."
         ),
+        title="Get store sales",
         annotations=_read_only("Get store sales"),
         meta=SECURITY,
     )
@@ -427,6 +436,7 @@ def register(mcp: MCPServer) -> None:
             "product cost, gross profit and margin (profit only where Shopify has a cost "
             "per item). Sort by net sales, units or gross profit."
         ),
+        title="Get top products",
         annotations=_read_only("Get top products"),
         meta=SECURITY,
     )
@@ -464,6 +474,7 @@ def register(mcp: MCPServer) -> None:
     @mcp.tool(
         name="get_metric_definitions",
         description="How each metric is defined and calculated (for example ROAS or CTR).",
+        title="Get metric definitions",
         annotations=_read_only("Get metric definitions"),
         meta=SECURITY,
     )

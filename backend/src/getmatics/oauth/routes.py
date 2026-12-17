@@ -174,7 +174,7 @@ async def authorize(
         return _error_page(client)
     if redirect_uri is None and len(client.redirect_uris) == 1:
         redirect_uri = client.redirect_uris[0]
-    if redirect_uri not in client.redirect_uris:
+    if not clients.redirect_uri_registered(redirect_uri, client.redirect_uris):
         # Never redirect to an address the app did not register.
         return _error_page("The app sent a redirect address it has not registered.")
     if response_type != "code":
@@ -279,7 +279,9 @@ async def decide(
         return _error_page("Your role in that workspace does not include AI access.")
     async with system_session() as s:
         client = await s.get(OAuthClient, req["cid"])
-        if client is None or redirect_uri not in client.redirect_uris:
+        if client is None or not clients.redirect_uri_registered(
+            redirect_uri, client.redirect_uris
+        ):
             return _error_page("This app's registration changed. Start connecting again.")
         code = await service.approve(
             s,
