@@ -36,7 +36,7 @@ log = logging.getLogger(__name__)
 
 # Portal pages that are public and may be served on the marketing domain
 # (SITE_BASE_URL), plus the static files they load.
-SITE_PAGES = ("/", "/privacy/", "/terms/", "/support/")
+SITE_PAGES = ("/", "/docs/", "/privacy/", "/terms/", "/support/")
 SITE_PREFIXES = ("/_next/", "/favicon")
 
 

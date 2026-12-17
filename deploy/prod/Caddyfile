@@ -1,5 +1,5 @@
 # HTTPS for all three hosts, certificates from Let's Encrypt (automatic).
-#   SITE_DOMAIN  getmatics.com       public pages (home, privacy, terms, support)
+#   SITE_DOMAIN  getmatics.com       public pages (home, docs, privacy, terms, support)
 #   APP_DOMAIN   app.getmatics.com   the app, sign-in, OAuth for ChatGPT
 #   MCP_DOMAIN   mcp.getmatics.com   the MCP server ChatGPT calls (<MCP_DOMAIN>/mcp)
 #   SITE_PREVIEW_DOMAIN  new.getmatics.com  marketing site (site/) before it moves to
