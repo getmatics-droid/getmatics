@@ -1,0 +1,68 @@
+---
+import { SITE, INDEXABLE } from "../site";
+
+interface Props {
+  title?: string;
+  description?: string;
+  // Extra JSON-LD objects for this page (FAQPage, Article, ...).
+  jsonLd?: Record<string, unknown>[];
+}
+
+const { title, description = SITE.description, jsonLd = [] } = Astro.props;
+const fullTitle = title ? `${title} | ${SITE.name}` : SITE.name;
+const canonical = new URL(Astro.url.pathname, SITE.url).href;
+
+const graph = [
+  {
+    "@type": "Organization",
+    "@id": `${SITE.url}/#organization`,
+    name: SITE.name,
+    url: SITE.url,
+    logo: new URL(SITE.logo, SITE.url).href,
+  },
+  {
+    "@type": "SoftwareApplication",
+    "@id": `${SITE.url}/#app`,
+    name: SITE.name,
+    url: SITE.appUrl,
+    applicationCategory: "BusinessApplication",
+    operatingSystem: "Web",
+    description: SITE.description,
+    publisher: { "@id": `${SITE.url}/#organization` },
+  },
+  ...jsonLd,
+];
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    {!INDEXABLE && <meta name="robots" content="noindex, nofollow" />}
+    <link rel="icon" href={SITE.logo} type="image/svg+xml" />
+    <link rel="sitemap" href="/sitemap-index.xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={SITE.name} />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta name="twitter:card" content="summary" />
+    <script type="application/ld+json" set:html={JSON.stringify({ "@context": "https://schema.org", "@graph": graph })} />
+    <style is:global>
+      :root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.6; }
+      body { margin: 0 auto; max-width: 46rem; padding: 2rem 1.25rem; }
+    </style>
+  </head>
+  <body>
+    <header><a href="/"><strong>{SITE.name}</strong></a></header>
+    <main><slot /></main>
+    <footer>
+      <nav>
+        <a href="https://getmatics.com/privacy/">Privacy</a> · <a href="https://getmatics.com/terms/">Terms</a> · <a href="https://getmatics.com/support/">Support</a>
+      </nav>
+    </footer>
+  </body>
+</html>

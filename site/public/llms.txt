@@ -1,0 +1,15 @@
+# getmatics
+
+> getmatics is an e-commerce intelligence app. It connects Google Ads accounts and Shopify stores, keeps their data in sync and answers performance questions in ChatGPT through an MCP app.
+
+## Product
+
+- [Home](https://getmatics.com/): what getmatics does and who it is for
+- [App](https://app.getmatics.com/): sign in and connect Google Ads or Shopify
+- [ChatGPT connection (MCP)](https://mcp.getmatics.com/mcp): the MCP server address used by ChatGPT
+
+## Policies and help
+
+- [Privacy policy](https://getmatics.com/privacy/)
+- [Terms of service](https://getmatics.com/terms/)
+- [Support](https://getmatics.com/support/)

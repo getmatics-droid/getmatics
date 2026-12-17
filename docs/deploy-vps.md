@@ -13,6 +13,8 @@ mcp.getmatics.com│        └► mcp   MCP server: mcp.getmatics.com/mcp   │
 ```
 
 Files: `deploy/prod/compose.yml`, `deploy/prod/Caddyfile`, `deploy/prod/env.example`.
+The marketing site (`site/`, now on new.getmatics.com) is the `site` service; see
+[marketing-site.md](marketing-site.md).
 
 **Fixed addresses.** The MCP server is `https://mcp.getmatics.com/mcp` and the OAuth
 issuer is `https://app.getmatics.com`. These go into the ChatGPT listing; changing
