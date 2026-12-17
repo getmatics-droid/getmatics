@@ -107,6 +107,18 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
 
+  # Marketing site (site/): static HTML served by nginx, built from the repo.
+  # Now on SITE_PREVIEW_DOMAIN; moves to getmatics.com later (docs/marketing-site.md).
+  site:
+    build:
+      context: ../../site
+      args:
+        SITE_INDEXABLE: ${SITE_INDEXABLE:-false}
+    image: getmatics-site:latest
+    restart: unless-stopped
+    logging: *logging
+    networks: [internal]
+
   caddy:
     image: caddy:2
     restart: unless-stopped
@@ -115,12 +127,13 @@ services:
       SITE_DOMAIN: ${SITE_DOMAIN:?set SITE_DOMAIN}
       APP_DOMAIN: ${APP_DOMAIN:?set APP_DOMAIN}
       MCP_DOMAIN: ${MCP_DOMAIN:?set MCP_DOMAIN}
+      SITE_PREVIEW_DOMAIN: ${SITE_PREVIEW_DOMAIN:-new.getmatics.com}
       ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
-    depends_on: [app, mcp]
+    depends_on: [app, mcp, site]
     logging: *logging
     networks:
       internal:

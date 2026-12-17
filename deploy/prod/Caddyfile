@@ -2,6 +2,8 @@
 #   SITE_DOMAIN  getmatics.com       public pages (home, privacy, terms, support)
 #   APP_DOMAIN   app.getmatics.com   the app, sign-in, OAuth for ChatGPT
 #   MCP_DOMAIN   mcp.getmatics.com   the MCP server ChatGPT calls (<MCP_DOMAIN>/mcp)
+#   SITE_PREVIEW_DOMAIN  new.getmatics.com  marketing site (site/) before it moves to
+#                SITE_DOMAIN; kept out of search results (docs/marketing-site.md)
 {
 	email {$ACME_EMAIL}
 }
@@ -38,4 +40,11 @@ www.{$SITE_DOMAIN} {
 	reverse_proxy mcp:8080 {
 		flush_interval -1
 	}
+}
+
+{$SITE_PREVIEW_DOMAIN} {
+	import common
+	# A preview: search engines and AI crawlers may read it but must not list it.
+	header X-Robots-Tag "noindex, nofollow"
+	reverse_proxy site:80
 }
