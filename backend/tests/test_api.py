@@ -209,3 +209,11 @@ async def test_failure_page_says_why(idp):
         await c.get("/auth/callback", params={"code": "c", "state": "s"})
         r = await c.get("/auth/callback", params={"code": "c", "state": "s"})
     assert r.status_code == 400 and "No sign-in cookie reached the app" in r.text
+
+
+def test_public_pages_served_on_the_marketing_domain():
+    from getmatics.app_service.main import is_site_page
+
+    for path in ("/", "/docs/", "/docs", "/privacy/", "/terms/", "/support/", "/_next/x.js"):
+        assert is_site_page(path), path
+    assert not is_site_page("/app/")

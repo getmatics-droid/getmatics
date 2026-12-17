@@ -49,7 +49,7 @@ Only the `site` container is rebuilt; the app keeps running.
 ## Later: moving the site to getmatics.com (not done yet)
 
 Wait until Google OAuth verification, the Shopify app review and the ChatGPT directory
-listing are approved: they point at `getmatics.com`, `/privacy/`, `/terms/`, `/support/`
+listing are approved: they point at `getmatics.com`, `/docs/`, `/privacy/`, `/terms/`, `/support/`
 and the domain-check file. Those addresses keep working after the switch, because the
 app still answers them; only everything else on getmatics.com goes to the new site.
 
@@ -57,8 +57,8 @@ app still answers them; only everything else on getmatics.com goes to the new si
    ```caddy
    {$SITE_DOMAIN} {
    	import common
-   	# Still from the app: legal pages, their files, domain checks, API.
-   	@app path /privacy /privacy/* /terms /terms/* /support /support/* /_next/* /favicon* /.well-known/* /api/* /healthz /readyz
+   	# Still from the app: docs and legal pages, their files, domain checks, API.
+   	@app path /docs /docs/* /privacy /privacy/* /terms /terms/* /support /support/* /_next/* /favicon* /.well-known/* /api/* /healthz /readyz
    	handle @app {
    		reverse_proxy app:8080
    	}
@@ -74,10 +74,10 @@ app still answers them; only everything else on getmatics.com goes to the new si
 3. On the server: `git pull`, then
    `docker compose -f deploy/prod/compose.yml up -d --build site caddy`.
 4. Check: https://getmatics.com (new site, no `noindex` in the page source),
-   https://getmatics.com/privacy/, `/terms/`, `/support/` (app pages), and
+   https://getmatics.com/docs/, `/privacy/`, `/terms/`, `/support/` (app pages), and
    https://getmatics.com/.well-known/openai-apps-challenge.
 5. Submit `https://getmatics.com/sitemap-index.xml` in Google Search Console.
 
-The site's own pages must not use the paths kept by the app (`/privacy/`, `/terms/`,
+The site's own pages must not use the paths kept by the app (`/docs/`, `/privacy/`, `/terms/`,
 `/support/`, `/_next/`, `/favicon...`). The site's icon is `/icon.svg` for that reason.
 Moving the legal pages into the site too is possible later, once nothing is under review.
