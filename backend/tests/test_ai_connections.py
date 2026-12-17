@@ -334,6 +334,44 @@ async def test_cimd_client(portal, monkeypatch):
     ]
 
 
+CLAUDE_CODE_ID = "https://claude.ai/oauth/claude-code-client-metadata"
+
+
+async def test_cimd_claude_code_loopback_any_port(portal, monkeypatch):
+    # Claude Code registers port-less loopback URIs and listens on a random port.
+    async def fake_fetch(url):
+        return {
+            "client_id": CLAUDE_CODE_ID,
+            "client_name": "Claude Code",
+            "redirect_uris": ["http://localhost/callback", "http://127.0.0.1/callback"],
+            "token_endpoint_auth_method": "none",
+        }
+
+    monkeypatch.setattr(clients, "fetch_metadata_document", fake_fetch)
+    ws = await new_user(portal)
+    redirect = "http://localhost:3118/callback"
+    query, verifier = await authorize(portal, CLAUDE_CODE_ID, ws, redirect=redirect)
+    r = await exchange(portal, CLAUDE_CODE_ID, query["code"], verifier, redirect=redirect)
+    assert r.status_code == 200
+
+
+def test_redirect_uri_registered():
+    ok = clients.redirect_uri_registered
+    loopback = ["http://localhost/callback", "http://127.0.0.1/callback"]
+    assert ok("http://localhost:3118/callback", loopback)
+    assert ok("http://127.0.0.1:55001/callback", loopback)
+    assert not ok("http://localhost:3118/other", loopback)
+    assert not ok("http://localhost:3118/callback?x=1", loopback)
+    assert not ok("http://evil.example:3118/callback", ["http://evil.example/callback"])
+    assert not ok(
+        "https://claude.ai:444/api/mcp/auth_callback", ["https://claude.ai/api/mcp/auth_callback"]
+    )
+    assert ok(
+        "https://claude.ai/api/mcp/auth_callback", ["https://claude.ai/api/mcp/auth_callback"]
+    )
+    assert not ok(None, loopback)
+
+
 async def test_cimd_document_must_match(portal, monkeypatch):
     async def fake_fetch(url):
         return {"client_id": "https://elsewhere.example/c.json", "redirect_uris": [REDIRECT]}

@@ -37,7 +37,7 @@ export default function Privacy() {
           we do not request or store customer names, emails, phone numbers or addresses.
         </li>
         <li>
-          <b>AI connections</b>: when you connect getmatics to an AI assistant such as ChatGPT, we record which app
+          <b>AI connections</b>: when you connect getmatics to an AI assistant such as ChatGPT or Claude, we record which app
           you approved, for which workspace, and when it was last used. We store access tokens only as one-way
           hashes.
         </li>
@@ -81,9 +81,9 @@ export default function Privacy() {
 
       <h2>Who we share it with</h2>
       <ul>
-        <li>Service providers that run getmatics for us: hosting (Google Cloud), database (Neon), sign-in (WorkOS).</li>
+        <li>Service providers that run getmatics for us: server hosting, where our database also runs (Hostinger), and sign-in (WorkOS).</li>
         <li>
-          AI assistants you connect yourself, such as ChatGPT (OpenAI). Their use of the answers is covered by their
+          AI assistants you connect yourself, such as ChatGPT (OpenAI) or Claude (Anthropic). Their use of the answers is covered by their
           own privacy policies.
         </li>
         <li>People you invite to your organization or workspaces, according to the role you give them.</li>

@@ -272,8 +272,9 @@ export function AiConnections({ workspaceId, head }: { workspaceId: string; head
                   <li>Sign in to getmatics when asked, pick this workspace and press Allow.</li>
                 </ol>
                 <Note icon={<IconLink />}>
-                  Until the getmatics plugin is listed in ChatGPT, adding a custom server needs a ChatGPT plan that allows it (Pro, Business, Enterprise or Edu). Claude and
-                  any other app that supports MCP with OAuth can connect the same way.
+                  Until the getmatics plugin is listed in ChatGPT, adding a custom server needs a ChatGPT plan that allows it (Pro, Business, Enterprise or Edu). In Claude, open{" "}
+                  <strong>Customize &gt; Connectors</strong>, choose <strong>Add custom connector</strong> and paste the same address (the Free
+                  plan allows one custom connector). Any other app that supports MCP with OAuth can connect the same way.
                 </Note>
               </div>
             </section>

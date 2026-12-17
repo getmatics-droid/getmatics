@@ -57,6 +57,33 @@ def valid_redirect_uri(uri: str) -> bool:
     return parts.scheme == "http" and parts.hostname in ("localhost", "127.0.0.1", "::1")
 
 
+LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
+
+
+def _without_port(uri: str) -> tuple[str, str | None, str, str]:
+    parts = urlsplit(uri)
+    return parts.scheme, parts.hostname, parts.path, parts.query
+
+
+def redirect_uri_registered(uri: str | None, registered: list[str]) -> bool:
+    """Exact match, or, for an HTTP loopback address, a match that ignores the port.
+
+    Native apps (Claude Code, for example) listen on a different port each time and
+    register ``http://localhost/callback`` without one (RFC 8252 section 7.3).
+    """
+    if not uri:
+        return False
+    if uri in registered:
+        return True
+    try:
+        wanted = _without_port(uri)
+        if wanted[0] != "http" or wanted[1] not in LOOPBACK_HOSTS:
+            return False
+        return any(_without_port(r) == wanted for r in registered)
+    except ValueError:
+        return False
+
+
 def _check_redirect_uris(value: Any) -> list[str]:
     if not isinstance(value, list) or not value:
         raise ClientError("redirect_uris must be a non-empty list")
