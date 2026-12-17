@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { LegalPage } from "@/components/Legal";
+import { LegalPage, Operator } from "@/components/Legal";
 import { contactEmail } from "@/lib/legal";
 
 export const metadata: Metadata = {
@@ -76,7 +76,7 @@ export default function Docs() {
         getmatics is an e-commerce intelligence platform. It imports your Google Ads performance and, if you have one,
         your Shopify store&apos;s sales into one workspace, and lets you ask an AI assistant such as Claude or ChatGPT
         about them in plain language. More integrations will follow. The connector is <b>read-only</b>: it can never
-        change your campaigns, your store or any other data.
+        change your campaigns, your store or any other data. getmatics is a product of <Operator />.
       </p>
       <p>
         MCP server URL: <code>{MCP_URL}</code> (Streamable HTTP, OAuth 2.1 sign-in).

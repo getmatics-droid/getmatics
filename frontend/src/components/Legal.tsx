@@ -1,5 +1,5 @@
 import { Brand } from "@/components/AppShell";
-import { LEGAL, LEGAL_MISSING } from "@/lib/legal";
+import { LEGAL, LEGAL_MISSING, operatorName } from "@/lib/legal";
 
 /** Layout for the public Docs, Privacy, Terms and Support pages. */
 export function LegalPage({ title, children }: { title: string; children: React.ReactNode }) {
@@ -37,4 +37,9 @@ export function LegalFooter() {
       <a href="/support/">Support</a>
     </footer>
   );
+}
+
+/** The company that operates getmatics, linked to its website. */
+export function Operator() {
+  return LEGAL.operatorUrl ? <a href={LEGAL.operatorUrl}>{operatorName()}</a> : <>{operatorName()}</>;
 }

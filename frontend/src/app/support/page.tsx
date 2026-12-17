@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { LegalPage } from "@/components/Legal";
+import { LegalPage, Operator } from "@/components/Legal";
 import { contactEmail } from "@/lib/legal";
 
 export const metadata: Metadata = { title: "Support · getmatics" };
@@ -10,7 +10,8 @@ export default function Support() {
     <LegalPage title="Support">
       <p>
         Write to <a href={`mailto:${email}`}>{email}</a> and we will reply within two business days. Include the
-        workspace name and what you asked or clicked; never send passwords or tokens.
+        workspace name and what you asked or clicked; never send passwords or tokens. getmatics is a product of{" "}
+        <Operator />.
       </p>
 
       <h2>Use getmatics in ChatGPT</h2>
