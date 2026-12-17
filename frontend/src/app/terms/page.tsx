@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { LegalPage } from "@/components/Legal";
-import { contactEmail, LEGAL, operatorName } from "@/lib/legal";
+import { LegalPage, Operator } from "@/components/Legal";
+import { contactEmail, LEGAL } from "@/lib/legal";
 
 export const metadata: Metadata = { title: "Terms of Service · getmatics" };
 
@@ -10,7 +10,7 @@ export default function Terms() {
     <LegalPage title="Terms of Service">
       <p>
         These terms apply to your use of getmatics, including the getmatics web app and the getmatics plugin for
-        AI assistants such as ChatGPT and Claude. getmatics is operated by {operatorName()} (&quot;we&quot;). By creating an
+        AI assistants such as ChatGPT and Claude. getmatics is a product of <Operator />, the company that operates it (&quot;we&quot;). By creating an
         account or connecting getmatics you agree to them.
       </p>
 

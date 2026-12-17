@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { LegalPage } from "@/components/Legal";
-import { contactEmail, operatorName } from "@/lib/legal";
+import { LegalPage, Operator } from "@/components/Legal";
+import { contactEmail } from "@/lib/legal";
 
 export const metadata: Metadata = { title: "Privacy Policy · getmatics" };
 
@@ -10,7 +10,7 @@ export default function Privacy() {
     <LegalPage title="Privacy Policy">
       <p>
         This policy explains what getmatics collects, why, who it is shared with, how long it is kept, and the
-        choices you have. getmatics is operated by {operatorName()} (&quot;we&quot;). Questions:{" "}
+        choices you have. getmatics is a product of <Operator />, the company that operates it (&quot;we&quot;). Questions:{" "}
         <a href={`mailto:${email}`}>{email}</a>.
       </p>
 
