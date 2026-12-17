@@ -1362,6 +1362,8 @@ button.count-card:hover { border-color: color-mix(in srgb, var(--tint) 50%, var(
 .legal-body { max-width: 760px; margin: 0 auto; padding: 24px 20px 64px; line-height: 1.6; color: var(--ink-2); }
 .legal-body h1 { margin: 12px 0 4px; }
 .legal-body h2 { font-size: 17px; font-weight: 600; color: var(--brand); margin: 28px 0 8px; }
+:where(:root[data-theme="dark"]) .legal-body h2 { color: var(--ink); }
+@media (prefers-color-scheme: dark) { :where(:root:not([data-theme="light"])) .legal-body h2 { color: var(--ink); } }
 .legal-body ul { padding-left: 20px; margin: 8px 0; }
 .legal-body li { margin: 4px 0; }
 .legal-body p { margin: 8px 0; }
