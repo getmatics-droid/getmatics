@@ -144,9 +144,9 @@ const navIco = (d: string) => `<svg viewBox="0 0 16 16" aria-hidden="true">${d}<
         <div class="h-src">
           <span><img src="/assets/icons/google-ads.svg" alt="" />Google Ads</span>
           <span><img src="/assets/icons/shopify.svg" alt="" />Shopify</span>
-          <span><img src="/assets/icons/meta.svg" alt="" />Meta Ads <i>soon</i></span>
-          <span><img src="/assets/icons/google-analytics.svg" alt="" />GA4 <i>soon</i></span>
-          <span><img src="/assets/icons/google-search-console.svg" alt="" />Search Console <i>soon</i></span>
+          <span><img src="/assets/icons/meta.svg" alt="" />Meta Ads </span>
+          <span><img src="/assets/icons/google-analytics.svg" alt="" />GA4 </span>
+          <span><img src="/assets/icons/google-search-console.svg" alt="" />Search Console </span>
         </div>
 
         <div class="h-hero__stage dm" data-demo="hero" role="img" aria-label="The getmatics overview: switching the date range updates sales and spend, an insight opens with its evidence, and a question gets a plain-English answer.">
@@ -233,7 +233,7 @@ const navIco = (d: string) => `<svg viewBox="0 0 16 16" aria-hidden="true">${d}<
             {tabs.map((t, i) => (
               <button class="ws-tab dm-hit" type="button" role="tab" id={`wst-${t.id}`} aria-controls={`wsp-${t.id}`} aria-selected={i === 0 ? "true" : "false"} tabindex={i === 0 ? 0 : -1}>
                 <span class="ws-tab__ico"><svg viewBox="0 0 24 24" aria-hidden="true" set:html={icons[t.id]} /></span>
-                <span><b>{t.name}{t.soon && <small>Soon</small>}</b><span>{t.sub}</span></span>
+                <span><b>{t.name}</b><span>{t.sub}</span></span>
               </button>
             ))}
           </div>
@@ -420,7 +420,8 @@ const navIco = (d: string) => `<svg viewBox="0 0 16 16" aria-hidden="true">${d}<
             {sources.map((s, i) => (
               <button class={`hub__node dm-hit${s.live ? "" : " is-soon"}${i === 0 ? " is-on" : ""}`} type="button" style={`left:${s.x}%;top:${s.y}%`} data-node data-note={s.note} data-name={s.name} data-icon={s.id} data-live={s.live ? "1" : "0"} aria-label={`${s.name}, ${s.live ? "live" : "coming soon"}`}>
                 <span class="hub__tile"><img src={`/assets/icons/${s.id}.svg`} alt="" /></span>
-                <b>{s.name}</b><em>{s.live ? "Live" : "Soon"}</em>
+                <b>{s.name}</b>
+                
               </button>
             ))}
           </div>
@@ -446,8 +447,8 @@ const navIco = (d: string) => `<svg viewBox="0 0 16 16" aria-hidden="true">${d}<
             <p class="t-lead">Ask ChatGPT about your campaigns, sales and profit. It answers from your synced getmatics data instead of guessing.</p>
             <div class="gm-ai">
               <span><img src="/assets/icons/openai.svg" alt="" />ChatGPT, available</span>
-              <span>Claude, planned</span>
-              <span>Gemini, planned</span>
+              <span>Claude</span>
+              <span>Gemini</span>
             </div>
             <a class="link" href="#faq">Read how the connection works</a>
           </div>
