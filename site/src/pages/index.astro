@@ -1,154 +1,121 @@
 ---
 import Base from "../layouts/Base.astro";
-import ImageSlot from "../components/ImageSlot.astro";
 import { SITE } from "../site";
 import fs from "node:fs";
 import path from "node:path";
+import "../styles/home.css";
 
 const app = SITE.appUrl + "/";
+const arrow = `<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg>`;
+
+// a line and its area for a small chart (viewBox 0 0 300 100, stretched to the box)
+function line(v: number[], max = 100) {
+  const pts = v.map((y, i) => [Math.round((i / (v.length - 1)) * 3000) / 10, Math.round((100 - (y / max) * 92) * 10) / 10]);
+  const d = "M" + pts.map((p) => p.join(" ")).join(" L");
+  return { d, area: `${d} L300 100 L0 100 Z` };
+}
+const conic = (parts: [string, number][]) => {
+  let at = 0;
+  return "conic-gradient(" + parts.map(([c, p]) => `${c} ${at}% ${(at += p)}%`).join(", ") + ")";
+};
+
+// Your own dashboard screenshots: drop images/workspace-<id>.webp (or .png/.jpg) into site/public
+// and rebuild; it replaces the drawn dashboard of that tab. See site/IMAGES.md.
+const imgDir = path.join(process.cwd(), "public", "images");
+const shot = (id: string) => ["webp", "png", "jpg", "jpeg"].map((e) => `workspace-${id}.${e}`).find((f) => fs.existsSync(path.join(imgDir, f)));
+
+const icons: Record<string, string> = {
+  overview: '<path d="M3 10.5 12 4l9 6.5V20H3z"/><path d="M9.5 20v-5h5v5"/>',
+  marketing: '<path d="M5 19 19 5"/><path d="M9 5h10v10"/>',
+  organic: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/>',
+  reports: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/>',
+};
+const navName: Record<string, string> = { overview: "Overview", marketing: "Marketing", organic: "Organic", reports: "Reports" };
+
+type Tab = {
+  id: string; name: string; sub: string; title: string; soon?: boolean;
+  kpis: string[][]; chart: { name: string; vals: number[] };
+  side: { name: string; bars?: [string, string, number][]; donut?: [string, number, string][] };
+  table: string[][];
+  sum: { k: string; t: string; p: string; big: string[]; ev: string[][] };
+};
+const tabs: Tab[] = [
+  {
+    id: "overview", name: "Business overview", sub: "Sales and performance", title: "Business overview",
+    kpis: [["Net sales", "$48,293", "24.8%", "up"], ["Orders", "612", "18.2%", "up"], ["Ad spend", "$11,709", "6.2%", "down"], ["Sales per ad $", "$4.12", "0.61", "up"]],
+    chart: { name: "Net sales by day", vals: [38, 42, 40, 47, 45, 52, 50, 49, 56, 58, 55, 61, 64, 60, 66, 70, 68, 74, 72, 79, 77, 83, 81, 86, 90, 88, 93] },
+    side: { name: "Top products", bars: [["Trail 2P tent", "$9,420", 92], ["Down vest", "$6,180", 62], ["Hiking boots", "$5,710", 56], ["Camp mug, 2 pack", "$2,960", 30]] },
+    table: [["Channel", "Spend", "Sales", "Per $1"], ["Google Ads", "$11,709", "$31,880", "$2.72"], ["Organic and direct", "—", "$14,013", "—"], ["Email", "—", "$2,400", "—"]],
+    sum: { k: "Business overview · Last 30 days", t: "Sales grew while ads cost less.", p: "Net sales rose 24.8% on the month before while ad spend fell 6.2%. Most of the growth came from three products.", big: ["Store sales per ad dollar", "$4.12", "up from $3.51 last month"], ev: [["Net sales", "$48,293"], ["Ad spend", "$11,709"]] },
+  },
+  {
+    id: "marketing", name: "Marketing", sub: "Campaign performance", title: "Marketing",
+    kpis: [["Ad spend", "$11,709", "6.2%", "down"], ["Conversions", "1,501", "3.5%", "up"], ["Cost per conv.", "$7.80", "9.1%", "up"], ["ROAS", "2.32×", "7.6%", "down"]],
+    chart: { name: "Spend by day", vals: [60, 64, 58, 66, 70, 62, 68, 72, 66, 61, 69, 74, 70, 65, 63, 71, 76, 70, 66, 62, 68, 72, 67, 63, 60, 64, 61] },
+    side: { name: "Spend by campaign", donut: [["#075cf3", 27, "PMax, all products"], ["#7c5cff", 18, "Shopping, tents"], ["#1fb39a", 17, "Search, boots"], ["#f0a530", 38, "5 others"]] },
+    table: [["Campaign", "Spend", "Conv.", "ROAS"], ["PMax, all products", "$3,120", "307", "1.34×"], ["Shopping, tents", "$2,110", "103", "0.22×"], ["Search, brand", "$1,080", "375", "9.96×"]],
+    sum: { k: "Marketing · Last 30 days", t: "$3,473 spent with no conversions.", p: "One display campaign took 8% of spend and recorded nothing. Shopping for tents returns well below the account average.", big: ["Spend at issue", "$3,473", "across 2 campaigns"], ev: [["Display, prospecting", "$3,473"], ["Shopping, tents ROAS", "0.22×"]] },
+  },
+  {
+    id: "organic", name: "Organic growth", sub: "Search and website", title: "Organic growth", soon: true,
+    kpis: [["Organic clicks", "18,420", "12.4%", "up"], ["Impressions", "412K", "8.0%", "up"], ["Avg. position", "14.2", "1.3", "up"], ["Sessions", "9,870", "4.1%", "up"]],
+    chart: { name: "Organic clicks by day", vals: [40, 44, 43, 46, 48, 47, 52, 50, 55, 53, 58, 57, 60, 59, 63, 62, 66, 64, 68, 70, 69, 73, 71, 75, 78, 77, 80] },
+    side: { name: "Top search queries", bars: [["2 person tent", "2,140", 90], ["lightweight tent", "1,610", 68], ["down vest men", "1,180", 50], ["camp mug", "640", 27]] },
+    table: [["Page", "Clicks", "Position", "Sales"], ["/tents", "6,210", "6.4", "$8,120"], ["/vests", "3,880", "9.1", "$3,540"], ["/blog/packing-list", "2,940", "4.2", "$610"]],
+    sum: { k: "Organic growth · Preview", t: "Search brings buyers you don’t pay for.", p: "With Search Console and GA4 connected, getmatics will show which pages and queries lead to sales, next to your paid traffic.", big: ["Organic share of sales", "29%", "sample data"], ev: [["Organic clicks", "18,420"], ["Sales from organic", "$14,013"]] },
+  },
+  {
+    id: "reports", name: "Profit & reports", sub: "Cost and contribution", title: "Profit & reporting",
+    kpis: [["Net sales", "$48,293", "24.8%", "up"], ["Product cost", "$18,400", "38.1% of sales", "flat"], ["Ad spend", "$11,709", "6.2%", "down"], ["Contribution", "$14,284", "29.6% margin", "flat"]],
+    chart: { name: "Contribution profit trend", vals: [22, 30, 28, 36, 31, 44, 47, 42, 52, 56, 53, 64] },
+    side: { name: "Revenue allocation", donut: [["#075cf3", 38, "Product cost"], ["#7c5cff", 24, "Advertising"], ["#1fb39a", 30, "Contribution"], ["#f0a530", 8, "Other costs"]] },
+    table: [["Item", "Amount", "Share", "Type"], ["Net sales", "$48,293", "100%", "Revenue"], ["Product cost", "$18,400", "38.1%", "Cost"], ["Contribution", "$14,284", "29.6%", "Profit"]],
+    sum: { k: "Profit & reporting · Last 30 days", t: "Revenue alone is not the result.", p: "Product cost from Shopify and ad spend come off the top. Contribution is what is left before fixed costs and tax.", big: ["Contribution margin", "29.6%", "$14,284 after product and ad costs"], ev: [["Product cost", "$18,400"], ["Ad spend", "$11,709"]] },
+  },
+];
+
+const hero7 = line([52, 58, 55, 63, 70, 66, 74]);
+const hero30 = line([40, 44, 42, 48, 46, 52, 50, 49, 55, 58, 54, 60, 63, 59, 65, 69, 66, 72, 70, 76, 74, 80, 78, 83, 86, 84, 90, 88, 92, 95]);
+const heroPrev = line([42, 40, 45, 43, 47, 44, 48, 50, 46, 49, 52, 50, 53, 51, 55, 54, 52, 57, 56, 58, 57, 60, 59, 61, 60, 63, 62, 64, 63, 66]);
+
 const faq = [
-  {
-    q: "What does getmatics analytics do?",
-    a: "An analytics app for online businesses. It brings Google Ads and Shopify numbers into one workspace, ranks what needs fixing and answers questions about them in plain English.",
-  },
-  {
-    q: "Can I connect platforms other than Google Ads and Shopify?",
-    a: "Google Ads and Shopify today. Meta Ads, Google Analytics 4 and Search Console are coming soon.",
-  },
-  {
-    q: "Can I use getmatics inside ChatGPT?",
-    a: "Yes. Add getmatics as a connector in ChatGPT and sign in; ChatGPT then answers from your own synced numbers. Claude and Gemini are planned.",
-  },
-  {
-    q: "Will getmatics change my Google Ads campaigns?",
-    a: "No. It only reads your data. You review the evidence and make any change yourself in Google Ads or Shopify.",
-  },
-  {
-    q: "How fresh is the Google Ads and Shopify data?",
-    a: "Campaign numbers refresh every 6 hours and full reports once a day. You choose how much history to import, from 6 months up to 4 years.",
-  },
+  { q: "What does getmatics do?", a: "It brings your sales, advertising, organic search and cost data into one workspace, checks it every day for what changed and what is wasting money, and answers questions about it in plain English, in the app or in ChatGPT." },
+  { q: "Which platforms can I connect?", a: "Google Ads and Shopify are live today. Meta Ads, Google Analytics 4 and Google Search Console are being built now, and more sources follow." },
+  { q: "Can I use getmatics inside ChatGPT?", a: "Yes. Add getmatics as a connector in ChatGPT and sign in; ChatGPT then answers from your own synced numbers. Claude and Gemini are planned." },
+  { q: "Will getmatics change my campaigns or store?", a: "No. It only reads your data. You review the evidence and make any change yourself." },
+  { q: "How fresh is the data?", a: "Numbers refresh every 6 hours and full reports run once a day. You choose how much history to import, from 6 months up to 4 years." },
+  { q: "Can agencies use getmatics for client reporting?", a: "Yes. Each client gets its own workspace, one overview shows which clients need attention, and clients can be invited as viewers." },
 ];
 const faqLd = {
   "@type": "FAQPage",
   mainEntity: faq.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })),
 };
-const hub = JSON.stringify({
-  layout: "hub",
-  alt: "getmatics reads Google Ads and Shopify today; Meta Ads, Google Analytics 4 and Search Console are coming soon.",
-  center: { label: "getmatics", icon: "getmatics" },
-  spokes: [
-    { label: "Google Ads", icon: "google-ads" },
-    { label: "Shopify", icon: "shopify" },
-    { label: "Meta Ads, soon", icon: "meta" },
-    { label: "GA4, soon", icon: "google-analytics" },
-    { label: "Search Console, soon", icon: "google-search-console" },
-  ],
-});
-// Image 4, the closing background: drop images/closing-sky.webp (or .jpg/.png) in site/public and rebuild.
-const imgDir = path.join(process.cwd(), "public", "images");
-const closeArt = ["webp", "jpg", "jpeg", "png"].map((e) => `closing-sky.${e}`).find((f) => fs.existsSync(path.join(imgDir, f)));
-const arrow = `<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg>`;
+
+const sources = [
+  { id: "google-ads", name: "Google Ads", x: 50, y: 12, live: true, note: "Campaigns, keywords, search terms and products, refreshed every 6 hours." },
+  { id: "shopify", name: "Shopify", x: 88, y: 34, live: true, note: "Orders, refunds, products and cost per item from your store." },
+  { id: "meta", name: "Meta Ads", x: 76, y: 86, live: false, note: "Facebook and Instagram campaigns. Being built now." },
+  { id: "google-analytics", name: "GA4", x: 24, y: 86, live: false, note: "Website sessions and conversions. Being built now." },
+  { id: "google-search-console", name: "Search Console", x: 12, y: 34, live: false, note: "Organic queries, clicks and positions. Being built now." },
+];
+const pause = `<button class="dm-pause" type="button" aria-label="Pause the animation"></button>`;
+const cursor = `<svg class="dm-cursor" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 2l14 7.5-6.2 1.6L8 17.5z" fill="#13203b" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
+const navIco = (d: string) => `<svg viewBox="0 0 16 16" aria-hidden="true">${d}</svg>`;
 ---
 <Base
-  title="getmatics: AI analytics for Google Ads and Shopify"
-  description="Put Google Ads spend and Shopify sales in one place, see what is wasting money and ask about your numbers in plain English, in the app or in ChatGPT."
+  title="getmatics: AI analytics for your online business"
+  description="Sales, advertising, organic growth and profit in one AI workspace. getmatics finds what changed and what is wasting money, and answers your questions in plain English, in the app or in ChatGPT."
   jsonLd={[faqLd]}
-  fragments={["notify"]}
-  moments={["iris-opens", "counter-rolls"]}
-  diagrams
 >
-  <style slot="head" is:inline>
-    /* page CSS: image slots and the small UI inside visuals */
-    .gm-logo { display: inline-flex; align-items: center; gap: 10px; }
-    .gm-logo img { width: 28px; height: 28px; border-radius: 8px; }
-    .gm-img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
-    .gm-ph { position: relative; width: 100%; height: 100%; min-height: 240px; border-radius: inherit; overflow: hidden;
-      background: radial-gradient(120% 90% at 20% 0%, color-mix(in oklab, var(--accent) 22%, var(--bg)) 0, transparent 60%),
-                  radial-gradient(90% 80% at 100% 100%, color-mix(in oklab, var(--accent) 14%, var(--bg)) 0, transparent 60%),
-                  color-mix(in oklab, var(--accent) 6%, var(--bg)); }
-    .gm-ph__in { position: absolute; inset: 16px; border: 2px dashed color-mix(in oklab, var(--accent) 45%, transparent); border-radius: 12px;
-      display: grid; align-content: center; justify-items: center; gap: 8px; padding: 24px; text-align: center; }
-    .gm-ph__label { font: 500 18px/1.3 var(--font-display); color: var(--ink); }
-    .gm-ph__size { font: 500 13px/1.4 var(--font-mono); color: var(--accent); }
-    .gm-ph__brief { font: 400 15px/1.5 var(--font-text); color: var(--muted); max-width: 52ch; }
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="gm-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#075cf3" stop-opacity=".18" /><stop offset="1" stop-color="#075cf3" stop-opacity="0" /></linearGradient></defs></svg>
 
-    .hero--product .hero__stage { position: relative; border-radius: var(--r-lg); overflow: hidden; box-shadow: 0 0 0 1px var(--line), 0 40px 80px -40px rgb(16 26 57 / .35); }
-    .hero--product .hero__stage > .gm-ph, .hero--product .hero__stage > .gm-img { position: absolute; inset: 0; }
-
-    /* question tiles: the question and the answer card, alternating top and bottom */
-    .gm-q { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-5); margin-top: var(--s-8); align-items: stretch; }
-    .gm-q__tile { display: flex; flex-direction: column; gap: var(--s-5); }
-    .gm-q__tile--low { justify-content: flex-end; padding-top: var(--s-8); }
-    .gm-q__ask { font: 500 22px/1.25 var(--font-display); letter-spacing: -0.015em; margin: 0; }
-    .gm-q__ans { display: grid; gap: 4px; padding: 18px; border-radius: 16px; background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 24px 48px -30px rgb(16 26 57 / .45); font-size: 15px; line-height: 1.45; min-height: 300px; align-content: start; }
-    .gm-q__ans p { margin: auto 0 0; padding-top: 12px; }
-    .gm-q__ans b { font-weight: 600; }
-    .gm-q__src { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; font-size: 13px; color: var(--muted); }
-    .gm-q__src img { width: 20px; height: 20px; }
-    .gm-q__big { margin: 8px 0 0 !important; padding: 0 !important; font: 500 40px/1 var(--font-display); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
-    .gm-ratio { display: flex; gap: 4px; height: 14px; margin: 6px 0 10px; } .gm-ratio i { border-radius: 4px; background: color-mix(in oklab, var(--accent) 30%, transparent); } .gm-ratio i + i { background: var(--accent); }
-    .gm-hours { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; height: 64px; align-items: end; margin-top: 8px; }
-    .gm-hours i { height: 100%; border-radius: 4px; background: var(--accent); } .gm-hours i.off { height: 12%; background: color-mix(in oklab, var(--muted) 35%, transparent); }
-    .gm-hours__axis { display: flex; justify-content: space-between; font: 500 12px/1 var(--font-mono); color: var(--muted); margin-top: 6px; }
-    @media (max-width: 1023px) { .gm-q { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    @media (max-width: 639px) { .gm-q { grid-template-columns: 1fr; gap: var(--s-6); } .gm-q__tile--low { flex-direction: column-reverse; padding-top: 0; } .gm-q__tile { gap: var(--s-3); } .gm-q__ans { min-height: 0; padding: 14px 16px; } }
-
-    /* small product panels */
-    .gm-mini { background: var(--u-bg, var(--bg)); border-radius: 12px; box-shadow: 0 0 0 1px var(--line), 0 20px 40px -24px rgb(16 26 57 / .3); padding: 14px 16px; font: 400 13px/1.4 var(--font-text); color: var(--ink); min-width: 260px; }
-    .gm-mini h5 { margin: 0 0 10px; font: 500 13px/1.3 var(--font-text); color: var(--muted); }
-    .gm-mini__row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
-    .gm-mini__row:first-of-type { border-top: 0; }
-    .gm-mini__row b { font-weight: 600; font-variant-numeric: tabular-nums; }
-    .gm-mini__row img { width: 16px; height: 16px; }
-    .gm-mini__who { display: flex; align-items: center; gap: 8px; }
-    .gm-up { color: #14845d; } .gm-down { color: #b74249; }
-    @media (prefers-color-scheme: dark) { .gm-up { color: #4fd1a0; } .gm-down { color: #ff8a8f; } img[src$="openai.svg"] { filter: invert(1); } }
-    .ground-inverse img[src$="openai.svg"] { filter: invert(1); }
-    @media (prefers-color-scheme: dark) { .ground-inverse img[src$="openai.svg"] { filter: invert(1); } }
-    .gm-spark { display: flex; align-items: end; gap: 4px; height: 56px; margin-top: 8px; }
-    .gm-spark i { flex: 1; background: color-mix(in oklab, var(--accent) 30%, transparent); border-radius: 3px; }
-    .gm-spark--down i:nth-last-child(-n+3) { background: color-mix(in oklab, #b74249 60%, transparent); }
-
-    #signals .panel { --p-h: 240px; }
-    #how .panel { --p-h: 232px; }
-    @media (max-width: 639px) { #signals .panel { --p-h: 150px; } #how .panel { --p-h: 164px; } #how .stats { gap: var(--s-4); } #faq { min-height: 100svh; } }
-
-    /* the attribution table */
-    .gm-attr { display: grid; border-radius: var(--r-lg); background: var(--bg); box-shadow: 0 0 0 1px var(--line), 0 30px 60px -36px rgb(16 26 57 / .35); overflow: hidden; }
-    .gm-attr__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 32px 28px; border-top: 1px solid var(--line); }
-    .gm-attr__row:first-child { border-top: 0; }
-    .gm-attr__row span { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .gm-attr__row img { width: 20px; height: 20px; }
-    .gm-attr__row em { font-style: normal; color: var(--muted); font-size: 14px; }
-    .gm-attr__row b { font: 500 24px/1 var(--font-display); font-variant-numeric: tabular-nums; }
-    .gm-attr__row--total { background: color-mix(in oklab, var(--accent) 8%, var(--bg)); }
-    .gm-attr__row--total b { color: var(--accent); }
-
-    .frame--slot { position: relative; border-radius: var(--r-lg); overflow: hidden; aspect-ratio: 4 / 3; }
-    .frame--slot > .gm-ph, .frame--slot > .gm-img { position: absolute; inset: 0; }
-    .gm-aud { display: grid; gap: var(--s-4); } .gm-aud p { margin: 0; } .gm-aud b { font-weight: 600; }
-    .gm-ai { display: flex; flex-wrap: wrap; gap: 8px; }
-    .gm-ai span { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 99px; box-shadow: inset 0 0 0 1px var(--line-strong); font-size: 14px; }
-    .gm-ai img { width: 24px; height: 24px; }
-    @media (max-width: 639px) { .hero h1 { font-size: 34px; } }
-    .close__word { padding-bottom: .14em; line-height: .9; overflow: visible; }
-    @media (max-width: 639px) { #signals .gm-mini__row:nth-of-type(3) { display: none; } .gm-mini { min-width: 0; } }
-    .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-5); margin-top: var(--s-8); }
-    @media (max-width: 639px) { .stats { grid-template-columns: 1fr; } }
-
-  </style>
-
-  <!-- type: software (AI analytics SaaS for Google Ads and Shopify)
-       deal: hero product (the overview screenshot on the stage), nav nav-centre, close close-word, footer footer-statement,
-             rhythm dark-band (#chatgpt), buttons tonal, mark: the client's own logo, ground sky, effect none
-       moments: counter-rolls (#how facts), iris-opens (#chatgpt, onto the dark band)
-       images: every ImageSlot is the person's to supply; see site/IMAGES.md -->
   <header class="nav nav--centre">
     <div class="wrap nav__bar">
       <a class="skip-link" href="#top">Skip to content</a>
       <a class="nav__logo gm-logo" href="#top"><img src="/icon.svg" alt="" width="28" height="28" />getmatics</a>
       <nav class="nav__links" aria-label="Main">
-        <div class="nav__item"><a class="nav__link" href="#ask">Product</a></div>
+        <div class="nav__item"><a class="nav__link" href="#workspace">Product</a></div>
+        <div class="nav__item"><a class="nav__link" href="#connect">Integrations</a></div>
         <div class="nav__item"><a class="nav__link" href="#chatgpt">ChatGPT</a></div>
         <div class="nav__item"><a class="nav__link" href="#who">Agencies</a></div>
         <div class="nav__item"><a class="nav__link" href="#faq">Questions</a></div>
@@ -164,63 +131,209 @@ const arrow = `<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path
   </header>
 
   <main id="top">
-    <section class="hero hero--product" data-enter aria-labelledby="hero-h">
-      <div class="wrap"><div class="hero-text hero__in">
-        <div class="hero__head">
+    <!-- HERO: an Overview the cursor works through (date range, an insight, a question) -->
+    <section class="section h-hero" aria-labelledby="hero-h">
+      <div class="wrap">
+        <div class="h-hero__top">
+          <h1 id="hero-h">Your entire business, analyzed by AI</h1>
           <div>
-            <h1 id="hero-h">AI analytics for Google Ads and Shopify</h1>
-            <p class="hero__lead">See ad spend next to store sales, find what is wasting money and ask about your numbers in plain English. 6 months of history on day one.</p>
+            <p class="h-hero__lead">Sales, advertising, organic growth and profit in one workspace. getmatics finds what changed and what is wasting money, then answers your questions in plain English.</p>
+            <div class="btn-row"><a class="btn btn--primary" href={app}>Get started free<Fragment set:html={arrow} /></a><a class="btn btn--secondary" href="#workspace">See the workspace</a></div>
           </div>
-          <div class="btn-row"><a class="btn btn--primary" href={app}>Get started free<Fragment set:html={arrow} /></a><a class="btn btn--secondary" href="#how">See how it works</a></div>
         </div>
-        <div class="hero__stage">
-          <ImageSlot
-            id="hero-overview"
-            eager
-            product
-            label="Image 1 · The getmatics overview"
-            size="2560 × 1440 px, 16:9"
-            brief="A clean screenshot of the getmatics Overview page with sample data: sales and ad spend cards on top, the revenue trend chart and the first two insights visible. Light theme, no browser bar, nothing personal."
-            alt="The getmatics overview: sales, ad spend and return on ad spend for the last 30 days, with the top insights"
-          />
+        <div class="h-src">
+          <span><img src="/assets/icons/google-ads.svg" alt="" />Google Ads</span>
+          <span><img src="/assets/icons/shopify.svg" alt="" />Shopify</span>
+          <span><img src="/assets/icons/meta.svg" alt="" />Meta Ads <i>soon</i></span>
+          <span><img src="/assets/icons/google-analytics.svg" alt="" />GA4 <i>soon</i></span>
+          <span><img src="/assets/icons/google-search-console.svg" alt="" />Search Console <i>soon</i></span>
         </div>
-      </div></div>
+
+        <div class="h-hero__stage dm" data-demo="hero" role="img" aria-label="The getmatics overview: switching the date range updates sales and spend, an insight opens with its evidence, and a question gets a plain-English answer.">
+          <div class="app" aria-hidden="true">
+            <div class="app__bar"><span class="app__dots"><i></i><i></i><i></i></span><span class="app__url">app.getmatics.com</span></div>
+            <div class="app__body">
+              <div class="app__side">
+                <div class="app__brand"><img src="/icon.svg" alt="" />getmatics</div>
+                <div class="app__ws"><b>Northwind Outdoor</b><span>Sample workspace</span></div>
+                <span class="app__nav is-on"><Fragment set:html={navIco('<rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/>')} />Overview</span>
+                <span class="app__nav"><Fragment set:html={navIco('<path d="M8 2a4 4 0 0 0-2 7.5V11h4V9.5A4 4 0 0 0 8 2zM6.5 13.5h3"/>')} />Insights<em>11</em></span>
+                <span class="app__nav"><Fragment set:html={navIco('<path d="M2 10V6l8-3v10L2 10zM10 5h3v6h-3"/>')} />Advertising</span>
+                <span class="app__nav"><Fragment set:html={navIco('<path d="M3 5h10l-1 8H4zM6 5a2 2 0 0 1 4 0"/>')} />Sales</span>
+                <span class="app__nav"><Fragment set:html={navIco('<path d="M3 2h7l3 3v9H3zM6 8h4M6 11h4"/>')} />Reports</span>
+                <span class="app__label">Connect</span>
+                <span class="app__nav"><Fragment set:html={navIco('<path d="M6 4v3M10 4v3M4 7h8v2a4 4 0 0 1-8 0zM8 13v1.5"/>')} />Integrations</span>
+                <span class="app__nav"><Fragment set:html={navIco('<path d="M3 4h10v7H7l-3 2.5V11H3z"/>')} />AI connections</span>
+              </div>
+              <div class="app__main">
+                <div class="app__top">
+                  <div><div class="app__crumb">Northwind Outdoor</div><p class="app__title">Overview</p></div>
+                  <div class="app__pills">
+                    <span class="pill hide-sm"><img src="/assets/icons/google-ads.svg" alt="" />Google Ads · <span class="ok">Connected</span></span>
+                    <span class="pill hide-sm"><img src="/assets/icons/shopify.svg" alt="" />Shopify · <span class="ok">Connected</span></span>
+                    <span class="pill dm-hit" data-range><span data-range-label>Last 30 days</span><svg viewBox="0 0 12 12"><path d="m3 4.5 3 3 3-3" /></svg>
+                      <span class="menu" data-menu><span data-opt="7">Last 7 days</span><span class="is-on" data-opt="30">Last 30 days</span><span>Last 90 days</span></span>
+                    </span>
+                  </div>
+                </div>
+                <div class="kpis">
+                  <div class="kpi kpi--lead"><div class="kpi__l">Net sales</div><div class="kpi__v" data-v='["$48,293","$12,640"]'>$48,293</div><div class="kpi__d up" data-v='["24.8% vs previous","9.3% vs previous"]'>24.8% vs previous</div></div>
+                  <div class="kpi"><div class="kpi__l">Ad spend</div><div class="kpi__v" data-v='["$11,709","$2,684"]'>$11,709</div><div class="kpi__d down" data-v='["6.2%","3.1%"]'>6.2%</div></div>
+                  <div class="kpi"><div class="kpi__l">Orders</div><div class="kpi__v" data-v='["612","158"]'>612</div><div class="kpi__d up" data-v='["18.2%","6.0%"]'>18.2%</div></div>
+                  <div class="kpi"><div class="kpi__l">Sales per ad $</div><div class="kpi__v" data-v='["$4.12","$4.71"]'>$4.12</div><div class="kpi__d up" data-v='["0.61","0.52"]'>0.61</div></div>
+                </div>
+                <div class="app__grid">
+                  <div class="box">
+                    <div class="box__h">Net sales by day <small>previous period dashed</small></div>
+                    <div class="chart" data-chart>
+                      <svg viewBox="0 0 300 100" preserveAspectRatio="none">
+                        <path class="gl" d="M0 25H300M0 50H300M0 75H300" />
+                        <path class="ln ln--prev" d={heroPrev.d} data-main />
+                        <path class="ar" d={hero30.area} data-main /><path class="ln" d={hero30.d} data-main pathLength="1" />
+                        <path class="ar" d={hero7.area} data-alt /><path class="ln" d={hero7.d} data-alt pathLength="1" />
+                      </svg>
+                    </div>
+                    <div class="chart__x"><span data-v='["Nov 20","Dec 13"]'>Nov 20</span><span data-v='["Nov 30","Dec 15"]'>Nov 30</span><span data-v='["Dec 10","Dec 17"]'>Dec 10</span><span>Dec 19</span></div>
+                  </div>
+                  <div class="box">
+                    <div class="box__h">Top insights <small>11 this month</small></div>
+                    <div class="ins">
+                      <div class="ins__row dm-hit" data-insight><span class="ins__ico">!</span><span><div class="ins__t">$3,473 spent without conversions</div><div class="ins__s">Display, prospecting · 8% of spend</div></span><span class="ins__v">$3,473</span></div>
+                      <div class="ins__row"><span class="ins__ico">!</span><span><div class="ins__t">Shopping, tents below average</div><div class="ins__s">ROAS 0.22× against 2.32×</div></span><span class="ins__v">$7,193</span></div>
+                      <div class="ins__row"><span class="ins__ico ins__ico--b">↑</span><span><div class="ins__t">Trail 2P tent is selling faster</div><div class="ins__s">Up 18% in 7 days, ads limited by budget</div></span><span class="ins__v" style="color:#14845d">+$1.2k</span></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="ask"><span class="ask__in" data-ask data-text="Which products made the most profit this month?">Ask about your business…</span><span class="ask__go dm-hit" data-go><svg viewBox="0 0 16 16"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" /></svg></span></div>
+                <div class="answer" data-answer><b>Trail 2P tent</b> made the most: $3,890 after product cost and ads, then Down vest ($2,240) and Hiking boots ($1,610).</div>
+                <div class="drawer" data-drawer>
+                  <span class="tag">Worth a look</span>
+                  <h4>$3,473 spent without conversions</h4>
+                  <p>Display, prospecting took 8% of ad spend from Nov 20 to Dec 19 and recorded no conversions.</p>
+                  <div class="ev"><div><span>Spend</span><b>$3,473</b></div><div><span>Clicks</span><b>3,041</b></div><div><span>Conversions</span><b>0</b></div><div><span>Store orders from it</span><b>0</b></div></div>
+                  <div class="next"><b>Next step:</b> review the placements, or move the budget to Search, brand (ROAS 9.96×).</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <Fragment set:html={cursor} /><Fragment set:html={pause} />
+        </div>
+      </div>
     </section>
 
+    <!-- WORKSPACE: four views, a tab bar and the intelligence summary -->
+    <section class="section h-tint" id="workspace" aria-labelledby="ws-h">
+      <div class="wrap">
+        <div class="h-head">
+          <div><span class="h-kicker">Your intelligence workspace</span><h2 id="ws-h">One intelligent workspace.</h2></div>
+          <p>Understand sales, advertising, organic growth and profitability in one interactive workspace. Choose a view below.</p>
+        </div>
+        <div class="dm" data-demo="workspace">
+          <div class="ws-tabs" role="tablist" aria-label="Workspace views">
+            {tabs.map((t, i) => (
+              <button class="ws-tab dm-hit" type="button" role="tab" id={`wst-${t.id}`} aria-controls={`wsp-${t.id}`} aria-selected={i === 0 ? "true" : "false"} tabindex={i === 0 ? 0 : -1}>
+                <span class="ws-tab__ico"><svg viewBox="0 0 24 24" aria-hidden="true" set:html={icons[t.id]} /></span>
+                <span><b>{t.name}{t.soon && <small>Soon</small>}</b><span>{t.sub}</span></span>
+              </button>
+            ))}
+          </div>
+          {tabs.map((t, i) => {
+            const img = shot(t.id);
+            const ch = line(t.chart.vals);
+            return (
+              <div class="ws-panel ws-body" role="tabpanel" id={`wsp-${t.id}`} aria-labelledby={`wst-${t.id}`} hidden={i !== 0}>
+                {img ? (
+                  <img class="ws-shot" src={`/images/${img}`} alt={`The getmatics ${t.name} view`} loading="lazy" />
+                ) : (
+                  <div class="app" role="img" aria-label={`The getmatics ${t.name} view with sample data`}>
+                    <div class="app__body">
+                      <div class="app__side" aria-hidden="true">
+                        <div class="app__brand"><img src="/icon.svg" alt="" />getmatics</div>
+                        <span class="app__label">Workspace</span>
+                        {tabs.map((o) => <span class={`app__nav${o.id === t.id ? " is-on" : ""}`}><svg viewBox="0 0 24 24" set:html={icons[o.id]} />{navName[o.id]}</span>)}
+                      </div>
+                      <div class="app__main" aria-hidden="true">
+                        <div class="app__top">
+                          <div><div class="app__crumb">Northwind Outdoor</div><p class="app__title">{t.title}</p></div>
+                          <div class="app__pills">{t.soon ? <span class="preview">Preview · coming soon</span> : <span class="pill">Last 30 days</span>}</div>
+                        </div>
+                        <div class="kpis">
+                          {t.kpis.map(([l, v, d, dir]) => <div class="kpi"><div class="kpi__l">{l}</div><div class="kpi__v">{v}</div><div class={`kpi__d ${dir}`}>{d}</div></div>)}
+                        </div>
+                        <div class="app__grid">
+                          <div class="box">
+                            <div class="box__h">{t.chart.name}<small>Last 30 days</small></div>
+                            <div class="chart" data-chart><svg viewBox="0 0 300 100" preserveAspectRatio="none"><path class="gl" d="M0 25H300M0 50H300M0 75H300" /><path class="ar" d={ch.area} /><path class="ln" d={ch.d} pathLength="1" /></svg></div>
+                          </div>
+                          <div class="box">
+                            <div class="box__h">{t.side.name}</div>
+                            {t.side.bars ? (
+                              <div class="bars">{t.side.bars.map(([n, v, w]) => <div style={`--w:${w}%`}><span>{n}</span><b>{v}</b></div>)}</div>
+                            ) : (
+                              <div class="alloc"><span class="donut" style={`background:${conic(t.side.donut!.map(([c, p]) => [c, p]))}`}></span><div class="legend">{t.side.donut!.map(([c, p, n]) => <div><i style={`background:${c}`}></i>{n}<b>{p}%</b></div>)}</div></div>
+                            )}
+                          </div>
+                        </div>
+                        <div class="box hide-sm" style="margin-top:12px">
+                          <table class="tbl"><thead><tr>{t.table[0].map((h, k) => <th class={k ? "r" : ""}>{h}</th>)}</tr></thead><tbody>{t.table.slice(1).map((r) => <tr>{r.map((c, k) => <td class={k ? "r" : ""}>{c}</td>)}</tr>)}</tbody></table>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+                <aside class="sum" aria-label={`${t.name} summary`}>
+                  <div class="sum__h"><i>✦</i>Intelligence summary<small>{t.soon ? "Preview" : "Sample"}</small></div>
+                  <div class="sum__k">{t.sum.k}</div>
+                  <p class="sum__t">{t.sum.t}</p>
+                  <p class="sum__p">{t.sum.p}</p>
+                  <div class="sum__big"><span>{t.sum.big[0]}</span><b>{t.sum.big[1]}</b><small>{t.sum.big[2]}</small></div>
+                  <div class="ev">{t.sum.ev.map(([a, b]) => <div><span>{a}</span><b>{b}</b></div>)}</div>
+                  <div class="sum__ask">Ask a business question<a href={app}>Try it</a></div>
+                </aside>
+              </div>
+            );
+          })}
+          <Fragment set:html={cursor} /><Fragment set:html={pause} />
+        </div>
+        <p class="ws-note">Sample data from the Northwind Outdoor demo workspace. Organic growth is a preview until GA4 and Search Console are connected.</p>
+      </div>
+    </section>
+
+    <!-- QUESTIONS -->
     <section class="section" id="ask" aria-labelledby="ask-h">
       <div class="wrap">
-        <div class="grid">
-          <h2 id="ask-h" class="span-6">Ask your Google Ads and Shopify numbers anything</h2>
-          <p class="span-6 start-7">Each answer comes from your own Google Ads and Shopify accounts, with the figure and where it came from.</p>
+        <div class="h-head">
+          <h2 id="ask-h">Ask your business anything</h2>
+          <p>Each answer comes from your own connected accounts, with the figure and where it came from.</p>
         </div>
         <div class="gm-q">
           <article class="gm-q__tile">
-            <h3 class="gm-q__ask">Where am I wasting Google Ads spend?</h3>
+            <h3 class="gm-q__ask">Where am I wasting ad spend?</h3>
             <div class="gm-q__ans" role="img" aria-label="Answer: 420 dollars went to the keyword cheap tents with no purchases in 14 days">
-              <span class="gm-q__src"><img src="/assets/icons/google-ads.svg" alt="" />Google Ads, last 14 days</span>
-              <div class="gm-mini__row"><span>“cheap tents”</span><b>$420</b></div>
-              <div class="gm-mini__row"><span>“tent repair kit”</span><b>$186</b></div>
-              <div class="gm-mini__row"><span>“free camping”</span><b>$64</b></div>
+              <span class="gm-q__src"><img src="/assets/icons/google-ads.svg" alt="" />Ads, last 14 days</span>
+              <div class="gm-row"><span>“cheap tents”</span><b>$420</b></div>
+              <div class="gm-row"><span>“tent repair kit”</span><b>$186</b></div>
+              <div class="gm-row"><span>“free camping”</span><b>$64</b></div>
               <p><b>0 purchases</b> from all three.</p>
             </div>
           </article>
           <article class="gm-q__tile gm-q__tile--low">
             <div class="gm-q__ans" role="img" aria-label="Answer: 48,293 dollars from 612 orders, up 24.8 percent on October">
-              <span class="gm-q__src"><img src="/assets/icons/shopify.svg" alt="" />Shopify, November</span>
+              <span class="gm-q__src"><img src="/assets/icons/shopify.svg" alt="" />Store, November</span>
               <p class="gm-q__big">$48,293</p>
               <div class="gm-spark"><i style="height:38%"></i><i style="height:44%"></i><i style="height:41%"></i><i style="height:52%"></i><i style="height:49%"></i><i style="height:58%"></i><i style="height:63%"></i><i style="height:60%"></i><i style="height:72%"></i><i style="height:78%"></i><i style="height:84%"></i><i style="height:92%"></i></div>
-              <p>612 orders, <span class="gm-up">up 24.8%</span> on October.</p>
+              <p>612 orders, <span class="up">24.8%</span> on October.</p>
             </div>
-            <h3 class="gm-q__ask">How much did my Shopify store sell last month?</h3>
+            <h3 class="gm-q__ask">How much did we sell last month?</h3>
           </article>
           <article class="gm-q__tile">
-            <h3 class="gm-q__ask">What does $1 of ads bring back?</h3>
-            <div class="gm-q__ans" role="img" aria-label="Answer: 4.12 dollars in store sales for every dollar of ad spend this month">
-              <span class="gm-q__src"><img src="/assets/icons/google-ads.svg" alt="" /><img src="/assets/icons/shopify.svg" alt="" />Ads and store, this month</span>
-              <div class="gm-ratio"><i style="width:19%"></i><i style="width:81%"></i></div>
-              <div class="gm-mini__row"><span>Ad spend</span><b>$11,720</b></div>
-              <div class="gm-mini__row"><span>Store sales</span><b>$48,293</b></div>
-              <p><b>$4.12</b> back for every $1.</p>
+            <h3 class="gm-q__ask">What profit is left after ads?</h3>
+            <div class="gm-q__ans" role="img" aria-label="Answer: 14,284 dollars contribution, a 29.6 percent margin after product cost and ad spend">
+              <span class="gm-q__src"><img src="/icon.svg" alt="" />Sales, costs and ads</span>
+              <div class="gm-ratio"><i style="width:38%"></i><i style="width:24%;background:#7c5cff"></i><i style="width:30%"></i></div>
+              <div class="gm-row"><span>Product cost</span><b>$18,400</b></div>
+              <div class="gm-row"><span>Ad spend</span><b>$11,709</b></div>
+              <p><b>$14,284</b> left, a 29.6% margin.</p>
             </div>
           </article>
           <article class="gm-q__tile gm-q__tile--low">
@@ -230,127 +343,107 @@ const arrow = `<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path
               <div class="gm-hours__axis"><span>8 am</span><span>2 pm</span><span>6 pm</span></div>
               <p>Hit its <b>$150 daily budget</b> at 2 pm and stopped showing.</p>
             </div>
-            <h3 class="gm-q__ask">Why did Google Ads conversions drop on Tuesday?</h3>
+            <h3 class="gm-q__ask">Why did sales drop on Tuesday?</h3>
           </article>
         </div>
       </div>
     </section>
 
-    <section class="section g2" id="signals" aria-labelledby="signals-h">
+    <!-- SIGNALS: cards sized to what they hold -->
+    <section class="section h-tint" id="signals" aria-labelledby="signals-h">
       <div class="wrap">
-        <div class="group">
-          <div class="section-head">
-            <h2 id="signals-h">What your Google Ads dashboard won’t tell you. <span class="muted">getmatics checks every account daily and says it plainly.</span></h2>
+        <div class="h-head">
+          <h2 id="signals-h">What your dashboards won’t tell you</h2>
+          <p>getmatics checks every account each day and tells you plainly what changed, what it cost and what to look at first.</p>
+        </div>
+        <div class="sig">
+          <article class="sig__card" style="background:#fff">
+            <div><h3>Spots falling conversions early</h3><p>A drop in orders or conversions shows up with its likely cause, not weeks later in a report.</p></div>
+            <div class="sig__ui" aria-hidden="true">
+              <h5>Conversions, last 14 days</h5>
+              <div class="gm-row"><span>Shopping campaign</span><b class="down">31%</b></div>
+              <div class="gm-spark"><i style="height:70%"></i><i style="height:76%"></i><i style="height:72%"></i><i style="height:80%"></i><i style="height:78%"></i><i style="height:74%"></i><i style="height:82%"></i><i style="height:77%"></i><i style="height:79%"></i><i style="height:75%"></i><i class="bad" style="height:52%"></i><i class="bad" style="height:48%"></i><i class="bad" style="height:50%"></i></div>
+            </div>
+          </article>
+          <article class="sig__card" style="background:#fff">
+            <div><h3>Finds spend with no sales</h3><p>Keywords and campaigns that take budget without a purchase are listed with the amount at stake.</p></div>
+            <div class="sig__ui" aria-hidden="true">
+              <h5>Spend without purchases</h5>
+              <div class="gm-row"><span>“cheap tents”</span><b>$420</b></div>
+              <div class="gm-row"><span>“tent repair kit”</span><b>$186</b></div>
+              <div class="gm-row"><span>Winter sale, PMax</span><b>$142</b></div>
+            </div>
+          </article>
+          <article class="sig__card" style="background:#fff">
+            <div><h3>Warns before budgets run over</h3><p>Monthly pace is checked against your budget, so an overspend is a warning, not an invoice surprise.</p></div>
+            <div class="sig__ui" aria-hidden="true">
+              <div class="note"><i>!</i><span><b>On pace to go over the monthly budget</b>$11,840 of $12,000 spent by day 24</span></div>
+              <div class="note"><i>!</i><span><b>Spending more, getting less back</b>Spend up 22% while ROAS fell to 3.2</span></div>
+            </div>
+          </article>
+          <article class="sig__card" style="background:#fff">
+            <div><h3>Shows which products to push</h3><p>Best sellers, their margin and the ads behind them sit side by side, so budget follows what already sells.</p></div>
+            <div class="sig__ui" aria-hidden="true">
+              <h5>Top products, last 7 days</h5>
+              <div class="gm-row"><span>Trail 2P tent</span><b>$3,420 <span class="up">18%</span></b></div>
+              <div class="gm-row"><span>Down vest</span><b>$2,180 <span class="up">6%</span></b></div>
+              <div class="gm-row"><span>Camp mug, 2 pack</span><b>$960 <span class="down">4%</span></b></div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- CONNECT: the whole section is the hub, with the three steps beside it -->
+    <section class="section" id="connect" aria-labelledby="connect-h">
+      <div class="wrap">
+        <div class="cx dm" data-demo="connect">
+          <div>
+            <h2 id="connect-h">Connect your data once. getmatics does the rest.</h2>
+            <p class="cx__lead">Sign in to each platform with one click. History imports in the background and every source lands in the same workspace.</p>
+            <ol class="cx__steps">
+              <li class="cx__step is-on" data-step><span>1</span><b>Connect</b><p>Google Ads and Shopify today. Meta Ads, GA4 and Search Console are being built now.</p></li>
+              <li class="cx__step" data-step><span>2</span><b>Analyze</b><p>6 months of history on day one, then a refresh every 6 hours.</p></li>
+              <li class="cx__step" data-step><span>3</span><b>Decide</b><p>Each insight shows the numbers behind it. You make the change yourself.</p></li>
+            </ol>
           </div>
-          <div class="grid">
-            <article class="card card--row card--open span-6">
-              <h3>Spots falling Google Ads conversions early</h3>
-              <p>A drop in orders or conversions shows up with its likely cause, not weeks later in a report.</p>
-              <div class="panel"><div class="stage stage--fade-b"><div class="at-rise fit" style="--fit-max:360px;--ax:max(24px, 50% - 180px);--ay:36px">
-                <div class="gm-mini" aria-hidden="true">
-                  <h5>Conversions, last 14 days</h5>
-                  <div class="gm-mini__row"><span>Shopping campaign</span><b class="gm-down">−31%</b></div>
-                  <div class="gm-spark gm-spark--down"><i style="height:70%"></i><i style="height:76%"></i><i style="height:72%"></i><i style="height:80%"></i><i style="height:78%"></i><i style="height:74%"></i><i style="height:82%"></i><i style="height:77%"></i><i style="height:79%"></i><i style="height:75%"></i><i style="height:52%"></i><i style="height:48%"></i><i style="height:50%"></i></div>
-                </div>
-              </div></div></div>
-            </article>
-            <article class="card card--row card--open span-6">
-              <h3>Finds Google Ads spend with no sales</h3>
-              <p>Keywords and campaigns that take budget without a purchase are listed with the amount at stake.</p>
-              <div class="panel"><div class="stage stage--fade-b"><div class="at-rise fit" style="--fit-max:360px;--ax:max(24px, 50% - 180px);--ay:36px">
-                <div class="gm-mini" aria-hidden="true">
-                  <h5>Spend without purchases</h5>
-                  <div class="gm-mini__row"><span>“cheap tents”</span><b>$420</b></div>
-                  <div class="gm-mini__row"><span>“tent repair kit”</span><b>$186</b></div>
-                  <div class="gm-mini__row"><span>Winter sale, PMax</span><b>$142</b></div>
-                </div>
-              </div></div></div>
-            </article>
+          <div>
+          <div class="hub">
+            <svg class="hub__lines" viewBox="0 0 100 82" preserveAspectRatio="none" aria-hidden="true">
+              <ellipse class="hub__ring" cx="50" cy="41" rx="20" ry="16.4" vector-effect="non-scaling-stroke" />
+              <ellipse class="hub__ring" cx="50" cy="41" rx="36" ry="29.5" vector-effect="non-scaling-stroke" />
+              {sources.map((s) => <path class={`hub__line${s.live ? "" : " is-soon"}`} d={`M${s.x} ${s.y * 0.82} L50 41`} vector-effect="non-scaling-stroke" />)}
+              {sources.filter((s) => s.live).map((s) => <path class="hub__flow" d={`M${s.x} ${s.y * 0.82} L50 41`} pathLength="200" vector-effect="non-scaling-stroke" />)}
+              {sources.filter((s) => s.live).map((s) => <path class="hub__flow hub__flow--2" d={`M${s.x} ${s.y * 0.82} L50 41`} pathLength="200" vector-effect="non-scaling-stroke" />)}
+            </svg>
+            <div class="hub__core"><div><img src="/icon.svg" alt="" /><b>getmatics</b></div></div>
+            {sources.map((s, i) => (
+              <button class={`hub__node dm-hit${s.live ? "" : " is-soon"}${i === 0 ? " is-on" : ""}`} type="button" style={`left:${s.x}%;top:${s.y}%`} data-node data-note={s.note} data-name={s.name} data-icon={s.id} data-live={s.live ? "1" : "0"} aria-label={`${s.name}, ${s.live ? "live" : "coming soon"}`}>
+                <span class="hub__tile"><img src={`/assets/icons/${s.id}.svg`} alt="" /></span>
+                <b>{s.name}</b><em>{s.live ? "Live" : "Soon"}</em>
+              </button>
+            ))}
           </div>
+            <div class="hub__card" aria-live="polite"><img src="/assets/icons/google-ads.svg" alt="" data-card-icon /><div><b data-card-name>Google Ads · Live</b><span data-card-note>{sources[0].note}</span></div></div>
+          </div>
+          <Fragment set:html={cursor} /><Fragment set:html={pause} />
         </div>
-        <div class="grid">
-          <article class="card card--row card--open span-6">
-            <h3>Warns before Google Ads budgets run over</h3>
-            <p>Monthly pace is checked against your budget, so an overspend is a warning, not an invoice surprise.</p>
-            <div class="panel"><div class="stage stage--fade-b"><div class="at-rise fit" style="--fit-max:420px;--ax:max(24px, 50% - 210px);--ay:36px">
-              <div class="ui ui-notify" data-ui="notify">
-                <ul class="ui-notify__list" data-notify-list>
-                  <li class="ui-note"><span class="ui-note__ico"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M3 12.5h10M5 9.5v3M8 6.5v6M11 3.5v9" /></svg></span><span class="ui-note__text"><span class="ui-note__title">On pace to go over the monthly budget<time>now</time></span><span class="ui-note__body">$11,840 of $12,000 spent by day 24</span></span><span class="ui-btn ui-btn--sm ui-note__btn">Open</span></li>
-                  <li class="ui-note"><span class="ui-note__ico"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M8 3v6M8 11.5v.5" /></svg></span><span class="ui-note__text"><span class="ui-note__title">Spending more, getting less back<time>1d</time></span><span class="ui-note__body">Spend up 22% while ROAS fell to 3.2</span></span></li>
-                </ul>
-              </div>
-            </div></div></div>
-          </article>
-          <article class="card card--row card--open span-6">
-            <h3>Shows which Shopify products to push</h3>
-            <p>Best sellers and the ads behind them sit side by side, so budget follows what already sells.</p>
-            <div class="panel"><div class="stage stage--fade-b"><div class="at-rise fit" style="--fit-max:360px;--ax:max(24px, 50% - 180px);--ay:36px">
-              <div class="gm-mini" aria-hidden="true">
-                <h5>Top products, last 7 days</h5>
-                <div class="gm-mini__row"><span class="gm-mini__who"><img src="/assets/icons/shopify.svg" alt="" />Trail 2P tent</span><b>$3,420 <span class="gm-up">+18%</span></b></div>
-                <div class="gm-mini__row"><span class="gm-mini__who"><img src="/assets/icons/shopify.svg" alt="" />Down vest</span><b>$2,180 <span class="gm-up">+6%</span></b></div>
-                <div class="gm-mini__row"><span class="gm-mini__who"><img src="/assets/icons/shopify.svg" alt="" />Camp mug, 2 pack</span><b>$960 <span class="gm-down">−4%</span></b></div>
-              </div>
-            </div></div></div>
-          </article>
+        <div class="facts">
+          <div><b>2</b><span>sources live today, 3 more being built</span></div>
+          <div><b>6 hours</b><span>between data refreshes</span></div>
+          <div><b>4 years</b><span>of history you can import</span></div>
+          <div><b>0</b><span>changes made to your accounts</span></div>
         </div>
       </div>
     </section>
 
-    <section class="section" id="how" aria-labelledby="how-h">
+    <!-- CHATGPT -->
+    <section class="section h-tint" id="chatgpt" aria-labelledby="chatgpt-h">
       <div class="wrap">
-        <div class="section-head">
-          <h2 id="how-h">Connect. Analyze. Decide. <span class="muted">Set up getmatics in 3 steps.</span></h2>
-        </div>
-        <div class="grid">
-          <article class="card card--row card--open span-4">
-            <span class="step-num">1</span>
-            <h3>Connect Google Ads and Shopify</h3>
-            <p>Sign in to each with one click. Meta Ads, GA4 and Search Console are next.</p>
-            <div class="panel"><div class="dg" data-diagram><script type="application/json" set:html={hub} /></div></div>
-          </article>
-          <article class="card card--row card--open span-4">
-            <span class="step-num">2</span>
-            <h3>Analyze 6 months at once</h3>
-            <p>History imports in the background, then numbers refresh every 6 hours.</p>
-            <div class="panel"><div class="stage stage--fade-b"><div class="at-rise fit" style="--fit-max:300px;--ax:max(20px, 50% - 150px);--ay:32px">
-              <div class="gm-mini" aria-hidden="true">
-                <h5>Importing history</h5>
-                <div class="gm-mini__row"><span class="gm-mini__who"><img src="/assets/icons/google-ads.svg" alt="" />Campaigns</span><b>Done</b></div>
-                <div class="gm-mini__row"><span class="gm-mini__who"><img src="/assets/icons/google-ads.svg" alt="" />Search terms</span><b>4 of 6 months</b></div>
-                <div class="gm-mini__row"><span class="gm-mini__who"><img src="/assets/icons/shopify.svg" alt="" />Orders</span><b>Done</b></div>
-              </div>
-            </div></div></div>
-          </article>
-          <article class="card card--row card--open span-4">
-            <span class="step-num">3</span>
-            <h3>Decide with the Google Ads evidence</h3>
-            <p>Each insight shows the numbers behind it. You make the change yourself.</p>
-            <div class="panel"><div class="stage stage--fade-b"><div class="at-rise fit" style="--fit-max:300px;--ax:max(20px, 50% - 150px);--ay:32px">
-              <div class="gm-mini" aria-hidden="true">
-                <h5>After pausing “cheap tents”</h5>
-                <div class="gm-mini__row"><span>Spend</span><b class="gm-up">−$420</b></div>
-                <div class="gm-mini__row"><span>Orders</span><b>Unchanged</b></div>
-                <div class="gm-mini__row"><span>Return on ad spend</span><b>3.2 → 4.0</b></div>
-              </div>
-            </div></div></div>
-          </article>
-        </div>
-        <div class="stats" data-moment="counter-rolls">
-          <div class="stat"><p class="t-stat">2</p><p class="t-small muted">data sources live today</p></div>
-          <div class="stat"><p class="t-stat">6 hours</p><p class="t-small muted">between campaign refreshes</p></div>
-          <div class="stat"><p class="t-stat">48 months</p><p class="t-small muted">of history you can import</p></div>
-          <div class="stat"><p class="t-stat">0</p><p class="t-small muted">changes made to your accounts</p></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="section ground-inverse" id="chatgpt" data-moment="iris-opens" data-moment-opts='{"from": "base"}' aria-labelledby="chatgpt-h">
-      <div class="wrap">
-        <div class="grid grid--top">
-          <div class="span-5 stack-5">
-            <h2 id="chatgpt-h">getmatics analytics inside ChatGPT</h2>
-            <p class="t-lead">Ask ChatGPT about your campaigns and store. It answers from your synced getmatics numbers instead of guessing.</p>
+        <div class="split">
+          <div>
+            <h2 id="chatgpt-h">Your business numbers, inside ChatGPT</h2>
+            <p class="t-lead">Ask ChatGPT about your campaigns, sales and profit. It answers from your synced getmatics data instead of guessing.</p>
             <div class="gm-ai">
               <span><img src="/assets/icons/openai.svg" alt="" />ChatGPT, available</span>
               <span>Claude, planned</span>
@@ -358,82 +451,92 @@ const arrow = `<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path
             </div>
             <a class="link" href="#faq">Read how the connection works</a>
           </div>
-          <div class="frame frame--slot span-6 start-7">
-            <ImageSlot
-              id="chatgpt-answer"
-              label="Image 2 · getmatics answering in ChatGPT"
-              size="1600 × 1200 px, 4:3"
-              brief="A ChatGPT conversation: the question “Where am I wasting ad spend?” and the getmatics answer with a small table of keywords and amounts. Use the sample store data; crop to the chat area only."
-              alt="ChatGPT answering where ad spend is wasted, using getmatics data"
-            />
+          <div class="dm" data-demo="gpt">
+            <div class="gpt" role="img" aria-label="ChatGPT asked where ad spend is wasted, reading getmatics, then answering with three keywords and their spend.">
+              <div class="gpt__bar" aria-hidden="true"><img src="/assets/icons/openai.svg" alt="" />ChatGPT<small>with getmatics</small></div>
+              <div class="gpt__body" aria-hidden="true">
+                <div class="msg msg--me" data-m="q"></div>
+                <div class="tool" data-m="tool"><img src="/icon.svg" alt="" /><span data-tool-t>Reading getmatics</span><i></i></div>
+                <div class="msg msg--bot" data-m="a"></div>
+              </div>
+              <div class="gpt__in" aria-hidden="true"><span data-gpt-in>Message ChatGPT</span><i class="dm-hit" data-send><svg viewBox="0 0 16 16"><path d="M8 13V3M4 7l4-4 4 4" /></svg></i></div>
+            </div>
+            <template data-conv>
+              <div data-q="Where am I wasting ad spend this month?" data-tool="Read Google Ads, Dec 1 to 19">Three keywords spent <b>$670 with no purchases</b>. Pausing them would lift return on ad spend from 3.2 to about 3.4.<table><tr><td>“cheap tents”</td><td>$420</td></tr><tr><td>“tent repair kit”</td><td>$186</td></tr><tr><td>“free camping”</td><td>$64</td></tr></table></div>
+              <div data-q="Which products made the most profit last week?" data-tool="Read Shopify orders and costs, Dec 12 to 18"><b>Trail 2P tent</b> led with $1,180 after product cost and ads. Down vest made $640; Camp mug lost $40 once ads are counted.<table><tr><td>Trail 2P tent</td><td>$1,180</td></tr><tr><td>Down vest</td><td>$640</td></tr><tr><td>Camp mug, 2 pack</td><td>−$40</td></tr></table></div>
+            </template>
+            <Fragment set:html={cursor} /><Fragment set:html={pause} />
           </div>
         </div>
       </div>
     </section>
 
+    <!-- COUNTED ONCE -->
     <section class="section" id="truth" aria-labelledby="truth-h">
       <div class="wrap">
-        <div class="grid grid--top">
-          <div class="span-5 stack-5">
-            <h2 id="truth-h">Shopify sales, counted once</h2>
-            <p class="t-lead">Every ad platform claims its own share of the same sale. getmatics keeps each claim separate and uses the orders your Shopify store recorded as the real total.</p>
-            <p>So the return on ad spend you see is store revenue divided by ad spend, not the platforms adding up their own credit.</p>
+        <div class="split">
+          <div>
+            <h2 id="truth-h">Every sale, counted once</h2>
+            <p class="t-lead">Each ad platform claims its own share of the same sale. getmatics keeps those claims separate and uses the orders your store recorded as the real total.</p>
+            <p style="color:var(--muted)">So the return you see is store revenue divided by all ad spend, not every platform adding up its own credit.</p>
           </div>
-          <div class="span-6 start-7">
-            <div class="gm-attr" role="img" aria-label="Example: 11,720 dollars of Google Ads spend claims 41 purchases; Shopify recorded 52 orders worth 48,293 dollars, so getmatics shows 4.12 dollars of store sales per ad dollar">
-              <div class="gm-attr__row"><span><img src="/assets/icons/google-ads.svg" alt="" />Google Ads <em>ad spend this month</em></span><b>$11,720</b></div>
-              <div class="gm-attr__row"><span><img src="/assets/icons/google-ads.svg" alt="" />Google Ads <em>purchases it claims</em></span><b>41</b></div>
-              <div class="gm-attr__row"><span><img src="/assets/icons/meta.svg" alt="" />Meta Ads <em>coming soon</em></span><b>—</b></div>
-              <div class="gm-attr__row"><span><img src="/assets/icons/shopify.svg" alt="" />Shopify <em>orders recorded</em></span><b>52</b></div>
-              <div class="gm-attr__row"><span><img src="/assets/icons/shopify.svg" alt="" />Shopify <em>revenue from those orders</em></span><b>$48,293</b></div>
-              <div class="gm-attr__row gm-attr__row--total"><span><img src="/icon.svg" alt="" />getmatics <em>store sales per ad dollar</em></span><b>$4.12</b></div>
-            </div>
+          <div class="gm-attr" role="img" aria-label="Example: 11,720 dollars of Google Ads spend claims 41 purchases; the store recorded 52 orders worth 48,293 dollars, so getmatics shows 4.12 dollars of store sales per ad dollar">
+            <div class="gm-attr__row"><span><img src="/assets/icons/google-ads.svg" alt="" />Google Ads <em>ad spend this month</em></span><b>$11,720</b></div>
+            <div class="gm-attr__row"><span><img src="/assets/icons/google-ads.svg" alt="" />Google Ads <em>purchases it claims</em></span><b>41</b></div>
+            <div class="gm-attr__row"><span><img src="/assets/icons/meta.svg" alt="" />Meta Ads <em>coming soon</em></span><b>—</b></div>
+            <div class="gm-attr__row"><span><img src="/assets/icons/shopify.svg" alt="" />Shopify <em>orders recorded</em></span><b>52</b></div>
+            <div class="gm-attr__row"><span><img src="/assets/icons/shopify.svg" alt="" />Shopify <em>revenue from those orders</em></span><b>$48,293</b></div>
+            <div class="gm-attr__row gm-attr__row--total"><span><img src="/icon.svg" alt="" />getmatics <em>store sales per ad dollar</em></span><b>$4.12</b></div>
           </div>
         </div>
       </div>
     </section>
 
-    <section class="section" id="who" aria-labelledby="who-h">
+    <!-- AGENCIES -->
+    <section class="section h-tint" id="who" aria-labelledby="who-h">
       <div class="wrap">
-        <div class="grid grid--top">
-          <div class="span-5 stack-5">
-            <h2 id="who-h">Analytics for owners and agencies</h2>
+        <div class="split split--rev">
+          <div class="dm" data-demo="agency">
+            <div class="ag" role="img" aria-label="The getmatics agency overview: filtering client workspaces to those that need attention, then opening one to see why.">
+              <div class="ag__top" aria-hidden="true"><b>Clients</b><span style="color:var(--muted)">5 workspaces</span>
+                <div class="ag__filters"><span class="ag__f is-on dm-hit" data-f="all">All</span><span class="ag__f dm-hit" data-f="bad">Needs attention</span><span class="ag__f" data-f="ok">On track</span></div>
+              </div>
+              <div class="ag__list" aria-hidden="true">
+                <div class="ag__row" data-s="ok"><span class="ag__av" style="background:#075cf3">N</span><span><b>Northwind Outdoor</b><small>Google Ads · Shopify</small></span><span class="ag__st ag__st--ok">On track</span><span class="ag__sp">$11.7k</span></div>
+                <div class="ag__row dm-hit" data-s="bad" data-open><span class="ag__av" style="background:#c03a44">B</span><span><b>Bloom &amp; Co. Florist</b><small>Google Ads</small></span><span class="ag__st ag__st--bad">Needs attention</span><span class="ag__sp">$4.2k</span></div>
+                <div class="ag__row" data-s="ok"><span class="ag__av" style="background:#1fb39a">P</span><span><b>Peak Coffee Roasters</b><small>Google Ads · Shopify</small></span><span class="ag__st ag__st--ok">On track</span><span class="ag__sp">$2.9k</span></div>
+                <div class="ag__row" data-s="bad"><span class="ag__av" style="background:#f0a530">H</span><span><b>Harbor Dental</b><small>Google Ads</small></span><span class="ag__st ag__st--warn">Over budget pace</span><span class="ag__sp">$6.8k</span></div>
+                <div class="ag__row" data-s="ok"><span class="ag__av" style="background:#7c5cff">L</span><span><b>Lumen Skincare</b><small>Shopify</small></span><span class="ag__st ag__st--ok">On track</span><span class="ag__sp">$3.1k</span></div>
+              </div>
+              <div class="ag__detail" data-detail aria-hidden="true"><b>Bloom &amp; Co. Florist:</b> conversions down 34% this week. “Same day delivery” lost its top position after a bid cap change on Monday.</div>
+            </div>
+            <Fragment set:html={cursor} /><Fragment set:html={pause} />
+          </div>
+          <div>
+            <h2 id="who-h">Built for owners and the agencies that serve them</h2>
             <div class="gm-aud">
-              <p><b>Business owners</b> see sales, leads and the goals they set, without learning Google Ads.</p>
-              <p><b>Store owners</b> track orders, top products and ad spend in one report.</p>
+              <p><b>Business owners</b> see sales, leads and the goals they set, without learning every ad platform.</p>
+              <p><b>Store owners</b> track orders, products, costs and ad spend in one report.</p>
               <p><b>Agencies</b> keep each client in its own workspace, see who needs attention first and invite clients as viewers.</p>
             </div>
             <a class="link" href={app}>Create an agency workspace</a>
           </div>
-          <div class="frame frame--slot span-6 start-7">
-            <ImageSlot
-              id="agency-overview"
-              label="Image 3 · The agency overview"
-              size="1600 × 1200 px, 4:3"
-              brief="A screenshot of the getmatics agency overview: four or five client workspaces with their status (needs attention, on track) and spend. Use made-up client names, no real ones."
-              alt="The getmatics agency overview listing client workspaces by status"
-            />
-          </div>
         </div>
       </div>
     </section>
 
+    <!-- FAQ: sized to its answers, so nothing runs into the footer -->
     <section class="section" id="faq" aria-labelledby="faq-h">
       <div class="wrap">
-        <div class="grid grid--top">
-          <div class="span-5 stack-5">
+        <div class="faq-grid">
+          <div>
             <h2 id="faq-h">Questions about getmatics</h2>
-            <p>Anything else, write to support and a person replies.</p>
-            <div class="gm-ai">
-              <span><img src="/assets/icons/google-ads.svg" alt="" />Google Ads, live</span>
-              <span><img src="/assets/icons/shopify.svg" alt="" />Shopify, live</span>
-              <span><img src="/assets/icons/meta.svg" alt="" />Meta Ads, soon</span>
-            </div>
+            <p style="color:var(--muted)">Anything else, write to support and a person replies.</p>
             <a class="link" href="https://getmatics.com/support/">Contact support</a>
           </div>
-          <div class="faq span-6 start-7">
-            {faq.map((f) => (
-              <div class="faq__item"><h3>{f.q}</h3><p>{f.a}</p></div>
+          <div>
+            {faq.map((f, i) => (
+              <details class="faq-q" open={i < 2}><summary>{f.q}</summary><p>{f.a}</p></details>
             ))}
           </div>
         </div>
@@ -441,22 +544,19 @@ const arrow = `<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path
     </section>
   </main>
 
-  <footer class="footer closing footer--statement" id="contact" aria-labelledby="close-h" style={closeArt ? `background-image: url(/images/${closeArt}); background-size: cover; background-position: center;` : undefined}>
+  <footer class="footer closing h-close" id="contact" aria-labelledby="close-h">
     <div class="wrap">
-      <div class="closing__cta close--word">
-        <div class="section-head--split">
-          <div><h2 id="close-h">See where your ad money goes</h2><p class="t-lead">Connect Google Ads or Shopify and get your first insights the same day.</p></div>
-          <a class="btn btn--primary" href={app}>Get started free<Fragment set:html={arrow} /></a>
-        </div>
-        <p class="close__word" aria-hidden="true">getmatics</p>
+      <div class="h-cta">
+        <div><h2 id="close-h">See your whole business in one place</h2><p>Connect your first source and get insights the same day.</p></div>
+        <a class="btn btn--primary" href={app}>Get started free<Fragment set:html={arrow} /></a>
       </div>
       <div class="closing__links">
         <div class="grid">
           <div class="span-4 stack-4">
             <a class="nav__logo gm-logo" href="#top"><img src="/icon.svg" alt="" width="28" height="28" />getmatics</a>
-            <p class="footer__lede">AI analytics for Google Ads and Shopify, in the app and in ChatGPT.</p>
+            <p class="footer__lede">AI analytics for your online business, in the app and in ChatGPT.</p>
           </div>
-          <div class="span-2 start-7 footer__col"><h3>Product</h3><ul><li><a href="#ask">Questions</a></li><li><a href="#signals">Insights</a></li><li><a href="#how">Setup</a></li></ul></div>
+          <div class="span-2 start-7 footer__col"><h3>Product</h3><ul><li><a href="#workspace">Workspace</a></li><li><a href="#signals">Insights</a></li><li><a href="#connect">Integrations</a></li></ul></div>
           <div class="span-2 footer__col"><h3>Use</h3><ul><li><a href="#chatgpt">ChatGPT</a></li><li><a href="#who">Agencies</a></li><li><a href="#faq">FAQ</a></li></ul></div>
           <div class="span-2 footer__col"><h3>Account</h3><ul><li><a href={app}>Sign in</a></li><li><a href="https://getmatics.com/support/">Support</a></li></ul></div>
         </div>
@@ -471,4 +571,5 @@ const arrow = `<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path
   <nav class="actionbar" aria-label="Quick actions">
     <a class="btn btn--primary" href={app}>Get started free</a>
   </nav>
+  <script is:inline type="module" src="/js/home.js"></script>
 </Base>
