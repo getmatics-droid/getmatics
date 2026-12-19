@@ -1,10 +1,8 @@
 ---
 // Every page: head tags, JSON-LD, fonts, the design system (public/assets, from the MIT-licensed
 // taste-skill kit) and the light/dark palette. Pages put their own header, main and footer in the slot.
-import "@fontsource-variable/funnel-display";
-import "@fontsource-variable/funnel-sans";
-import "@fontsource/dm-mono/400.css";
-import "@fontsource/dm-mono/500.css";
+import "@fontsource-variable/host-grotesk";
+import "@fontsource-variable/jetbrains-mono";
 import { SITE, INDEXABLE } from "../site";
 
 interface Props {
@@ -45,7 +43,7 @@ const graph = [
 ];
 ---
 <!doctype html>
-<html lang="en" data-type="software" data-radius="soft" data-ground="sage" data-buttons="arrow" data-motion>
+<html lang="en" data-type="software" data-radius="soft" data-ground="sky" data-buttons="tonal" data-motion>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -63,8 +61,8 @@ const graph = [
     <meta property="og:image" content={share} />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href={SITE.logo} type="image/svg+xml" />
-    <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0b0f0e" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0a1024" media="(prefers-color-scheme: dark)" />
     <link rel="sitemap" href="/sitemap-index.xml" />
     <script type="application/ld+json" set:html={JSON.stringify({ "@context": "https://schema.org", "@graph": graph })} />
 
@@ -78,30 +76,29 @@ const graph = [
     {fragments.map((f) => <link rel="stylesheet" href={`/assets/ui/${f}/fragment.css`} />)}
     {diagrams && <link rel="stylesheet" href="/assets/diagrams/diagram.css" />}
     <style is:inline>
-      /* getmatics brand palette (the app's own colours), light by default */
+      /* getmatics palette from the person's blue-and-white reference design, light by default */
       :root {
-        --p-bg: #f7f8fa; --p-surface: #ffffff; --p-ink: #1c2530; --p-muted: #5b6878;
-        --p-accent: #14765a; --p-accent-ink: #ffffff; --p-action: #14765a; --p-action-ink: #ffffff;
-        --p-inv-bg: #152820; --p-inv-surface: #1f3a2e; --p-inv-ink: #f2f6f4; --p-inv-muted: #a3b5ad;
-        --p-inv-accent: #3cc597; --p-inv-accent-ink: #08130f; --p-inv-action: #f2f6f4; --p-inv-action-ink: #152820;
-        --font-display: "Funnel Display Variable", system-ui, sans-serif;
-        --font-text: "Funnel Sans Variable", system-ui, sans-serif;
-        --font-mono: "DM Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-        --display-weight: 400;
-        --display-tracking: -0.03em;
+        --p-bg: #ffffff; --p-surface: #f3f7fe; --p-ink: #13203b; --p-muted: #5b6a82;
+        --p-accent: #075cf3; --p-accent-ink: #ffffff; --p-action: #075cf3; --p-action-ink: #ffffff;
+        --p-inv-bg: #101a39; --p-inv-surface: #1a2650; --p-inv-ink: #ffffff; --p-inv-muted: #a9b4cc;
+        --p-inv-accent: #7fb0ff; --p-inv-accent-ink: #101a39; --p-inv-action: #ffffff; --p-inv-action-ink: #101a39;
+        --font-display: "Host Grotesk Variable", system-ui, sans-serif;
+        --font-text: "Host Grotesk Variable", system-ui, sans-serif;
+        --font-mono: "JetBrains Mono Variable", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+        --display-weight: 500;
+        --display-tracking: -0.035em;
         --display-tracking-xl: -0.04em;
-        --ly-scale: 0.98;
       }
-      /* the lit ground behind product UI: the app's soft green */
-      html[data-ground="sage"] { --ground-bg: #d3e2db; --ground-surface: #e4eee9; --ground-ink: #152820; --ground-muted: #44574e; --ground-accent: #14765a; }
+      /* the lit ground behind product UI: a pale sky blue */
+      html[data-ground="sky"] { --ground-bg: #d6e4fb; --ground-surface: #e7effd; --ground-ink: #101a39; --ground-muted: #4a5a78; --ground-accent: #075cf3; }
       @media (prefers-color-scheme: dark) {
         :root {
-          --p-bg: #0b0f0e; --p-surface: #131a18; --p-ink: #eef3f1; --p-muted: #93a59f;
-          --p-accent: #3cc597; --p-accent-ink: #08130f; --p-action: #3cc597; --p-action-ink: #08130f;
-          --p-inv-bg: #eef3f1; --p-inv-surface: #dfe7e3; --p-inv-ink: #0b0f0e; --p-inv-muted: #4a5a54;
-          --p-inv-accent: #14765a; --p-inv-accent-ink: #ffffff; --p-inv-action: #0b0f0e; --p-inv-action-ink: #eef3f1;
+          --p-bg: #0a1024; --p-surface: #111a36; --p-ink: #eef2fa; --p-muted: #9aa7c2;
+          --p-accent: #4d8dff; --p-accent-ink: #061024; --p-action: #4d8dff; --p-action-ink: #061024;
+          --p-inv-bg: #16224a; --p-inv-surface: #1f2d5c; --p-inv-ink: #ffffff; --p-inv-muted: #b3bfda;
+          --p-inv-accent: #8fb8ff; --p-inv-accent-ink: #0a1024; --p-inv-action: #ffffff; --p-inv-action-ink: #0a1024;
         }
-        html[data-ground="sage"] { --ground-bg: #16241e; --ground-surface: #1d2e27; --ground-ink: #e4eee9; --ground-muted: #9fb3aa; --ground-accent: #3cc597; }
+        html[data-ground="sky"] { --ground-bg: #14224a; --ground-surface: #1a2a58; --ground-ink: #e7effd; --ground-muted: #a3b2d4; --ground-accent: #7fb0ff; }
       }
     </style>
     <slot name="head" />
