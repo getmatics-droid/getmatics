@@ -361,3 +361,79 @@ html footer.closing.h-close { padding-bottom: 32px !important; background: radia
   .hub__flow, .hub__core::before, .caret::after { animation: none !important; }
   .dm-cursor { display: none; }
 }
+
+
+
+:root { --next-bg: #075cf3; } /* the blue of the section below */
+
+.h-tint-blue { background: var(--next-bg); } /* add this class to the section below */
+
+/* Sky: white background, blue clouds */
+.h-sky { position: relative; overflow: hidden; padding: clamp(7rem, 12vw, 10rem) 0 0; background: #fff; }
+.h-sky > .wrap { position: relative; z-index: 1; }
+
+.sky {
+  position: absolute; inset: 0; pointer-events: none; z-index: 0;
+  background: #fff;
+}
+.sky__c {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(7,92,243,.6) 0%, rgba(7,92,243,.45) 55%, rgba(7,92,243,0) 100%);
+  filter: blur(3px); /* was 14px */
+}
+.sky__c::before,
+.sky__c::after {
+  content: "";
+  position: absolute;
+  background: inherit;
+  border-radius: 50%;
+}
+.sky__c::before { width: 55%; height: 140%; left: 12%; bottom: 30%; }
+.sky__c::after  { width: 42%; height: 120%; right: 14%; bottom: 35%; }
+
+
+.sky__c--1 { left: -10%; top: 34%; width: 44%; height: 110px; opacity: .45; }
+.sky__c--2 { right: -8%;  top: 14%; width: 40%; height: 120px; opacity: .4; }
+.sky__c--3 {     left: 80%;
+    top: 40%; width: 34%; height: 90px;  opacity: .28; }
+.sky__c--4 { right: 34%;  top: 25%;  width: 26%; height: 80px;  opacity: .18; }
+
+.sky__fade { position: absolute; inset: auto 0 0; height: 10rem; 
+  height: 14rem;
+  background: linear-gradient(to bottom, transparent,  #fff);
+}
+/* Source pills */
+.h-sky .h-src { justify-content: center; flex-wrap: wrap; gap: .5rem; margin-top: 2rem; }
+.h-sky .h-src span {
+  background: rgba(255,255,255,.85); border: 1px solid rgba(7,92,243,.15);
+  border-radius: 999px; padding: .4rem .85rem; font-size: .8rem; color: #334155;
+  box-shadow: 0 2px 10px rgba(21,96,220,.08);
+}
+
+/* Glass frame around the dashboard, fading out at the bottom */
+.h-sky .h-hero__stage {
+  margin-top: 3.5rem; padding: 10px 10px 0;
+  border: 1px solid rgba(7,92,243,.18); border-bottom: 0;
+  border-radius: 2rem 2rem 0 0;
+  background: rgba(255,255,255,.55); backdrop-filter: blur(12px);
+  box-shadow: 0 30px 80px rgba(21,96,220,.18);
+  -webkit-mask-image: linear-gradient(#000 72%, transparent);
+  mask-image: linear-gradient(#000 72%, transparent);
+}
+.h-sky .h-hero__stage .app { border-radius: 1.5rem 1.5rem 0 0; }
+
+@media (max-width: 800px) {
+  .sky__c { opacity: .35; }
+  .h-sky .h-hero__stage { margin-top: 2.5rem; border-radius: 1.5rem 1.5rem 0 0; }
+}
+/* Lower cloud layer: white, so it reads against the blue fade */
+.sky__c--low { background: #fff; filter: blur(2px); }
+
+.sky__c--5 { left: -12%;  top: 62%; width: 48%; height: 130px; opacity: .85; }
+.sky__c--6 { right: -10%; top: 58%; width: 44%; height: 140px; opacity: .8; }
+.sky__c--7 { left: 26%;   top: 74%; width: 38%; height: 110px; opacity: .6; }
+.sky__c--8 { right: 24%;  top: 68%; width: 28%; height: 90px;  opacity: .45; }
+
+/* keep the fade on top so the clouds melt into the blue */
+.sky__fade { z-index: 1; }
