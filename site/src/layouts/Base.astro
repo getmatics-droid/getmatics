@@ -1,6 +1,6 @@
 ---
 // Every page: head tags, JSON-LD, fonts, the design system (public/assets, from the MIT-licensed
-// taste-skill kit) and the light/dark palette. Pages put their own header, main and footer in the slot.
+// taste-skill kit) and the light palette. Pages put their own header, main and footer in the slot.
 import "@fontsource-variable/host-grotesk";
 import "@fontsource-variable/jetbrains-mono";
 import { SITE, INDEXABLE } from "../site";
@@ -61,8 +61,8 @@ const graph = [
     <meta property="og:image" content={share} />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href={SITE.logo} type="image/svg+xml" />
-    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0a1024" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="color-scheme" content="light" />
     <link rel="sitemap" href="/sitemap-index.xml" />
     <script type="application/ld+json" set:html={JSON.stringify({ "@context": "https://schema.org", "@graph": graph })} />
 
@@ -76,9 +76,10 @@ const graph = [
     {fragments.map((f) => <link rel="stylesheet" href={`/assets/ui/${f}/fragment.css`} />)}
     {diagrams && <link rel="stylesheet" href="/assets/diagrams/diagram.css" />}
     <style is:inline>
-      /* getmatics palette from the person's blue-and-white reference design, light by default */
+      /* getmatics palette from the person's blue-and-white reference design, light only for now */
+      :root { color-scheme: light; }
       :root {
-        --p-bg: #ffffff; --p-surface: #f3f7fe; --p-ink: #13203b; --p-muted: #5b6a82;
+        --p-bg: #ffffff; --p-surface: #f3f7fe; --p-ink: #13203b; --p-muted: #48566f;
         --p-accent: #075cf3; --p-accent-ink: #ffffff; --p-action: #075cf3; --p-action-ink: #ffffff;
         --p-inv-bg: #101a39; --p-inv-surface: #1a2650; --p-inv-ink: #ffffff; --p-inv-muted: #a9b4cc;
         --p-inv-accent: #7fb0ff; --p-inv-accent-ink: #101a39; --p-inv-action: #ffffff; --p-inv-action-ink: #101a39;
@@ -91,15 +92,6 @@ const graph = [
       }
       /* the lit ground behind product UI: a pale sky blue */
       html[data-ground="sky"] { --ground-bg: #d6e4fb; --ground-surface: #e7effd; --ground-ink: #101a39; --ground-muted: #4a5a78; --ground-accent: #075cf3; }
-      @media (prefers-color-scheme: dark) {
-        :root {
-          --p-bg: #0a1024; --p-surface: #111a36; --p-ink: #eef2fa; --p-muted: #9aa7c2;
-          --p-accent: #4d8dff; --p-accent-ink: #061024; --p-action: #4d8dff; --p-action-ink: #061024;
-          --p-inv-bg: #16224a; --p-inv-surface: #1f2d5c; --p-inv-ink: #ffffff; --p-inv-muted: #b3bfda;
-          --p-inv-accent: #8fb8ff; --p-inv-accent-ink: #0a1024; --p-inv-action: #ffffff; --p-inv-action-ink: #0a1024;
-        }
-        html[data-ground="sky"] { --ground-bg: #14224a; --ground-surface: #1a2a58; --ground-ink: #e7effd; --ground-muted: #a3b2d4; --ground-accent: #7fb0ff; }
-      }
     </style>
     <slot name="head" />
     <script is:inline>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
