@@ -17,7 +17,7 @@ export const LEGAL = {
   // Country or state whose laws govern the Terms, e.g. "Pakistan" or "Delaware, USA".
   jurisdiction: "Pakistan",
   // Date these texts take effect (update when they change).
-  effective: "17 December 2026",
+  effective: "21 December 2026",
 };
 
 export const LEGAL_MISSING = (["operator", "email", "jurisdiction", "effective"] as const).filter(

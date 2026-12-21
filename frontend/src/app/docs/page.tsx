@@ -223,8 +223,9 @@ export default function Docs() {
           recorded in an audit log.
         </li>
         <li>
-          Data is never sold, used for advertising or used to train AI models. Retention and deletion are described in
-          the <a href="/privacy/">Privacy Policy</a>.
+          Data is never sold or used for advertising, and we don&apos;t train AI models with it. Questions asked inside
+          getmatics are answered by Google&apos;s Gemini API (free tier), where Google may use them to improve its
+          products. Retention and deletion are described in the <a href="/privacy/">Privacy Policy</a>.
         </li>
         <li>All traffic uses HTTPS.</li>
       </ul>

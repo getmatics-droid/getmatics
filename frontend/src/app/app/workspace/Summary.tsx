@@ -145,10 +145,21 @@ export function AskPanel({
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<(AskAnswer & { question: string }) | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [ai, setAi] = useState(false);
 
   useEffect(() => {
     if (autoFocus) input.current?.focus();
   }, [autoFocus]);
+  useEffect(() => {
+    let live = true;
+    api
+      .askStatus(workspaceId)
+      .then((st) => live && setAi(st.ai))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [workspaceId]);
 
   const send = async (text: string) => {
     const question = text.trim();
@@ -226,6 +237,15 @@ export function AskPanel({
         {error && <p className="small bad-text">{error}</p>}
         {answer && !busy && <AnswerView a={answer} onAsk={(t) => { setQ(t); void send(t); }} />}
       </div>
+      {ai && (
+        <p className="xsmall muted ask-privacy">
+          Answers may come from Google Gemini (free tier), which receives your question and this workspace&apos;s figures for
+          the period. Google may use them to improve its products, so don&apos;t type confidential or personal details.{" "}
+          <a href="/privacy/" target="_blank" rel="noopener">
+            Privacy
+          </a>
+        </p>
+      )}
       <div className="ask-deeper xsmall muted">
         <span>For deeper questions, ask Claude or ChatGPT with the getmatics connection.</span>
         <span className="row" style={{ gap: 8 }}>
