@@ -426,6 +426,123 @@ export interface StoreSales {
   warnings: string[];
 }
 
+// ---------- Google Analytics 4 and Search Console (backend integrations/google_web, metrics/web.py) ----------
+
+export type WebProduct = "analytics" | "search_console";
+export type WebSyncState = "importing_history" | "refreshing" | "up_to_date" | "needs_attention" | "needs_reconnect" | "error" | "disconnected";
+
+export interface WebLogin {
+  id: string;
+  product: WebProduct;
+  email: string | null;
+  status: "connected" | "needs_reconnect" | "error" | "disconnected";
+  connected_at: string | null;
+  last_error: string | null;
+  can_manage: boolean;
+}
+
+export interface WebSource {
+  id: string;
+  product: WebProduct;
+  external_id: string;
+  name: string | null;
+  account_name: string | null;
+  currency_code: string | null;
+  time_zone: string | null;
+  login_email: string | null;
+  status: "connected" | "needs_reconnect" | "error" | "disconnected";
+  sync_state: WebSyncState;
+  last_error: string | null;
+  history_months: number;
+  max_history_months: number;
+  history_done: boolean;
+  history_from: string | null;
+  synced_at: string | null;
+  days: number;
+  first_day: string | null;
+  last_day: string | null;
+}
+
+export interface WebSources {
+  workspace_id: string;
+  configured: boolean;
+  can_manage: boolean;
+  logins: WebLogin[];
+  sources: WebSource[];
+}
+
+export interface WebAvailable {
+  login_id: string;
+  email: string | null;
+  items: { id: string; name?: string | null; account_name?: string | null; permission?: string | null; added: boolean }[];
+  error: string | null;
+}
+
+export interface GaTotals {
+  sessions: number;
+  engaged_sessions: number;
+  engagement_rate: number | null;
+  new_users: number;
+  page_views?: number;
+  key_events: number;
+  key_events_per_session: number | null;
+  transactions: number;
+  revenue: number;
+  avg_engagement_seconds_per_session?: number | null;
+  days?: number;
+}
+
+export interface GaRow extends GaTotals {
+  name: string;
+}
+
+export interface GaProperty {
+  name: string;
+  property_id: string;
+  account_name: string | null;
+  currency: string | null;
+  time_zone: string | null;
+  status: string;
+  history_complete: boolean;
+  last_synced_at: string | null;
+  totals: GaTotals;
+  previous: GaTotals;
+  channels: GaRow[];
+  sources: GaRow[];
+  landing_pages: GaRow[];
+  daily?: (GaTotals & { day: string; total_users: number })[];
+}
+
+export interface GscTotals {
+  clicks: number;
+  impressions: number;
+  ctr: number | null;
+  position: number | null;
+  days?: number;
+}
+
+export interface GscSite {
+  name: string;
+  site_url: string;
+  status: string;
+  history_complete: boolean;
+  last_synced_at: string | null;
+  latest_day_with_data: string | null;
+  totals: GscTotals;
+  previous: GscTotals;
+  queries: (GscTotals & { name: string })[];
+  pages: (GscTotals & { name: string })[];
+  daily?: (GscTotals & { day: string })[];
+}
+
+export interface WebsiteSummary {
+  period: { start: string; end: string };
+  previous_period: { start: string; end: string };
+  analytics: { source: string; connected: boolean; properties: GaProperty[] };
+  search: { source: string; connected: boolean; sites: GscSite[] };
+  warnings: string[];
+}
+
 export class NotSignedIn extends Error {}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -629,6 +746,26 @@ export const api = {
     request<StoreSales>(
       `/api/workspaces/${encodeURIComponent(workspaceId)}/sales?start=${start}&end=${end}&products=${products}`,
     ),
+  webSources: (workspaceId: string) => request<WebSources>(`/api/workspaces/${encodeURIComponent(workspaceId)}/web-sources`),
+  webConnectUrl: (workspaceId: string, product: WebProduct) =>
+    `/integrations/google/connect?workspace_id=${encodeURIComponent(workspaceId)}&product=${product}`,
+  webAvailable: (workspaceId: string, product: WebProduct) =>
+    request<WebAvailable[]>(`/api/workspaces/${encodeURIComponent(workspaceId)}/web-sources/available?product=${product}`),
+  addWebSource: (workspaceId: string, body: { product: WebProduct; login_id: string; external_id: string; history_months: number }) =>
+    request<WebSources>(`/api/workspaces/${encodeURIComponent(workspaceId)}/web-sources`, { method: "POST", body: JSON.stringify(body) }),
+  updateWebSource: (workspaceId: string, sourceId: string, history_months: number) =>
+    request<WebSources>(`/api/workspaces/${encodeURIComponent(workspaceId)}/web-sources/${sourceId}`, {
+      method: "PUT",
+      body: JSON.stringify({ history_months }),
+    }),
+  syncWebSource: (workspaceId: string, sourceId: string) =>
+    request<WebSources>(`/api/workspaces/${encodeURIComponent(workspaceId)}/web-sources/${sourceId}/sync`, { method: "POST" }),
+  removeWebSource: (workspaceId: string, sourceId: string) =>
+    request<WebSources>(`/api/workspaces/${encodeURIComponent(workspaceId)}/web-sources/${sourceId}`, { method: "DELETE" }),
+  disconnectWebLogin: (workspaceId: string, loginId: string) =>
+    request<WebSources>(`/api/workspaces/${encodeURIComponent(workspaceId)}/web-sources/logins/${loginId}`, { method: "DELETE" }),
+  website: (workspaceId: string, start: string, end: string, limit = 10) =>
+    request<WebsiteSummary>(`/api/workspaces/${encodeURIComponent(workspaceId)}/website?start=${start}&end=${end}&limit=${limit}`),
 };
 
 // ---------- insights (rule-based; see backend getmatics/metrics/insights.py) ----------

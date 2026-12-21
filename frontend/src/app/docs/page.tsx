@@ -62,6 +62,16 @@ const TOOLS: [string, string, string][] = [
     "Best Shopify products by net sales, units or gross profit, with margin where Shopify has a cost per item.",
   ],
   [
+    "get_website_traffic",
+    "Get website traffic",
+    "Google Analytics 4 traffic for a period: sessions, engagement, new users, key events and GA4 revenue, by channel, source / medium and landing page.",
+  ],
+  [
+    "get_search_performance",
+    "Get search performance",
+    "Organic Google Search performance from Search Console: clicks, impressions, CTR, average position, top queries and top pages.",
+  ],
+  [
     "get_metric_definitions",
     "Get metric definitions",
     "How each metric is defined and calculated, for example ROAS or CTR.",
@@ -88,7 +98,8 @@ export default function Docs() {
           <a href="https://app.getmatics.com/">Create a getmatics account</a>.
         </li>
         <li>
-          Connect Google Ads and choose the ad accounts to import. Connecting a Shopify store is optional. The first
+          Connect Google Ads and choose the ad accounts to import. Connecting a Shopify store, Google Analytics 4 and
+          Search Console is optional. The first
           import takes a few minutes; after that, data refreshes automatically through the day.
         </li>
         <li>

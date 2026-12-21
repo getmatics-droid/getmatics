@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { api, GoogleAdsConnection, ShopifyConnection, SyncStatus, Workspace } from "@/lib/api";
+import { api, GoogleAdsConnection, ShopifyConnection, SyncStatus, WebSources, Workspace } from "@/lib/api";
 import { ago } from "@/lib/format";
 import { handleError, useMe } from "@/lib/session";
 import { AppShell, FullPageLoading, PageHead, Tab, TABS, visibleTabs, workspaceHref } from "@/components/AppShell";
@@ -22,6 +22,7 @@ import { DataSources } from "./DataSources";
 import { ReportsPanel } from "./ReportsPanel";
 import { SettingsView } from "./Settings";
 import { SalesView } from "./Sales";
+import { WebsiteView } from "./Website";
 import { AccountsStep, ConnectStep, ImportStep, RETURN_MESSAGES, skipStoreKey, StoreStep } from "./Setup";
 
 // Old links (?tab=overview / performance) keep working.
@@ -43,7 +44,8 @@ function WorkspacePage() {
   const id = params.get("id");
   const returnedParam = params.get("google_ads_error") ?? params.get("google_ads");
   const shopifyReturned = params.get("shopify_error") ?? params.get("shopify");
-  const requested = params.get("tab") ?? (returnedParam || shopifyReturned ? "data" : "");
+  const webReturned = params.get("google_web");
+  const requested = params.get("tab") ?? (returnedParam || shopifyReturned || webReturned ? "data" : "");
   const urlTab: Tab = (LEGACY[requested] ?? (TABS.some((t) => t.id === requested) ? requested : "dashboard")) as Tab;
   const returned = params.get("google_ads_error") ?? params.get("google_ads");
   const setup = params.get("setup");
@@ -53,6 +55,7 @@ function WorkspacePage() {
   const [conn, setConn] = useState<GoogleAdsConnection | null>(null);
   const [shop, setShop] = useState<ShopifyConnection | null>(null);
   const [shopLoaded, setShopLoaded] = useState(false);
+  const [web, setWeb] = useState<WebSources | null>(null);
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const range = useMemo(() => readRange(params), [params]);
@@ -109,7 +112,19 @@ function WorkspacePage() {
       .then(setShop)
       .catch(() => setShop(null))
       .finally(() => setShopLoaded(true));
+    api
+      .webSources(id)
+      .then(setWeb)
+      .catch(() => setWeb(null));
   }, [id, loadStatus]);
+
+  // While a Google Analytics / Search Console import runs, refresh its state now and then.
+  const webBusy = web?.sources.some((s) => s.sync_state === "importing_history" || s.sync_state === "refreshing") ?? false;
+  useEffect(() => {
+    if (!id || !webBusy) return;
+    const t = setInterval(() => api.webSources(id).then(setWeb).catch(() => undefined), 10000);
+    return () => clearInterval(t);
+  }, [id, webBusy]);
 
   // While a store's history is importing, refresh its state now and then.
   const storeBusy = shop?.stores.some((s) => s.sync_state === "importing_history" || s.sync_state === "refreshing") ?? false;
@@ -210,7 +225,7 @@ function WorkspacePage() {
   const importing = status?.summary.importing ?? false;
   const needsAttention = conn.status === "needs_reconnect" || conn.status === "error" || status?.summary.state === "attention";
   const lastSync = accounts.map((a) => a.last_synced_at).filter(Boolean).sort().reverse()[0] ?? null;
-  const usesRange = tab === "dashboard" || tab === "sales" || tab === "insights" || tab === "campaigns" || tab === "reports";
+  const usesRange = tab === "dashboard" || tab === "sales" || tab === "website" || tab === "insights" || tab === "campaigns" || tab === "reports";
 
   const toolbar = usesRange ? (
     <>
@@ -220,13 +235,19 @@ function WorkspacePage() {
           {storeBusy ? "Importing" : `Updated ${ago(shop.stores.map((s) => s.orders_synced_at).filter(Boolean).sort().reverse()[0] ?? null)}`}
         </span>
       )}
-      {tab !== "sales" && (importing || !(tab === "dashboard" || tab === "campaigns" || tab === "reports" || tab === "insights") || conn.status === "not_connected") && (
+      {tab === "website" && web && web.sources.length > 0 && (
+        <span className="pill-btn pill-static" title="Google Analytics and Search Console refresh every 6 hours">
+          <span className={`live-dot ${web.sources.some((s) => s.status !== "connected") ? "stale" : ""}`} />
+          {webBusy ? "Importing" : `Updated ${ago(web.sources.map((s) => s.synced_at).filter(Boolean).sort().reverse()[0] ?? null)}`}
+        </span>
+      )}
+      {tab !== "sales" && tab !== "website" && (importing || !(tab === "dashboard" || tab === "campaigns" || tab === "reports" || tab === "insights") || conn.status === "not_connected") && (
         <span className="pill-btn pill-static" title={lastSync ? `Last import ${new Date(lastSync).toLocaleString()}` : "Not imported yet"}>
           <span className={`live-dot ${needsAttention ? "stale" : importing ? "" : lastSync ? "" : "off"}`} />
           {importing ? "Importing" : `Updated ${ago(lastSync)}`}
         </span>
       )}
-      {tab !== "sales" && (
+      {tab !== "sales" && tab !== "website" && (
         <AccountFilter
           accounts={accounts.map((a) => ({ id: a.customer_id, name: a.name, currency: a.currency_code }))}
           value={account}
@@ -248,6 +269,7 @@ function WorkspacePage() {
   const SUBTITLE: Partial<Record<Tab, string>> = {
     dashboard: hasStore ? "Your store sales and advertising performance at a glance." : "Your advertising performance at a glance.",
     sales: "Verified sales from your Shopify store, next to your ad spend.",
+    website: "Website traffic from Google Analytics and organic search from Search Console.",
     insights: "What's working, what's not and what to do next.",
     campaigns: advLevel.description,
     reports: "Download reports, track progress and share figures with your team or clients.",
@@ -284,14 +306,14 @@ function WorkspacePage() {
   const connectHref = api.googleAdsConnectUrl(workspace.id);
   const canManage = conn.can_manage;
   const notConnectedNote =
-    tab !== "data" && tab !== "settings" && tab !== "sales" && conn.status === "not_connected" ? (
+    tab !== "data" && tab !== "settings" && tab !== "sales" && tab !== "website" && conn.status === "not_connected" ? (
       <div style={{ marginBottom: 16 }}>
         <NeedsConnectionState href={connectHref} canManage={canManage} />
       </div>
     ) : null;
 
   const reconnectNote =
-    tab !== "data" && conn.status === "needs_reconnect" ? (
+    tab !== "data" && tab !== "website" && conn.status === "needs_reconnect" ? (
       <div style={{ marginBottom: 16 }}>
         <ReconnectState href={connectHref} canManage={canManage} since={lastSync} />
       </div>
@@ -299,7 +321,7 @@ function WorkspacePage() {
 
   // Stale: connected, nothing importing, but the newest import is older than 30 hours.
   const staleNote =
-    tab !== "data" && tab !== "settings" && conn.status === "connected" && !importing && lastSync && Date.now() - new Date(lastSync).getTime() > STALE_AFTER_MS ? (
+    tab !== "data" && tab !== "settings" && tab !== "website" && conn.status === "connected" && !importing && lastSync && Date.now() - new Date(lastSync).getTime() > STALE_AFTER_MS ? (
       <div style={{ marginBottom: 16 }}>
         <StaleState
           lastSynced={lastSync}
@@ -357,6 +379,7 @@ function WorkspacePage() {
           canEditGoals={workspace.capabilities.includes("manage")}
         />
       )}
+      {tab === "website" && <WebsiteView workspaceId={workspace.id} range={range} head={head} canManage={workspace.capabilities.includes("manage")} />}
       {tab === "sales" && <SalesView workspaceId={workspace.id} range={range} head={head} canManage={workspace.capabilities.includes("manage")} />}
       {tab === "insights" && (
         <InsightsView workspaceId={workspace.id} range={range} setRange={setRange} account={account} setAccount={setAccount} head={head} importing={importing} />
@@ -390,6 +413,9 @@ function WorkspacePage() {
           shop={shop}
           setShop={setShop}
           shopifyReturned={shopifyReturned}
+          web={web}
+          setWeb={setWeb}
+          webReturned={webReturned}
         />
       )}
       {tab === "ai" && <AiConnections workspaceId={workspace.id} head={head} />}

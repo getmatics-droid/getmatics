@@ -30,6 +30,7 @@ import { workspaceHref } from "@/components/AppShell";
 import { GoalProgressCard } from "./Goals";
 import { useInsights } from "./Insights";
 import { StoreStrip } from "./Sales";
+import { WebsiteStrip } from "./Website";
 
 type Totals = Record<string, Change>;
 type TrendEnv = Envelope<MetricRow> & { granularity?: string };
@@ -664,6 +665,7 @@ export function Dashboard({
             )}
           </div>
         </div>
+        {!campaign && !account && <WebsiteStrip workspaceId={workspaceId} range={range} />}
         <p className="xsmall muted">
           <IconCursor size={12} style={{ verticalAlign: -2 }} /> Google-reported figures for {fmtDay(range.start, true)} – {fmtDay(range.end, true)}, compared with{" "}
           {fmtDay(prevRange.start, true)} – {fmtDay(prevRange.end, true)} ({daysBetween(range.start, range.end)} days). Conversion value is what Google Ads assigns to conversions, not verified sales. Conversions are counted on the click date.

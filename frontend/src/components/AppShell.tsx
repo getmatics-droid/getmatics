@@ -24,7 +24,7 @@ import {
 } from "./icons";
 import { Popover } from "./Popover";
 import { ADV_LEVELS, AdvLevel, GROUP_LABEL, ModuleGroup, MODULES, Tab, visibleModules } from "@/lib/modules";
-import { IconCart, IconSpark } from "./icons";
+import { IconCart, IconGlobe, IconSpark } from "./icons";
 import { initials } from "./ui";
 
 export type { Tab } from "@/lib/modules";
@@ -32,6 +32,7 @@ export type { Tab } from "@/lib/modules";
 const ICONS: Record<Tab, (p: { size?: number }) => ReactNode> = {
   dashboard: IconDashboard,
   sales: IconCart,
+  website: IconGlobe,
   insights: IconBulb,
   campaigns: IconCampaigns,
   reports: IconReports,
