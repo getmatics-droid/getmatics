@@ -410,6 +410,8 @@ async def test_tools_list_annotations(portal):
         "find_campaigns_and_ads",
         "get_store_sales",
         "get_top_products",
+        "get_website_traffic",
+        "get_search_performance",
         "get_metric_definitions",
     }
     for t in tools.values():

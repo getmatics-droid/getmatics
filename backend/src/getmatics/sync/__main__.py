@@ -8,7 +8,8 @@ python -m getmatics.sync run [--max-minutes 50]
 python -m getmatics.sync loop [--poll-seconds 30]
     Keep running: work the queue as jobs appear (e.g. right after a user picks
     accounts) and plan on schedule; step every connected Shopify store (start or
-    check its bulk export). For docker compose locally.
+    check its bulk export) and every Google Analytics / Search Console source.
+    For docker compose locally.
 
 python -m getmatics.sync plan [--mode manual|intraday|daily|weekly]
     Queue jobs now, without running them.
@@ -29,6 +30,8 @@ from getmatics import demo_data
 from getmatics.config import get_settings
 from getmatics.db import get_engine
 from getmatics.integrations.google_ads.gateway import GoogleAdsRest
+from getmatics.integrations.google_web import sync as web_sync
+from getmatics.integrations.google_web.gateway import GoogleWebRest
 from getmatics.integrations.shopify import sync as shopify_sync
 from getmatics.integrations.shopify.gateway import ShopifyRest
 from getmatics.logging_setup import configure_logging
@@ -53,12 +56,14 @@ async def _run(max_minutes: float) -> None:
     await _refresh_demo_data()
     await planner.plan_due()
     await shopify_sync.run_all(ShopifyRest(get_settings()))
+    await _web_steps(GoogleWebRest(get_settings()), max_minutes * 60 / 5)
     await Worker(GoogleAdsRest(get_settings())).run(max_seconds=max_minutes * 60)
 
 
 async def _loop(poll_seconds: float) -> None:
     worker = Worker(GoogleAdsRest(get_settings()))
     shopify = ShopifyRest(get_settings())
+    web = GoogleWebRest(get_settings())
     log.info("sync loop started", extra={"poll_seconds": poll_seconds})
     last_demo = 0.0
     while True:
@@ -69,10 +74,23 @@ async def _loop(poll_seconds: float) -> None:
             await planner.plan_due()
             # Shopify first: each store takes one short step (start or check an export).
             await shopify_sync.run_all(shopify)
+            # Google Analytics and Search Console: one step per source.
+            await web_sync.run_all(web)
             await worker.run(max_seconds=600)
         except Exception:  # noqa: BLE001 - keep the loop alive (e.g. database restarting)
             log.exception("sync loop iteration failed")
         await asyncio.sleep(poll_seconds)
+
+
+async def _web_steps(gateway: GoogleWebRest, max_seconds: float) -> None:
+    """Google Analytics and Search Console steps until every source is idle (hourly
+    runs have no loop to carry the history import forward)."""
+    stop = time.monotonic() + max_seconds
+    while time.monotonic() < stop:
+        results = await web_sync.run_all(gateway)
+        done = ("idle", "not_connected", "reconnect", "error", "crashed")
+        if all(r in done for r in results.values()):
+            return
 
 
 async def _shopify(max_minutes: float) -> None:
