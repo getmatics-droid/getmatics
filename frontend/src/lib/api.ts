@@ -454,6 +454,8 @@ export interface AskAnswer {
   deeper: string;
   notes: string[];
   remaining_today: number | null;
+}
+
 // ---------- Google Analytics 4 and Search Console (backend integrations/google_web, metrics/web.py) ----------
 
 export type WebProduct = "analytics" | "search_console";
