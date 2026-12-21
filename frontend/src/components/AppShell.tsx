@@ -10,6 +10,7 @@ import {
   IconCampaigns,
   IconCheck,
   IconChat,
+  IconChevronDown,
   IconClose,
   IconDashboard,
   IconDatabase,
@@ -57,6 +58,11 @@ export interface SubNav {
 function NavLinks({ workspace, tab, attention, onPick, collapsed, sub, badges }: { workspace: Workspace; tab?: Tab; attention?: Partial<Record<Tab, boolean>>; onPick?: () => void; collapsed?: boolean; sub?: SubNav; badges?: Partial<Record<Tab, number>> }) {
   const tabs = visibleTabs(workspace);
   const groups = (Object.keys(GROUP_LABEL) as ModuleGroup[]).filter((g) => tabs.some((t) => t.group === g));
+  // Items with sub-pages (Advertising) start collapsed, and open on their own pages.
+  const [advOpen, setAdvOpen] = useState(tab === "campaigns");
+  useEffect(() => {
+    if (tab === "campaigns") setAdvOpen(true);
+  }, [tab]);
   return (
     <>
       {groups.map((g) => (
@@ -87,8 +93,21 @@ function NavLinks({ workspace, tab, attention, onPick, collapsed, sub, badges }:
             .flatMap((link) =>
               link.key === "campaigns" && !collapsed
                 ? [
-                    link,
-                    <div className="subnav" key="adv-sub" role="group" aria-label="Advertising pages">
+                    <div className={`nav-parent ${advOpen ? "open" : ""}`} key="adv-parent">
+                      {link}
+                      <button
+                        type="button"
+                        className="nav-toggle"
+                        onClick={() => setAdvOpen((o) => !o)}
+                        aria-expanded={advOpen}
+                        aria-controls="adv-sub"
+                        aria-label={advOpen ? "Hide Advertising pages" : "Show Advertising pages"}
+                        title={advOpen ? "Hide Advertising pages" : "Show Advertising pages"}
+                      >
+                        <IconChevronDown size={16} />
+                      </button>
+                    </div>,
+                    advOpen && <div className="subnav" id="adv-sub" key="adv-sub" role="group" aria-label="Advertising pages">
                       {ADV_LEVELS.filter((l) => !l.conditional || sub?.available.includes(l.id)).map((l) => (
                         <Link
                           key={l.id}

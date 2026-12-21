@@ -688,7 +688,7 @@ export function InsightsView({
           <section className="card span-6 exec-card">
             <div className="card-head">
               <h2>
-                <IconSpark size={20} style={{ color: "var(--c-growth)" }} /> Executive summary
+                <IconSpark size={20} style={{ color: "var(--accent)" }} /> Executive summary
               </h2>
             </div>
             <div className="card-body stack" style={{ gap: 14 }}>
