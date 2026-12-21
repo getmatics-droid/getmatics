@@ -14,6 +14,12 @@ function line(v: number[], max = 100) {
   const d = "M" + pts.map((p) => p.join(" ")).join(" L");
   return { d, area: `${d} L300 100 L0 100 Z` };
 }
+// hero dashboard trend lines (sample data)
+const conv30p = line([40, 44, 38, 46, 42, 48, 45, 50, 47, 44, 49, 52, 48, 46, 51, 55, 50, 53, 49, 54, 52, 50, 56, 53, 51, 57, 55, 52, 58, 56]);
+const conv30 = line([44, 50, 42, 55, 48, 58, 52, 61, 54, 49, 60, 66, 57, 52, 63, 70, 58, 64, 56, 68, 62, 59, 72, 64, 60, 74, 68, 63, 78, 71]);
+const conv7 = line([52, 64, 58, 72, 61, 76, 70]);
+const spend30 = line([22, 28, 20, 34, 30, 38, 26, 40, 33, 29, 42, 46, 36, 31, 44, 50, 39, 45, 35, 52, 47, 41, 55, 49, 43, 58, 53, 46, 61, 55]);
+const spend7 = line([38, 50, 42, 58, 46, 62, 55]);
 const conic = (parts: [string, number][]) => {
   let at = 0;
   return "conic-gradient(" + parts.map(([c, p]) => `${c} ${at}% ${(at += p)}%`).join(", ") + ")";
@@ -103,7 +109,7 @@ const cursor = `<svg class="dm-cursor" viewBox="0 0 22 22" aria-hidden="true"><p
   description="Sales, advertising, organic growth and profit in one AI workspace. getmatics finds what changed and what is wasting money, and answers your questions in plain English, in the app or in ChatGPT."
   jsonLd={[faqLd]}
 >
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="gm-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#075cf3" stop-opacity=".18" /><stop offset="1" stop-color="#075cf3" stop-opacity="0" /></linearGradient></defs></svg>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="gm-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#075cf3" stop-opacity=".18" /><stop offset="1" stop-color="#075cf3" stop-opacity="0" /></linearGradient><linearGradient id="gm-fill-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#10b981" stop-opacity=".2" /><stop offset="1" stop-color="#10b981" stop-opacity="0" /></linearGradient><linearGradient id="gm-fill-o" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f07845" stop-opacity=".18" /><stop offset="1" stop-color="#f07845" stop-opacity="0" /></linearGradient></defs></svg>
 
   <header class="nav nav--centre">
     <div class="wrap nav__bar">
@@ -138,62 +144,89 @@ const cursor = `<svg class="dm-cursor" viewBox="0 0 22 22" aria-hidden="true"><p
           <div class="hx__btns"><a class="btn btn--primary hx__go" href={app}>Get started free<Fragment set:html={arrow} /></a><a class="btn hx__alt" href="#workspace">See the workspace</a></div>
         </div>
 
-        <div class="hx__stage dm" data-demo="hero" role="img" aria-label="The getmatics dashboard: switching the date range updates sales, spend and orders, and an insight opens with its evidence.">
-          <div class="dash" aria-hidden="true">
-            <div class="dash__nav">
-              <span class="dash__brand"><img src="/icon.svg" alt="" />getmatics</span>
-              <span class="dash__tabs"><span class="is-on">Overview</span><span>Insights</span><span>Advertising</span><span>Reports</span><span>···</span></span>
-              <span class="dash__icons"><i><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" /></svg></i><i><svg viewBox="0 0 16 16"><path d="M4 11V7a4 4 0 0 1 8 0v4l1 1.5H3zM6.5 14h3" /></svg></i></span>
-            </div>
-            <div class="dash__body">
-              <div class="dash__hi">
-                <div><p class="dash__h">Good morning, Sam</p><p class="dash__s">3 insights need your attention today.</p></div>
-                <span class="pill dm-hit" data-range><span data-range-label>Last 30 days</span><svg viewBox="0 0 12 12"><path d="m3 4.5 3 3 3-3" /></svg>
-                  <span class="menu" data-menu><span data-opt="7">Last 7 days</span><span class="is-on" data-opt="30">Last 30 days</span><span>Last 90 days</span></span>
-                </span>
-              </div>
-              <div class="dash__grid">
-                <div class="card dash__main">
-                  <div class="card__h"><b>Sales overview</b><span class="dash__leg"><i></i>This period <i class="prev"></i>Previous</span></div>
-                  <p class="dash__big" data-v='["$48,293","$12,640"]'>$48,293</p>
-                  <p class="dash__delta"><span class="up" data-v='["24.8% vs previous period","9.3% vs previous period"]'>24.8% vs previous period</span></p>
-                  <div class="chart vbars" data-chart>
-                    <div class="vbars__g" data-main>{[[52,40],[61,47],[48,44],[70,52],[66,58],[78,60],[90,64]].map(([a,b]) => <span><i class="prev" style={`height:${b}%`}></i><i style={`height:${a}%`}></i></span>)}</div>
-                    <div class="vbars__g" data-alt>{[[60,55],[48,50],[72,58],[66,61],[80,63],[74,60],[94,66]].map(([a,b]) => <span><i class="prev" style={`height:${b}%`}></i><i style={`height:${a}%`}></i></span>)}</div>
-                  </div>
-                  <div class="chart__x"><span data-v='["Week 1","Mon"]'>Week 1</span><span data-v='["Week 2","Wed"]'>Week 2</span><span data-v='["Week 3","Fri"]'>Week 3</span><span data-v='["Week 4","Sun"]'>Week 4</span></div>
-                </div>
-                <div class="card">
-                  <div class="card__h"><b>Ad spend</b><span class="card__ar">↗</span></div>
-                  <p class="dash__mid" data-v='["$11,709","$2,684"]'>$11,709</p>
-                  <p class="dash__delta"><span class="down" data-v='["6.2%","3.1%"]'>6.2%</span> · <span data-v='["ROAS 2.32×","ROAS 2.51×"]'>ROAS 2.32×</span></p>
-                  <div class="ticks">{Array.from({ length: 28 }, (_, k) => <i class={k === 19 ? "hi" : k === 24 ? "lo" : ""}></i>)}</div>
-                </div>
-                <div class="card">
-                  <div class="card__h"><b>Traffic sources</b><span class="card__ar">↗</span></div>
-                  <p class="dash__mid" data-v='["18,420","4,310"]'>18,420</p>
-                  <p class="dash__delta"><span class="dot dot--a"></span>Organic 61% <span class="dot dot--b"></span>Paid 39%</p>
-                  <div class="split-bar"><i style="width:61%"></i><i style="width:39%"></i></div>
-                </div>
-                <div class="card dash__ins">
-                  <div class="card__h"><b>Top insights</b><span class="card__ar">↗</span></div>
-                  <div class="ins">
-                    <div class="ins__row dm-hit" data-insight><span class="ins__ico">!</span><span><div class="ins__t">$3,473 spent without conversions</div><div class="ins__s">Display, prospecting</div></span><span class="ins__v">$3,473</span></div>
-                    <div class="ins__row"><span class="ins__ico ins__ico--b">↑</span><span><div class="ins__t">Trail 2P tent is selling faster</div><div class="ins__s">Ads limited by budget</div></span><span class="ins__v" style="color:#14845d">+$1.2k</span></div>
-                  </div>
-                </div>
-                <div class="card">
-                  <div class="card__h"><b>Orders</b><span class="card__ar">↗</span></div>
-                  <p class="dash__mid" data-v='["612","158"]'>612</p>
-                  <p class="dash__delta"><span class="up" data-v='["18.2%","6.0%"]'>18.2%</span> · <span data-v='["$78.91 average","$80.00 average"]'>$78.91 average</span></p>
+        <div class="hx__stage dm" data-demo="hero" role="img" aria-label="The getmatics dashboard: the Overview with an intelligence summary, ad KPIs, a performance trend and spend by campaign; the date range changes, the trend switches to spend, and a business question gets an answer.">
+          <div class="ov" aria-hidden="true">
+            <aside class="ov__side">
+              <div class="ov__brand"><img src="/icon.svg" alt="" />getmatics<span class="ov__collapse"></span></div>
+              <div class="ov__ws"><span class="ov__av">NO</span><span><b>Northwind Outdoor</b><small>Business · Owner</small></span><span class="ov__chev">⌃⌄</span></div>
+              <span class="ov__label">Analyse</span>
+              <span class="ov__nav is-on"><svg viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5" rx="1" /><rect x="9" y="2" width="5" height="5" rx="1" /><rect x="2" y="9" width="5" height="5" rx="1" /><rect x="9" y="9" width="5" height="5" rx="1" /></svg>Overview</span>
+              <span class="ov__nav"><svg viewBox="0 0 16 16"><path d="M1.5 2h2l1.6 8h7.4l1.5-5.5H4.3" /><circle cx="6" cy="13" r="1" /><circle cx="12" cy="13" r="1" /></svg>Sales</span>
+              <span class="ov__nav"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" /><path d="M2 8h12M8 2c2 2 2 10 0 12M8 2c-2 2-2 10 0 12" /></svg>Website</span>
+              <span class="ov__nav"><svg viewBox="0 0 16 16"><path d="M8 2a4 4 0 0 0-2 7.5V11h4V9.5A4 4 0 0 0 8 2zM6.5 13.5h3" /></svg>Insights</span>
+              <span class="ov__nav"><svg viewBox="0 0 16 16"><path d="M2 10V6l8-3v10L2 10zM11.5 6.5a2 2 0 0 1 0 3" /></svg>Advertising<i>›</i></span>
+              <span class="ov__nav"><svg viewBox="0 0 16 16"><path d="M3 2h7l3 3v9H3zM6 8h4M6 11h4" /></svg>Reports</span>
+              <span class="ov__label">Connect</span>
+              <span class="ov__nav"><svg viewBox="0 0 16 16"><ellipse cx="8" cy="4" rx="5" ry="2" /><path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2" /></svg>Integrations</span>
+              <span class="ov__nav"><svg viewBox="0 0 16 16"><path d="M3 4h10v7H7l-3 2.5V11H3z" /></svg>AI connections</span>
+              <span class="ov__label">Manage</span>
+              <span class="ov__nav"><svg viewBox="0 0 16 16"><path d="M2 5h12M2 11h12" /><circle cx="6" cy="5" r="1.6" /><circle cx="10" cy="11" r="1.6" /></svg>Settings</span>
+              <div class="ov__askside"><b>Ask getmatics</b><span>Ask about this data in ChatGPT or Claude</span></div>
+              <div class="ov__me"><span class="ov__av">SR</span><span><b>Sam Rivera</b><small>Owner</small></span></div>
+            </aside>
+            <div class="ov__main">
+              <div class="ov__top">
+                <div><span class="ov__crumb">Northwind Outdoor</span><p class="ov__title">Overview</p><p class="ov__sub">Your store sales and advertising performance at a glance.</p></div>
+                <div class="ov__pills">
+                  <span class="opill"><img src="/assets/icons/google-ads.svg" alt="" />Google Ads · <span class="ok">Connected</span></span>
+                  <span class="opill dm-hit" data-range><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2" /><path d="M2 7h12M5 1.5v3M11 1.5v3" /></svg><span data-range-label>Last 30 days</span><svg class="cv" viewBox="0 0 12 12"><path d="m3 4.5 3 3 3-3" /></svg>
+                    <span class="menu" data-menu><span data-opt="7">Last 7 days</span><span class="is-on" data-opt="30">Last 30 days</span><span>Last 90 days</span></span>
+                  </span>
+                  <span class="opill hide-sm">vs. previous period<svg class="cv" viewBox="0 0 12 12"><path d="m3 4.5 3 3 3-3" /></svg></span>
                 </div>
               </div>
-              <div class="drawer" data-drawer>
-                <span class="tag">Worth a look</span>
-                <h4>$3,473 spent without conversions</h4>
-                <p>Display, prospecting took 8% of ad spend in the last 30 days and recorded no conversions.</p>
-                <div class="ev"><div><span>Spend</span><b>$3,473</b></div><div><span>Clicks</span><b>3,041</b></div><div><span>Conversions</span><b>0</b></div><div><span>Store orders from it</span><b>0</b></div></div>
-                <div class="next"><b>Next step:</b> review the placements, or move the budget to Search, brand (ROAS 9.96×).</div>
+
+              <div class="ov__sum">
+                <div class="ov__sumL">
+                  <div class="ov__sumH"><i>✳</i>Intelligence summary</div>
+                  <div class="ov__sumK">Overview · <span data-v='["Last 30 days","Last 7 days"]'>Last 30 days</span></div>
+                  <p class="ov__sumT" data-v='["ROAS 2.32x on $11,709 of spend.","ROAS 2.51x on $2,684 of spend."]'>ROAS 2.32x on $11,709 of spend.</p>
+                  <p class="ov__sumP">Search, brand leads with ROAS 9.96x. Display, prospecting spent <span data-v='["$3,473","$812"]'>$3,473</span> without a conversion. First to check: review that campaign’s placements.</p>
+                </div>
+                <div class="ov__sumR">
+                  <div class="ov__cv"><span>Conversion value</span><b data-v='["$27,160","$6,740"]'>$27,160</b><small>Google-reported</small></div>
+                  <div class="ov__row"><span>Search, brand</span><b>9.96x</b></div>
+                  <div class="ov__row"><span>Needs attention</span><b>2</b></div>
+                </div>
+                <div class="ov__ask"><span class="ask__in" data-ask data-text="Which campaign should I fix first?">Ask a business question</span><span class="ov__try dm-hit" data-go>Try it</span></div>
+                <div class="answer ov__ans" data-answer><b>Display, prospecting.</b> It spent <span data-v='["$3,473 (30% of spend)","$812 (30% of spend)"]'>$3,473 (30% of spend)</span> with no conversions in this period. Search, brand returns 9.96x and was limited by budget on 6 days.</div>
+              </div>
+
+              <p class="ov__sec">Advertising <small>· Google Ads</small></p>
+              <div class="ov__kpis">
+                <div class="okpi okpi--spend"><div class="okpi__h"><i>▭</i>Ad spend<svg viewBox="0 0 60 20"><polyline points="0,14 8,12 16,15 24,9 32,13 40,7 48,10 60,4" /></svg></div><b data-v='["$11,709","$2,684"]'>$11,709</b><span><em class="up" data-v='["11.1%","3.1%"]'>11.1%</em> vs. previous period</span></div>
+                <div class="okpi okpi--cv"><div class="okpi__h"><i>$</i>Conversion value<svg viewBox="0 0 60 20"><polyline points="0,12 8,14 16,9 24,11 32,6 40,10 48,5 60,7" /></svg></div><b data-v='["$27,160","$6,740"]'>$27,160</b><span><em class="up" data-v='["2.9%","4.0%"]'>2.9%</em> vs. previous period</span></div>
+                <div class="okpi okpi--conv"><div class="okpi__h"><i>◎</i>Conversions<svg viewBox="0 0 60 20"><polyline points="0,10 8,13 16,8 24,12 32,9 40,11 48,6 60,8" /></svg></div><b data-v='["1,501","362"]'>1,501</b><span><em class="up" data-v='["3.5%","2.2%"]'>3.5%</em> vs. previous period</span></div>
+                <div class="okpi okpi--roas"><div class="okpi__h"><i>▮</i>ROAS<svg viewBox="0 0 60 20"><polyline points="0,8 8,9 16,7 24,10 32,9 40,12 48,11 60,13" /></svg></div><b data-v='["2.32×","2.51×"]'>2.32×</b><span><em class="down" data-v='["7.6%","0.9%"]'>7.6%</em> vs. previous period</span></div>
+              </div>
+
+              <div class="ov__grid">
+                <div class="obox">
+                  <div class="obox__h"><div><b>Performance trend</b><small data-v='["Last 30 days by day","Last 7 days by day"]'>Last 30 days by day</small></div>
+                    <span class="otabs"><span class="is-on dm-hit" data-tab="conv">Conv. value</span><span class="dm-hit" data-tab="spend">Spend</span><span class="hide-sm">Conversions</span><span class="hide-sm">ROAS</span><span class="hide-md">Clicks</span></span></div>
+                  <p class="obox__big"><b data-trend data-conv='["$27,160","$6,740"]' data-spend='["$11,709","$2,684"]'>$27,160</b><span class="up" data-trend-d data-conv='["2.9%","4.0%"]' data-spend='["11.1%","3.1%"]'>2.9%</span> vs. previous period</p>
+                  <div class="chart otrend" data-chart>
+                    <svg viewBox="0 0 300 100" preserveAspectRatio="none">
+                      <path class="gl" d="M0 25H300M0 50H300M0 75H300" />
+                      <path class="ln ln--prev" d={conv30p.d} data-main data-k="conv" />
+                      <path class="ar" d={conv30.area} data-main data-k="conv" /><path class="ln" d={conv30.d} data-main data-k="conv" />
+                      <path class="ar" d={conv7.area} data-alt data-k="conv" /><path class="ln" d={conv7.d} data-alt data-k="conv" />
+                      <path class="ar ar--s" d={spend30.area} data-main data-k="spend" /><path class="ln ln--s" d={spend30.d} data-main data-k="spend" />
+                      <path class="ar ar--s" d={spend7.area} data-alt data-k="spend" /><path class="ln ln--s" d={spend7.d} data-alt data-k="spend" />
+                    </svg>
+                  </div>
+                  <div class="chart__x"><span data-v='["Nov 21","Dec 15"]'>Nov 21</span><span data-v='["Dec 1","Dec 17"]'>Dec 1</span><span data-v='["Dec 11","Dec 19"]'>Dec 11</span><span>Dec 21</span></div>
+                </div>
+                <div class="obox">
+                  <div class="obox__h"><div><b>Spend by campaign</b><small>Click a campaign to open it</small></div></div>
+                  <div class="odonut"><span class="donut" style="background:conic-gradient(#F07845 0 29.7%, #10B981 29.7% 56.4%, #8B5CF6 56.4% 74.3%, #3979E8 74.3% 91.2%, #c3cad6 91.2% 100%)"></span><span class="odonut__c"><b data-v='["$11.7K","$2.7K"]'>$11.7K</b><small>Total spend</small></span></div>
+                  <div class="legend">
+                    <div><i style="background:#F07845"></i>Display, prospecting<b>29.7%</b></div>
+                    <div><i style="background:#10B981"></i>PMax, all products<b>26.7%</b></div>
+                    <div><i style="background:#8B5CF6"></i>Shopping, tents<b>17.9%</b></div>
+                    <div><i style="background:#3979E8"></i>Search, hiking boots<b>16.9%</b></div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>

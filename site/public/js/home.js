@@ -57,21 +57,33 @@ const swap = (el, i) => {
 };
 const redraw = (box) => { box.classList.remove("draw"); void box.getBoundingClientRect(); box.classList.add("draw"); };
 
-// hero: the date range, then an insight with its evidence
+// hero: the Overview page. Date range, the trend switched to spend, then a business question
 const hero = document.querySelector('[data-demo="hero"]');
-if (hero) demo(hero, async ({ $, $$, click, move, wait }) => {
+if (hero) demo(hero, async ({ $, $$, click, wait, type }) => {
   const range = $("[data-range]"), menu = $("[data-menu]"), chart = $("[data-chart]");
+  const ask = $("[data-ask]"), answer = $("[data-answer]");
+  let ri = 0, metric = "conv";
+  const trend = () => $$("[data-trend], [data-trend-d]").forEach((el) => { el.textContent = JSON.parse(el.dataset[metric])[ri]; });
   const setRange = (i) => {
+    ri = i;
     $$("[data-v]").forEach((el) => swap(el, i));
     $("[data-range-label]").textContent = i ? "Last 7 days" : "Last 30 days";
     menu.querySelectorAll("[data-opt]").forEach((o) => o.classList.toggle("is-on", o.dataset.opt === (i ? "7" : "30")));
     chart.classList.toggle("is-alt", !!i);
+    trend();
+  };
+  const setMetric = (m) => {
+    metric = m;
+    $$("[data-tab]").forEach((t) => t.classList.toggle("is-on", t.dataset.tab === m));
+    chart.classList.toggle("is-spend", m === "spend");
+    trend();
   };
   await click(range); menu.classList.add("is-open"); await wait(500);
-  await click(menu.querySelector('[data-opt="7"]')); menu.classList.remove("is-open"); setRange(1); await wait(2400);
-  const ins = $("[data-insight]"), drawer = $("[data-drawer]");
-  await click(ins); ins.classList.add("is-on"); drawer.classList.add("is-open"); await wait(3800);
-  await move($(".dash__big")); drawer.classList.remove("is-open"); ins.classList.remove("is-on"); await wait(600);
+  await click(menu.querySelector('[data-opt="7"]')); menu.classList.remove("is-open"); setRange(1); await wait(2000);
+  await click($('[data-tab="spend"]')); setMetric("spend"); await wait(2200);
+  await click(ask); await type(ask, ask.dataset.text); await click($("[data-go]")); answer.classList.add("is-on"); await wait(4200);
+  answer.classList.remove("is-on"); ask.textContent = "Ask a business question"; ask.classList.remove("is-typed");
+  await click($('[data-tab="conv"]')); setMetric("conv"); await wait(600);
   await click(range); menu.classList.add("is-open"); await wait(500);
   await click(menu.querySelector('[data-opt="30"]')); menu.classList.remove("is-open"); setRange(0); await wait(2400);
 });
