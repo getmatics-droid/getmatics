@@ -3,7 +3,7 @@
  *
  * Palette matches the marketing site (site/, Dec 2026): navy #101A39 brand, blue #075CF3
  * accent for selection and actions, ink #13203B, pale blue surfaces; dark mode is navy
- * with a #7FB0FF accent. Green stays for "good" (up, connected, money) and red/amber for
+ * neutral charcoal with a light grey accent (person: blue looked wrong in dark). Green stays for "good" (up, connected, money) and red/amber for
  * problems, so the blue accent never reads as success. Inter, 8 px spacing rhythm.
  *
  * Follows the dashboard-design skill (github.com/abdiraimov-otabek/dashboard-design-skill):
@@ -71,46 +71,46 @@
   -webkit-font-smoothing: antialiased;
 }
 
-:root:where([data-theme="dark"]) { --brand: #0a1230;
-    --page: #0a1128;
-    --card: #111a36;
-    --soft: #18233f;
-    --side: #0d1530;
-    --ink: #eef2fb;
-    --ink-2: #c6cfe2;
-    --muted: #93a0bd;
+:root:where([data-theme="dark"]) { --brand: #1e2024;
+    --page: #0f1012;
+    --card: #17181b;
+    --soft: #1f2124;
+    --side: #131416;
+    --ink: #eeeff1;
+    --ink-2: #c9ccd1;
+    --muted: #979ba3;
     --line: rgb(255 255 255 / 0.08);
     --line-strong: rgb(255 255 255 / 0.16);
-    --accent: #7fb0ff;
-    --on-accent: #101a39;
-    --info: #9cc3ff;
+    --accent: #e6e8eb;
+    --on-accent: #121315;
+    --info: #b9bec6;
     --money: #3cc597;
     --up: #3cc597;
     --down: #f87171;
     --warn: #f59e0b;
     --warn-ink: #fbbf24;
-    --tip: #1a2650;
+    --tip: #26282c;
     --shadow-card: 0 0 0 1px rgb(255 255 255 / 0.02);
     --shadow-pop: 0 12px 32px -8px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.08); }
-@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { --brand: #0a1230;
-    --page: #0a1128;
-    --card: #111a36;
-    --soft: #18233f;
-    --side: #0d1530;
-    --ink: #eef2fb;
-    --ink-2: #c6cfe2;
-    --muted: #93a0bd;
+@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { --brand: #1e2024;
+    --page: #0f1012;
+    --card: #17181b;
+    --soft: #1f2124;
+    --side: #131416;
+    --ink: #eeeff1;
+    --ink-2: #c9ccd1;
+    --muted: #979ba3;
     --line: rgb(255 255 255 / 0.08);
     --line-strong: rgb(255 255 255 / 0.16);
-    --accent: #7fb0ff;
-    --on-accent: #101a39;
-    --info: #9cc3ff;
+    --accent: #e6e8eb;
+    --on-accent: #121315;
+    --info: #b9bec6;
     --money: #3cc597;
     --up: #3cc597;
     --down: #f87171;
     --warn: #f59e0b;
     --warn-ink: #fbbf24;
-    --tip: #1a2650;
+    --tip: #26282c;
     --shadow-card: 0 0 0 1px rgb(255 255 255 / 0.02);
     --shadow-pop: 0 12px 32px -8px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.08); } }
 
@@ -917,10 +917,10 @@ table.data thead th { z-index: 1; }
   --s1: #10b981; --s2: #8b5cf6; --s3: #f07845; --s4: #3979e8; --s5: #d99a1e; --s6: #16b8c4;
   --s-other: #b8c2cc;
 }
-:root:where([data-theme="dark"]) { --c-brand: #1a2650;
+:root:where([data-theme="dark"]) { --c-brand: #2a2d32;
     --s1: #10b981; --s2: #8b5cf6; --s3: #e46a38; --s4: #3979e8; --s5: #c88b14; --s6: #13a4af;
     --s-other: #5b6770; }
-@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { --c-brand: #1a2650;
+@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { --c-brand: #2a2d32;
     --s1: #10b981; --s2: #8b5cf6; --s3: #e46a38; --s4: #3979e8; --s5: #c88b14; --s6: #13a4af;
     --s-other: #5b6770; } }
 
@@ -1255,8 +1255,8 @@ table.data tfoot td { background: color-mix(in srgb, var(--accent) 7%, var(--car
 .theme-preview { height: 64px; border-radius: 8px; border: 1px solid var(--line); display: grid; grid-template-columns: 28% 1fr; overflow: hidden; }
 .theme-preview i { display: block; }
 .theme-preview.light { background: #f6f8fc; } .theme-preview.light i:first-child { background: #f3f7fe; } .theme-preview.light i:last-child { margin: 10px; border-radius: 6px; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
-.theme-preview.dark { background: #0a1128; } .theme-preview.dark i:first-child { background: #0d1530; } .theme-preview.dark i:last-child { margin: 10px; border-radius: 6px; background: #111a36; }
-.theme-preview.system { grid-template-columns: 1fr 1fr; } .theme-preview.system i:first-child { background: #f6f8fc; box-shadow: inset 0 0 0 10px #f6f8fc, inset 0 0 0 40px #fff; } .theme-preview.system i:last-child { background: #0a1128; box-shadow: inset 0 0 0 10px #0a1128, inset 0 0 0 40px #111a36; }
+.theme-preview.dark { background: #0f1012; } .theme-preview.dark i:first-child { background: #131416; } .theme-preview.dark i:last-child { margin: 10px; border-radius: 6px; background: #17181b; }
+.theme-preview.system { grid-template-columns: 1fr 1fr; } .theme-preview.system i:first-child { background: #f6f8fc; box-shadow: inset 0 0 0 10px #f6f8fc, inset 0 0 0 40px #fff; } .theme-preview.system i:last-child { background: #0f1012; box-shadow: inset 0 0 0 10px #0f1012, inset 0 0 0 40px #17181b; }
 @media (max-width: 600px) { .theme-choice { grid-template-columns: 1fr; } }
 
 /* ---------- Insights redesign (Dec 2026, from the person's mockup) ---------- */
@@ -1500,3 +1500,13 @@ button.count-card:hover { border-color: color-mix(in srgb, var(--tint) 50%, var(
 .pack .chip, .topic .chip { height: auto; min-height: 22px; white-space: normal; line-height: 1.3; padding-top: 2px; padding-bottom: 2px; }
 .status-row > * { min-width: 0; }
 @media (max-width: 1100px) { .status-row { grid-template-columns: 1fr; gap: 8px; } .status-row.head { display: none; } }
+
+/* Dark mode is neutral: no blue in chrome. */
+:where(:root[data-theme="dark"]) .brand-mark { color: #e6e8eb; }
+:where(:root[data-theme="dark"]) .stat-card.hero { background: linear-gradient(135deg, #34373d 0%, var(--c-brand) 75%); }
+:where(:root[data-theme="dark"]) .hero-hub { background: radial-gradient(circle at 30% 30%, #ffffff, #c9ccd1); color: #121315; }
+@media (prefers-color-scheme: dark) {
+  :where(:root:not([data-theme="light"])) .brand-mark { color: #e6e8eb; }
+  :where(:root:not([data-theme="light"])) .stat-card.hero { background: linear-gradient(135deg, #34373d 0%, var(--c-brand) 75%); }
+  :where(:root:not([data-theme="light"])) .hero-hub { background: radial-gradient(circle at 30% 30%, #ffffff, #c9ccd1); color: #121315; }
+}
