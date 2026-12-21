@@ -38,8 +38,9 @@ from getmatics.tenancy.models import Workspace
 from getmatics.well_known import challenge_response
 
 INSTRUCTIONS = """\
-getmatics answers questions about the user's Google Ads performance and, when a
-Shopify store is connected, the store's sales, from data it has imported for one
+getmatics answers questions about the user's Google Ads performance and, when they
+are connected, the Shopify store's sales, website traffic from Google Analytics 4
+and organic search from Google Search Console, from data it has imported for one
 workspace. All tools are read-only.
 
 - Money is in each account's or store's own currency. When currencies differ,
@@ -56,6 +57,10 @@ workspace. All tools are read-only.
   brought them). Estimated profit = net sales - product cost - Google Ads spend; say
   that other costs are not included. If no store is connected, say so, then answer
   with the closest Google Ads metric and name it correctly.
+- Website traffic (sessions, users, channels, landing pages, GA4 key events) comes
+  from get_website_traffic; organic Google Search clicks, impressions, queries and
+  positions from get_search_performance. GA4 revenue and key events are what the
+  site's tags record, not verified sales; prefer Shopify for sales.
 - Dates are in each account's or store's time zone. Without dates, answers cover the
   last 30 complete days. get_account_overview gives today's date and the dates that
   have data.

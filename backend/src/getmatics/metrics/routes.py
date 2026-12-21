@@ -15,6 +15,8 @@ service functions directly).
   PUT /api/workspaces/{id}/conversion-outcomes      (owners, admins and managers)
   GET /api/workspaces/{id}/sales                    Shopify sales, products, channels,
                                                     total ROAS with Google Ads spend
+  GET /api/workspaces/{id}/website                  Google Analytics traffic and Search
+                                                    Console organic search
   GET /api/metrics/dictionary                       metric definitions
 """
 
@@ -32,7 +34,7 @@ from getmatics import audit
 from getmatics.auth.routes import current_user_id
 from getmatics.db import tenant_session
 from getmatics.integrations import service as integrations
-from getmatics.metrics import goals, sales, service, targets
+from getmatics.metrics import goals, sales, service, targets, web
 from getmatics.metrics import insights as insights_service
 from getmatics.metrics.dictionary import METRICS
 
@@ -398,3 +400,20 @@ async def sales_summary(
         if not await integrations.can_read(s, workspace_id):
             raise HTTPException(404, "Workspace not found")
         return await sales.summary(s, workspace_id, s0, e0, products_limit=products)
+
+
+@router.get("/workspaces/{workspace_id}/website")
+async def website_summary(
+    workspace_id: uuid.UUID,
+    user_id: UserId,
+    start: date | None = None,
+    end: date | None = None,
+    limit: int = Query(default=10, ge=1, le=100),
+):
+    s0, e0 = _default_period(start, end)
+    if s0 > e0 or (e0 - s0).days > 1500:
+        raise HTTPException(422, "Invalid period")
+    async with tenant_session(user_id) as s:
+        if not await integrations.can_read(s, workspace_id):
+            raise HTTPException(404, "Workspace not found")
+        return await web.summary(s, workspace_id, s0, e0, limit=limit)

@@ -158,6 +158,11 @@ class Settings(BaseSettings):
         return self.app_base_url.rstrip("/") + "/integrations/google-ads/callback"
 
     @property
+    def google_web_callback_url(self) -> str:
+        """Google Analytics and Search Console connections return here."""
+        return self.app_base_url.rstrip("/") + "/integrations/google/callback"
+
+    @property
     def google_ads_missing_settings(self) -> list[str]:
         """Names (never values) of the settings Google Ads still needs."""
         return [

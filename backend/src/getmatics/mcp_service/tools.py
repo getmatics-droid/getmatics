@@ -1,4 +1,5 @@
-"""MCP tools: read-only questions about one workspace's Google Ads performance.
+"""MCP tools: read-only questions about one workspace's Google Ads performance, Shopify
+sales, website traffic (Google Analytics 4) and organic search (Search Console).
 
 Every tool calls the shared metrics layer (getmatics.metrics.service) directly, the
 same functions the portal uses, so ChatGPT and the portal always show the same
@@ -30,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from getmatics.db import tenant_session
 from getmatics.integrations import service as integrations_service
-from getmatics.metrics import goals, sales, service
+from getmatics.metrics import goals, sales, service, web
 from getmatics.metrics import insights as insights_service
 from getmatics.metrics.dictionary import METRICS, SORTABLE
 from getmatics.oauth import SCOPE
@@ -147,6 +148,35 @@ async def _run_store(
             raise ToolError(
                 "No Shopify store is connected to this workspace. Connect it in getmatics "
                 "(Integrations) to answer questions about sales, orders and customers."
+            )
+        result = await fn(s, workspace_id, s0, e0)
+    log.info(
+        "mcp tool call",
+        extra={"tool": tool, "ms": round((time.monotonic() - began) * 1000)},
+    )
+    return _clean(result)
+
+
+async def _run_web(
+    tool: str,
+    kind: str,
+    start: date | None,
+    end: date | None,
+    fn: Callable[[AsyncSession, uuid.UUID, date, date], Awaitable[dict[str, Any]]],
+) -> dict[str, Any]:
+    """Website tools: need a Google Analytics property (ga4) or Search Console site
+    (gsc) in the workspace, not a Google Ads account."""
+    user_id, workspace_id = _grant()
+    s0, e0 = _period(start, end)
+    began = time.monotonic()
+    async with tenant_session(user_id) as s:
+        if not await integrations_service.can_read(s, workspace_id):
+            raise ToolError("This workspace is not available any more. Reconnect getmatics.")
+        if not await web.sources(s, workspace_id, kind):
+            name = "Google Analytics 4 property" if kind == "ga4" else "Search Console site"
+            raise ToolError(
+                f"No {name} is connected to this workspace. Add one in getmatics "
+                "(Integrations) to answer questions about it."
             )
         result = await fn(s, workspace_id, s0, e0)
     log.info(
@@ -472,6 +502,86 @@ def register(mcp: MCPServer) -> None:
         return await _run_store("get_top_products", start_date, end_date, fn)
 
     @mcp.tool(
+        name="get_website_traffic",
+        description=(
+            "Website traffic from Google Analytics 4 for a period, compared with the "
+            "previous period of the same length, per GA4 property: sessions, engaged "
+            "sessions and engagement rate, new users, page views, key events (GA4's "
+            "'conversions'), ecommerce transactions and revenue as GA4 records them. Also "
+            "sessions by channel (Organic Search, Paid Search, Direct, ...), top source / "
+            "medium, top landing pages and, optionally, figures per day. Use for traffic, "
+            "visitors, channel mix, landing page and on-site engagement questions."
+        ),
+        title="Get website traffic",
+        annotations=_read_only("Get website traffic"),
+        meta=SECURITY,
+    )
+    async def get_website_traffic(
+        start_date: Annotated[
+            date | None,
+            Field(
+                description="First day (YYYY-MM-DD), in the property's time zone. "
+                "Default: 30 days before end_date."
+            ),
+        ] = None,
+        end_date: EndDate = None,
+        limit: Annotated[
+            int, Field(ge=1, le=50, description="How many sources and landing pages.")
+        ] = 10,
+        include_daily: Annotated[bool, Field(description="Add figures per day.")] = False,
+    ) -> dict[str, Any]:
+        async def fn(s, ws, s0, e0):
+            ga = await web.analytics(s, ws, s0, e0, include_daily=include_daily, limit=limit)
+            return web.envelope(s0, e0) | {
+                "analytics": ga,
+                "warnings": web.warnings(ga, {"sites": []}, e0),
+                "definitions": web.__doc__,
+            }
+
+        return await _run_web("get_website_traffic", "ga4", start_date, end_date, fn)
+
+    @mcp.tool(
+        name="get_search_performance",
+        description=(
+            "Organic Google Search performance from Google Search Console for a period, "
+            "compared with the previous period, per site: clicks, impressions, CTR and "
+            "average position, the top search queries and the top pages (ranked by clicks "
+            "or impressions) and, optionally, figures per day. Use for SEO, organic "
+            "search, keyword ranking and 'what do people search to find us' questions "
+            "(for paid search terms use get_performance_report with search terms)."
+        ),
+        title="Get search performance",
+        annotations=_read_only("Get search performance"),
+        meta=SECURITY,
+    )
+    async def get_search_performance(
+        start_date: Annotated[
+            date | None,
+            Field(
+                description="First day (YYYY-MM-DD), Pacific Time as Search Console uses. "
+                "Default: 30 days before end_date."
+            ),
+        ] = None,
+        end_date: EndDate = None,
+        sort_by: Annotated[
+            Literal["clicks", "impressions"], Field(description="How to rank queries and pages.")
+        ] = "clicks",
+        limit: Annotated[int, Field(ge=1, le=50, description="How many queries and pages.")] = 10,
+        include_daily: Annotated[bool, Field(description="Add figures per day.")] = False,
+    ) -> dict[str, Any]:
+        async def fn(s, ws, s0, e0):
+            gsc = await web.search(
+                s, ws, s0, e0, include_daily=include_daily, limit=limit, sort=sort_by
+            )
+            return web.envelope(s0, e0) | {
+                "search": gsc,
+                "warnings": web.warnings({"properties": []}, gsc, e0),
+                "definitions": web.__doc__,
+            }
+
+        return await _run_web("get_search_performance", "gsc", start_date, end_date, fn)
+
+    @mcp.tool(
         name="get_metric_definitions",
         description="How each metric is defined and calculated (for example ROAS or CTR).",
         title="Get metric definitions",
@@ -487,4 +597,5 @@ def register(mcp: MCPServer) -> None:
             ],
             "source": service.SOURCE,
             "store_definitions": sales.__doc__,
+            "website_definitions": web.__doc__,
         }
