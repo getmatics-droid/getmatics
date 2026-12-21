@@ -82,7 +82,7 @@ function TopInsights({ workspaceId, insights }: { workspaceId: string; insights:
     <section className="card" style={{ height: "100%" }}>
       <div className="card-head">
         <h2>
-          <IconSpark size={18} style={{ color: "var(--c-growth)" }} /> Top insights
+          <IconSpark size={18} style={{ color: "var(--accent)" }} /> Top insights
         </h2>
         <Link className="small" href={href}>
           See all insights <IconArrowRight size={14} style={{ verticalAlign: -2 }} />

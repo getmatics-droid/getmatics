@@ -131,7 +131,7 @@ async function exportPng(root: HTMLElement, title: string, name: string) {
   ctx.scale(scale, scale);
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, width, height);
-  ctx.fillStyle = "#142D26";
+  ctx.fillStyle = "#101A39";
   ctx.font = "600 15px Inter, system-ui, sans-serif";
   ctx.fillText(title, pad, pad + 8);
   let y = titleH;
@@ -157,8 +157,8 @@ function exportPdf(root: HTMLElement, title: string, subtitle: string | undefine
   const w = window.open("", "_blank", "width=900,height=700");
   if (!w) return;
   w.document.write(`<!doctype html><html><head><title>${esc(title)}</title><style>
-    body{font-family:Inter,system-ui,sans-serif;color:#1c2530;margin:32px}
-    h1{font-size:18px;color:#142D26;margin:0 0 4px} p{color:#64748b;font-size:12px;margin:0 0 16px}
+    body{font-family:Inter,system-ui,sans-serif;color:#13203b;margin:32px}
+    h1{font-size:18px;color:#101A39;margin:0 0 4px} p{color:#64748b;font-size:12px;margin:0 0 16px}
     svg{display:block;margin:8px 0;max-width:100%} table{border-collapse:collapse;margin-top:16px;font-size:11px;width:100%}
     th,td{border-bottom:1px solid #e5e7eb;padding:5px 8px;text-align:left} td{font-variant-numeric:tabular-nums}
     .donut-legend{list-style:none;padding:0;font-size:12px} .donut-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}

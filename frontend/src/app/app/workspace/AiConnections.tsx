@@ -127,7 +127,7 @@ export function AiConnections({ workspaceId, head }: { workspaceId: string; head
         <section className="hero-banner ai">
           <div className="grow">
             <h2 className="hero-title">
-              Your <span style={{ color: "var(--c-growth)" }}>AI</span> business analyst
+              Your <span style={{ color: "var(--accent)" }}>AI</span> business analyst
             </h2>
             <p className="ink-2">
               Ask ChatGPT or Claude about your advertising and get answers backed by this workspace&apos;s data. Read-only: the AI can never change your campaigns.
