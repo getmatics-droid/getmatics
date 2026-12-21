@@ -10,7 +10,7 @@
 
 import type { Capability, Workspace } from "./api";
 
-export type Tab = "dashboard" | "sales" | "insights" | "campaigns" | "reports" | "data" | "ai" | "settings";
+export type Tab = "dashboard" | "sales" | "website" | "insights" | "campaigns" | "reports" | "data" | "ai" | "settings";
 export type ModuleGroup = "analyse" | "connect" | "manage";
 export type SourceId = "google_ads" | "meta_ads" | "tiktok_ads" | "shopify" | "woocommerce" | "ga4" | "search_console" | "crm" | "finance";
 
@@ -35,6 +35,7 @@ export interface ModuleDef {
 export const MODULES: ModuleDef[] = [
   { id: "dashboard", label: "Overview", group: "analyse", source: "google_ads", description: "Key figures, trend, goals and what needs attention." },
   { id: "sales", label: "Sales", group: "analyse", source: "shopify", description: "Store sales, products, customers and profit from Shopify." },
+  { id: "website", label: "Website", group: "analyse", requires: "website", source: "ga4", description: "Website traffic from Google Analytics and organic search from Search Console." },
   { id: "insights", label: "Insights", group: "analyse", source: "google_ads", description: "What is working, what to fix and answers to common questions." },
   { id: "campaigns", label: "Advertising", group: "analyse", source: "google_ads", description: "Campaigns, ad groups, ads, keywords and search terms." },
   { id: "reports", label: "Reports", group: "analyse", source: "google_ads", description: "Download any report as CSV." },
@@ -76,11 +77,17 @@ export const SOURCES: SourceDef[] = [
   { id: "tiktok_ads", name: "TikTok Ads", category: "ads", status: "planned", provides: "TikTok ad spend and results." },
   { id: "shopify", name: "Shopify", category: "commerce", status: "available", provides: "Verified sales, orders, refunds and customers. Needed for revenue and profit." },
   { id: "woocommerce", name: "WooCommerce", category: "commerce", status: "planned", provides: "Orders and refunds from WooCommerce stores." },
-  { id: "ga4", name: "Google Analytics 4", category: "analytics", status: "planned", provides: "Website traffic and on-site behaviour." },
-  { id: "search_console", name: "Search Console", category: "analytics", status: "planned", provides: "Organic search clicks, impressions and queries." },
+  { id: "ga4", name: "Google Analytics 4", category: "analytics", status: "available", provides: "Website sessions, channels, landing pages and key events." },
+  { id: "search_console", name: "Search Console", category: "analytics", status: "available", provides: "Organic Google Search clicks, impressions, queries and positions." },
   { id: "crm", name: "CRM or manual outcomes", category: "crm", status: "planned", provides: "Qualified leads, meetings and closed deals." },
   { id: "finance", name: "Accounting", category: "crm", status: "planned", provides: "Costs and margins for profit reporting." },
 ];
+
+/** The sources as this person sees them: Google Analytics and Search Console stay
+ * "planned" where they are switched off on the server (before Google verifies them). */
+export function sourcesFor(webEnabled: boolean): SourceDef[] {
+  return webEnabled ? SOURCES : SOURCES.map((s) => (s.id === "ga4" || s.id === "search_console" ? { ...s, status: "planned" as const } : s));
+}
 
 /**
  * Advertising sub-pages (URL ?tab=campaigns&level=...). Products and asset groups only

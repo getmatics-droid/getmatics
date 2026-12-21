@@ -88,8 +88,10 @@ Also set, outside the server:
 - WorkOS (Production environment): redirect URI
   `https://app.getmatics.com/auth/callback`, sign-in page on the app domain, email +
   password allowed (needed for the ChatGPT reviewer login).
-- Google OAuth client: redirect URI
-  `https://app.getmatics.com/integrations/google-ads/callback`; authorised domain
+- Google OAuth client: redirect URIs
+  `https://app.getmatics.com/integrations/google-ads/callback` and
+  `https://app.getmatics.com/integrations/google/callback` (Google Analytics and
+  Search Console, see docs/google-analytics-search-console.md); authorised domain
   `getmatics.com`; homepage `https://getmatics.com/`, privacy policy
   `https://getmatics.com/privacy/`.
 

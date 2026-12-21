@@ -7,6 +7,7 @@
 //   DEMO=ready node dev/demo-server.mjs                  # starts with imported data
 //   DEMO=ready DEMO_SHOPIFY=1 node dev/demo-server.mjs   # ... plus a connected Shopify store
 //   (DEMO_SHOPIFY=importing: the store's history is still importing)
+//   DEMO=ready DEMO_WEB=1 node dev/demo-server.mjs       # ... plus Google Analytics and Search Console
 //   open http://localhost:4000
 //
 // Development only. Nothing here is used by the real app.
@@ -656,6 +657,115 @@ function targetsForInsights(ws, currency) {
   };
 }
 
+// ---------- Google Analytics 4 and Search Console (DEMO_WEB=1) ----------
+
+const WEB_DEMO = process.env.DEMO_WEB ?? "";
+const WEB_DAILY = []; // { date, sessions, engaged, newUsers, totalUsers, keyEvents, tx, revenue, views, engSec, clicks, impressions, posSum }
+{
+  let sd = 23;
+  const r = () => ((sd = (sd * 16807) % 2147483647) - 1) / 2147483646;
+  for (let i = HISTORY_DAYS; i >= 0; i--) {
+    const date = addDays(iso(today), -i);
+    const dow = new Date(date + "T00:00:00Z").getUTCDay();
+    const weekly = [0.82, 1.04, 1.08, 1.05, 1.02, 0.97, 0.86][dow];
+    const growth = 0.8 + 0.28 * ((HISTORY_DAYS - i) / HISTORY_DAYS);
+    const sessions = Math.round(1850 * weekly * growth * (0.88 + r() * 0.24));
+    const engaged = Math.round(sessions * (0.56 + r() * 0.08));
+    const tx = Math.round(sessions * (0.016 + r() * 0.004));
+    const impressions = Math.round(21000 * weekly * growth * (0.9 + r() * 0.2));
+    const clicks = Math.round(impressions * (0.041 + r() * 0.008));
+    WEB_DAILY.push({
+      date, sessions, engaged, newUsers: Math.round(sessions * 0.64), totalUsers: Math.round(sessions * 0.82),
+      keyEvents: Math.round(sessions * 0.034), tx, revenue: Math.round(tx * 131 * 100) / 100, views: Math.round(sessions * 3.1),
+      engSec: sessions * (68 + r() * 14), clicks, impressions, posSum: impressions * (11.5 - 2.2 * ((HISTORY_DAYS - i) / HISTORY_DAYS) + r()),
+    });
+  }
+}
+const GA_CHANNELS = [["Organic Search", "google / organic", 0.34], ["Paid Search", "google / cpc", 0.27], ["Direct", "(direct) / (none)", 0.17], ["Email", "klaviyo / email", 0.09], ["Organic Social", "instagram.com / referral", 0.07], ["Referral", "outdoorgearlab.com / referral", 0.04], ["Paid Social", "facebook / paid", 0.02]];
+const GA_PAGES = [["/", 0.31], ["/collections/hiking-boots", 0.16], ["/products/trailblazer-hiking-boots", 0.12], ["/collections/tents", 0.09], ["/blog/how-to-choose-a-backpacking-tent", 0.08], ["/products/ridge-down-jacket", 0.06], ["/collections/sale", 0.05], ["/products/merino-trail-socks", 0.04], ["/blog/best-hiking-trails-colorado", 0.03], ["/pages/size-guide", 0.02]];
+const GSC_QUERIES = [["northwind outdoor", 0.22, 0.04, 1.2], ["waterproof hiking boots", 0.09, 0.08, 6.4], ["best backpacking tent 2 person", 0.07, 0.07, 8.1], ["merino hiking socks", 0.06, 0.05, 5.3], ["down jacket men", 0.05, 0.12, 14.6], ["lightweight hiking boots women", 0.04, 0.05, 7.9], ["how to choose a backpacking tent", 0.04, 0.06, 4.2], ["trekking poles", 0.03, 0.06, 12.3], ["packable rain jacket", 0.03, 0.07, 10.8], ["camping mug titanium", 0.02, 0.02, 6.6]];
+const GSC_PAGES = [["https://northwind-outdoor.com/", 0.27, 0.06, 3.1], ["https://northwind-outdoor.com/collections/hiking-boots", 0.18, 0.15, 7.4], ["https://northwind-outdoor.com/blog/how-to-choose-a-backpacking-tent", 0.13, 0.12, 5.2], ["https://northwind-outdoor.com/products/trailblazer-hiking-boots", 0.1, 0.07, 6.9], ["https://northwind-outdoor.com/collections/tents", 0.08, 0.1, 9.3], ["https://northwind-outdoor.com/products/ridge-down-jacket", 0.06, 0.09, 13.1], ["https://northwind-outdoor.com/blog/best-hiking-trails-colorado", 0.05, 0.14, 8.8], ["https://northwind-outdoor.com/products/merino-trail-socks", 0.04, 0.05, 5.6]];
+
+function webOut(ws) {
+  const on = ((WEB_DEMO && WEB_DEMO !== "off") || state.webConnected?.[ws]) && state.workspaces[ws];
+  const synced = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+  const first = WEB_DAILY[0].date;
+  const last = WEB_DAILY[WEB_DAILY.length - 1].date;
+  const src = (product, id, name, extra) => ({
+    id: `${product}-1`, product, external_id: id, name, account_name: null, currency_code: null, time_zone: null,
+    login_email: "owner@northwind-outdoor.com", status: "connected", sync_state: "up_to_date", last_error: null,
+    history_months: 12, max_history_months: product === "analytics" ? 48 : 16, history_done: true, history_from: first,
+    synced_at: synced, days: WEB_DAILY.length, first_day: first, last_day: last, ...extra,
+  });
+  return {
+    workspace_id: ws, enabled: process.env.DEMO_WEB !== "off", configured: true, can_manage: true,
+    logins: on ? [
+      { id: "ga-login", product: "analytics", email: "owner@northwind-outdoor.com", status: "connected", connected_at: synced, last_error: null, can_manage: true },
+      { id: "sc-login", product: "search_console", email: "owner@northwind-outdoor.com", status: "connected", connected_at: synced, last_error: null, can_manage: true },
+    ] : [],
+    sources: on ? [
+      src("analytics", "318274551", "Northwind Outdoor – GA4", { account_name: "Northwind Outdoor", currency_code: "USD", time_zone: "America/New_York" }),
+      src("search_console", "sc-domain:northwind-outdoor.com", "northwind-outdoor.com", { time_zone: "America/Los_Angeles", last_day: addDays(last, -2) }),
+    ] : [],
+  };
+}
+
+function websiteOut(ws, q) {
+  const yesterday = addDays(iso(today), -1);
+  const end = q.end ?? yesterday;
+  const start = q.start ?? addDays(end, -29);
+  const days = Math.round((Date.parse(end) - Date.parse(start)) / DAY) + 1;
+  const ps = addDays(start, -days);
+  const pe = addDays(start, -1);
+  const limit = Number(q.limit ?? 10);
+  const on = webOut(ws).sources.length > 0;
+  const gscLast = addDays(iso(today), -3);
+  const rows = (a, b, gsc = false) => WEB_DAILY.filter((d) => d.date >= a && d.date <= b && (!gsc || d.date <= gscLast));
+  const sum = (list, k) => list.reduce((x, d) => x + d[k], 0);
+  const r2 = (v, n = 4) => Math.round(v * 10 ** n) / 10 ** n;
+  const gaTot = (list) => {
+    const s = sum(list, "sessions");
+    return { sessions: s, engaged_sessions: sum(list, "engaged"), engagement_rate: s ? r2(sum(list, "engaged") / s) : null, new_users: sum(list, "newUsers"), page_views: sum(list, "views"), key_events: sum(list, "keyEvents"), key_events_per_session: s ? r2(sum(list, "keyEvents") / s) : null, transactions: sum(list, "tx"), revenue: r2(sum(list, "revenue"), 2), avg_engagement_seconds_per_session: s ? r2(sum(list, "engSec") / s, 1) : null, days: list.length };
+  };
+  const gscTot = (list) => {
+    const c = sum(list, "clicks");
+    const i = sum(list, "impressions");
+    return { clicks: c, impressions: i, ctr: i ? r2(c / i) : null, position: i ? r2(sum(list, "posSum") / i, 1) : null, days: list.length };
+  };
+  const cur = rows(start, end);
+  const t = gaTot(cur);
+  const g = gscTot(rows(start, end, true));
+  const gaRow = (name, share, er = 0.6) => ({ name, sessions: Math.round(t.sessions * share), engaged_sessions: Math.round(t.sessions * share * er), engagement_rate: er, new_users: Math.round(t.new_users * share), key_events: Math.round(t.key_events * share), key_events_per_session: t.key_events_per_session, transactions: Math.round(t.transactions * share), revenue: r2(t.revenue * share, 2) });
+  const gscRow = ([name, share, iShare, pos]) => { const c = Math.round(g.clicks * share); const i = Math.round(g.impressions * iShare); return { name, clicks: c, impressions: i, ctr: i ? r2(c / i) : null, position: pos }; };
+  return {
+    period: { start, end },
+    previous_period: { start: ps, end: pe },
+    analytics: {
+      source: "Google Analytics 4 (as reported by the property)",
+      connected: on,
+      properties: on ? [{
+        name: "Northwind Outdoor – GA4", property_id: "318274551", account_name: "Northwind Outdoor", currency: "USD", time_zone: "America/New_York", status: "connected", history_complete: true, imported_from: WEB_DAILY[0].date, last_synced_at: new Date().toISOString(),
+        totals: t, previous: gaTot(rows(ps, pe)),
+        channels: GA_CHANNELS.map(([ch, , sh], i) => gaRow(ch, sh, [0.63, 0.58, 0.55, 0.66, 0.41, 0.6, 0.38][i])),
+        sources: GA_CHANNELS.slice(0, limit).map(([, sm, sh]) => gaRow(sm, sh)),
+        landing_pages: GA_PAGES.slice(0, limit).map(([pg, sh], i) => gaRow(pg, sh, [0.52, 0.64, 0.71, 0.6, 0.77, 0.66, 0.49, 0.58, 0.81, 0.69][i])),
+        daily: cur.map((d) => ({ day: d.date, sessions: d.sessions, engaged_sessions: d.engaged, total_users: d.totalUsers, new_users: d.newUsers, key_events: d.keyEvents, transactions: d.tx, revenue: d.revenue, engagement_rate: r2(d.engaged / d.sessions) })),
+      }] : [],
+    },
+    search: {
+      source: "Google Search Console (Google web search results)",
+      connected: on,
+      sites: on ? [{
+        name: "northwind-outdoor.com", site_url: "sc-domain:northwind-outdoor.com", status: "connected", history_complete: true, imported_from: WEB_DAILY[0].date, last_synced_at: new Date().toISOString(), latest_day_with_data: gscLast,
+        totals: g, previous: gscTot(rows(ps, pe, true)),
+        queries: GSC_QUERIES.slice(0, limit).map(gscRow), pages: GSC_PAGES.slice(0, limit).map(gscRow),
+        daily: rows(start, end, true).map((d) => ({ day: d.date, clicks: d.clicks, impressions: d.impressions, ctr: r2(d.clicks / d.impressions), position: r2(d.posSum / d.impressions, 1) })),
+      }] : [],
+    },
+    warnings: on && end > gscLast ? [`northwind-outdoor.com: Search Console has data up to ${gscLast} (it is usually 2-3 days behind); later days are missing, not zero.`] : [],
+  };
+}
+
 // ---------- Shopify (DEMO_SHOPIFY=1 | importing) ----------
 
 const SHOP_PRODUCTS = [
@@ -1093,6 +1203,9 @@ async function api(req, res, url) {
   }
   if (rest === "/shopify" || rest.startsWith("/shopify/")) return json(res, shopifyOut(ws));
   if (rest === "/sales") return json(res, salesOut(ws, q));
+  if (rest === "/website") return json(res, websiteOut(ws, q));
+  if (rest === "/web-sources/available") return json(res, [{ login_id: "ga-login", email: "owner@northwind-outdoor.com", error: null, items: [{ id: "318274551", name: "Northwind Outdoor – GA4", account_name: "Northwind Outdoor", added: true }, { id: "402118870", name: "Northwind Blog", account_name: "Northwind Outdoor", added: false }] }]);
+  if (rest === "/web-sources" || rest.startsWith("/web-sources/")) return json(res, webOut(ws));
   if (rest === "/google-ads/refresh") {
     state.conns[ws].accounts_refreshed_at = new Date().toISOString();
     return json(res, connOut(ws));
@@ -1202,6 +1315,12 @@ createServer(async (req, res) => {
         return redirect(res, `/app/workspace/?id=${ws}&setup=google&shopify=connected`);
       }
       return redirect(res, `/app/workspace/?id=${ws}&tab=data&shopify_error=not_set_up#shopify`);
+    }
+    if (url.pathname === "/integrations/google/connect") {
+      const ws = url.searchParams.get("workspace_id");
+      const product = url.searchParams.get("product");
+      state.webConnected = { ...(state.webConnected ?? {}), [ws]: true };
+      return redirect(res, `/app/workspace/?id=${ws}&tab=data&google_web=${product}:connected#${product}`);
     }
     if (url.pathname === "/integrations/google-ads/connect") {
       const ws = url.searchParams.get("workspace_id");
