@@ -2354,6 +2354,14 @@ def _questions(ctx: _Ctx, camps, alerts, recs) -> list[dict[str, Any]]:
 
 
 def build(inp: dict[str, Any]) -> dict[str, Any]:
+    from getmatics.metrics import summary
+
+    result = _build(inp)
+    result["summaries"] = summary.build(inp, result, _Fmt)
+    return result
+
+
+def _build(inp: dict[str, Any]) -> dict[str, Any]:
     connected = inp.get("connected") or []
     sources = [
         {"id": k, "name": v["name"], "connected": k in connected, "hint": v["hint"]}

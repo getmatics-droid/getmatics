@@ -13,6 +13,7 @@ from sqlalchemy import text
 
 from getmatics import __version__
 from getmatics.app_service.api import router as api_router
+from getmatics.ask import router as ask_router
 from getmatics.auth.routes import router as auth_router
 from getmatics.auth.workos import IdentityProvider, WorkOSAuthKit
 from getmatics.config import Environment, get_settings
@@ -146,6 +147,7 @@ def create_app(
     app.include_router(ai_connections_router)
     app.include_router(team_router)
     app.include_router(portfolio_router)
+    app.include_router(ask_router)
 
     portal = settings.portal_path
     if (portal / "index.html").is_file():

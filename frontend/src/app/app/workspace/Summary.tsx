@@ -1,0 +1,289 @@
+"use client";
+
+/*
+ * Intelligence summary: one short, page-specific read of the period (Overview = the
+ * whole business, Advertising = Google Ads, Sales = Shopify), with "Ask a business
+ * question" underneath.
+ *
+ * Summaries come from the insights rules (metrics/summary.py), so they use the same
+ * numbers and wording as Insights. Questions are answered in the app from this
+ * workspace's data (Gemini when the server has a key, otherwise the built-in answers);
+ * deeper questions go to Claude or ChatGPT through the getmatics connection.
+ */
+
+import Link from "next/link";
+import { FormEvent, useEffect, useId, useRef, useState } from "react";
+import { api, AskAnswer, Insights, PageSummary, SummaryPage } from "@/lib/api";
+import { fmtDay } from "@/lib/format";
+import { handleError } from "@/lib/session";
+import { IconArrowRight, IconClose, IconExternal, IconInfo, IconSend, IconSpark } from "@/components/icons";
+import { Range, rangeLabel } from "@/components/RangePicker";
+import { workspaceHref } from "@/components/AppShell";
+import type { Tab } from "@/lib/modules";
+import { useInsights } from "./Insights";
+
+const PAGE_LABEL: Record<SummaryPage, string> = { overview: "Overview", advertising: "Advertising", sales: "Sales" };
+
+const EXAMPLES: Record<SummaryPage, string[]> = {
+  overview: ["What needs my attention this week?", "How did this month compare with last month?"],
+  advertising: ["Which campaigns are wasting money?", "Which keywords should I investigate?"],
+  sales: ["What are my best-selling products?", "What is my average order value?"],
+};
+
+/** Loads insights itself unless the page already has them. */
+export function IntelligenceSummary({
+  workspaceId,
+  page,
+  range,
+  account = "",
+  insights,
+}: {
+  workspaceId: string;
+  page: SummaryPage;
+  range: Range;
+  account?: string;
+  insights?: Insights | null;
+}) {
+  const own = useInsights(workspaceId, range, account, 0, insights !== undefined);
+  const data = insights !== undefined ? insights : own.data;
+  const s = data?.summaries?.[page] ?? null;
+  const [asking, setAsking] = useState(false);
+
+  if (insights === undefined && own.error && !data) return null; // the page shows its own errors
+  return (
+    <section className={`card intel ${s ? `tone-${s.tone}` : ""}`} aria-labelledby={`intel-${page}`}>
+      <div className="intel-grid">
+        <div className="intel-main">
+          <div className="intel-head">
+            <span className="intel-icon" aria-hidden="true">
+              <IconSpark size={18} />
+            </span>
+            <h2 id={`intel-${page}`}>Intelligence summary</h2>
+          </div>
+          <div className="intel-kicker">
+            {PAGE_LABEL[page]} · {rangeLabel(range)}
+          </div>
+          {!s ? (
+            <div className="intel-skeleton" aria-busy="true" aria-label="Loading the summary">
+              <span />
+              <span />
+              <span />
+            </div>
+          ) : (
+            <>
+              <p className="intel-headline">{s.headline}</p>
+              {s.body && <p className="intel-body">{s.body}</p>}
+              {s.notes.length > 0 && (
+                <p className="intel-note xsmall muted">
+                  <IconInfo size={13} /> {s.notes[0]}
+                </p>
+              )}
+              {s.status === "needs_source" && s.action && (
+                <Link className="btn btn-secondary btn-sm" href={workspaceHref(workspaceId, s.action.tab as Tab)}>
+                  Open Integrations <IconArrowRight size={14} />
+                </Link>
+              )}
+            </>
+          )}
+        </div>
+        {s && (s.highlight || s.rows.length > 0) && (
+          <div className="intel-side">
+            {s.highlight && (
+              <div className={`intel-highlight tone-${s.highlight.tone ?? s.tone}`}>
+                <span className="intel-highlight-label">{s.highlight.label}</span>
+                <span className="intel-highlight-value tabular">{s.highlight.value}</span>
+                <span className="intel-highlight-note">{s.highlight.note}</span>
+              </div>
+            )}
+            {s.rows.length > 0 && (
+              <ul className="intel-rows">
+                {s.rows.map((r) => (
+                  <li key={r.label}>
+                    <Link href={workspaceHref(workspaceId, r.tab as Tab)}>
+                      <span className="truncate">{r.label}</span>
+                      <strong className="tabular">{r.value}</strong>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
+      {asking ? (
+        <AskPanel workspaceId={workspaceId} page={page} range={range} account={account} onClose={() => setAsking(false)} />
+      ) : (
+        <div className="intel-ask">
+          <span>Ask a business question</span>
+          <button className="btn btn-primary btn-sm" onClick={() => setAsking(true)}>
+            Try it
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function AskPanel({
+  workspaceId,
+  page,
+  range,
+  account = "",
+  onClose,
+  autoFocus = true,
+}: {
+  workspaceId: string;
+  page: SummaryPage | "insights";
+  range: Range;
+  account?: string;
+  onClose?: () => void;
+  autoFocus?: boolean;
+}) {
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [answer, setAnswer] = useState<(AskAnswer & { question: string }) | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (autoFocus) input.current?.focus();
+  }, [autoFocus]);
+
+  const send = async (text: string) => {
+    const question = text.trim();
+    if (question.length < 2 || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const a = await api.ask(workspaceId, {
+        question,
+        page: page === "insights" ? "insights" : page,
+        start: range.start,
+        end: range.end,
+        account: account ? [account] : undefined,
+      });
+      setAnswer({ ...a, question });
+    } catch (err) {
+      setError(handleError(err, "Could not answer the question."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void send(q);
+  };
+  const openChatGpt = () => {
+    const text = (answer?.question ?? q).trim();
+    window.open(`https://chatgpt.com/?q=${encodeURIComponent(text)}`, "_blank", "noopener");
+  };
+  const examples = page === "insights" ? EXAMPLES.advertising : EXAMPLES[page];
+
+  return (
+    <div className="ask-panel">
+      <form className="ask-panel-form" onSubmit={submit}>
+        <label className="sr-only" htmlFor={id}>
+          Your business question
+        </label>
+        <input
+          id={id}
+          ref={input}
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder={`e.g. ${examples[0]}`}
+          maxLength={500}
+          disabled={busy}
+        />
+        <button className="btn btn-primary icon-btn" disabled={busy || q.trim().length < 2} aria-label="Ask" title="Ask">
+          <IconSend size={16} />
+        </button>
+        {onClose && (
+          <button type="button" className="btn btn-ghost icon-btn" onClick={onClose} aria-label="Close" title="Close">
+            <IconClose size={16} />
+          </button>
+        )}
+      </form>
+      {!answer && !busy && !error && (
+        <div className="ask-examples">
+          {examples.map((e) => (
+            <button
+              key={e}
+              type="button"
+              className="chip"
+              onClick={() => {
+                setQ(e);
+                void send(e);
+              }}
+            >
+              {e}
+            </button>
+          ))}
+        </div>
+      )}
+      <div aria-live="polite">
+        {busy && <p className="small muted ask-thinking">Reading this workspace&apos;s data…</p>}
+        {error && <p className="small bad-text">{error}</p>}
+        {answer && !busy && <AnswerView a={answer} onAsk={(t) => { setQ(t); void send(t); }} />}
+      </div>
+      <div className="ask-deeper xsmall muted">
+        <span>For deeper questions, ask Claude or ChatGPT with the getmatics connection.</span>
+        <span className="row" style={{ gap: 8 }}>
+          <Link href={workspaceHref(workspaceId, "ai")}>Connect Claude</Link>
+          <button type="button" className="link-btn" onClick={openChatGpt}>
+            Open in ChatGPT <IconExternal size={12} />
+          </button>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function AnswerView({ a, onAsk }: { a: AskAnswer & { question: string }; onAsk: (q: string) => void }) {
+  const period = a.period ? `${fmtDay(a.period.start)} – ${fmtDay(a.period.end, true)}` : null;
+  return (
+    <div className="ask-answer">
+      <div className="ask-q small muted">{a.question}</div>
+      {a.answer ? (
+        <>
+          <p className="ask-a">{a.answer}</p>
+          {a.details.length > 0 && (
+            <ul className="ask-details">
+              {a.details.slice(0, 4).map((d) => (
+                <li key={d.label}>
+                  <span className="muted">{d.label}</span> <strong className="tabular">{d.value}</strong>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="xsmall muted">
+            {a.source === "ai" ? "AI answer from this workspace's figures" : `Built-in answer to “${a.matched_question}”`}
+            {period ? ` · ${period}` : ""}
+            {a.source === "ai" ? " · Check important figures on the page." : ""}
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="ask-a">
+            getmatics can&apos;t answer that here yet. Try one of these, or ask Claude or ChatGPT with the getmatics connection for a deeper look.
+          </p>
+          <div className="ask-examples">
+            {[...a.related.map((r) => r.question), ...(a.suggestions ?? [])]
+              .filter((x, i, all) => all.indexOf(x) === i)
+              .slice(0, 4)
+              .map((x) => (
+                <button key={x} type="button" className="chip" onClick={() => onAsk(x)}>
+                  {x}
+                </button>
+              ))}
+          </div>
+        </>
+      )}
+      {a.notes.map((n) => (
+        <div key={n} className="xsmall muted">
+          {n}
+        </div>
+      ))}
+    </div>
+  );
+}

@@ -19,6 +19,7 @@ import { Range } from "@/components/RangePicker";
 import type { MetricDef } from "@/lib/metrics";
 import { Note } from "@/components/ui";
 import { ErrorState, LoadingState } from "@/components/states";
+import { IntelligenceSummary } from "./Summary";
 import { workspaceHref } from "@/components/AppShell";
 
 const REVENUE = "var(--c-revenue)";
@@ -401,6 +402,7 @@ export function SalesView({
     <>
       {head}
       <div className="stack">
+        <IntelligenceSummary workspaceId={workspaceId} page="sales" range={shown} />
         {data.warnings.map((w) => {
           const cut = w.search(/[,;] /);
           const title = cut < 0 ? w : w.slice(0, cut);

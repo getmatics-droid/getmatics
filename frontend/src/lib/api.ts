@@ -426,6 +426,34 @@ export interface StoreSales {
   warnings: string[];
 }
 
+export type SummaryPage = "overview" | "advertising" | "sales";
+
+/** A page's intelligence summary (metrics/summary.py): rule-based, no model call. */
+export interface PageSummary {
+  page: SummaryPage;
+  status: "ok" | "no_data" | "needs_source" | "mixed_currency";
+  tone: "bad" | "warn" | "good" | "neutral";
+  headline: string;
+  body: string;
+  highlight: { label: string; value: string; note: string; tone?: PageSummary["tone"] } | null;
+  rows: { label: string; value: string; tab: string }[];
+  notes: string[];
+  action: { tab: string } | null;
+}
+
+export interface AskAnswer {
+  source: "ai" | "built_in" | "none";
+  answer: string | null;
+  matched_question?: string;
+  details: { label: string; value: string; change?: number | null }[];
+  related: { question: string; answer: string }[];
+  suggestions?: string[];
+  period: { start: string; end: string } | null;
+  deeper: string;
+  notes: string[];
+  remaining_today: number | null;
+}
+
 export class NotSignedIn extends Error {}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -591,6 +619,10 @@ export const api = {
       `/api/workspaces/${encodeURIComponent(workspaceId)}/metrics/${path}?${q}`,
     );
   },
+  ask: (workspaceId: string, body: { question: string; page: string; start?: string; end?: string; account?: string[] }) =>
+    request<AskAnswer>(`/api/workspaces/${encodeURIComponent(workspaceId)}/ask`, { method: "POST", body: JSON.stringify(body) }),
+  askStatus: (workspaceId: string) =>
+    request<{ ai: boolean; remaining_today: number | null; deeper: string }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/ask`),
   targets: (workspaceId: string) =>
     request<Targets>(`/api/workspaces/${encodeURIComponent(workspaceId)}/targets`),
   goalProgress: (workspaceId: string) =>
@@ -833,6 +865,7 @@ export interface Insights {
   };
   recommendations: Recommendation[];
   questions: InsightQuestion[];
+  summaries?: Record<SummaryPage, PageSummary>;
   sources: { id: string; name: string; connected: boolean; hint: string }[];
   rules: string[];
   data_quality: DataQuality;

@@ -86,6 +86,16 @@ class Settings(BaseSettings):
     # How often changed orders are fetched once the history is in.
     shopify_order_refresh_minutes: int = Field(default=30, ge=5)
 
+    # In-app "Ask a business question" (Gemini API, Google AI Studio key). Empty: the
+    # app answers only from its built-in questions and points to Claude and ChatGPT.
+    # On the free tier Google may use prompts to improve its products; only
+    # aggregated workspace figures are sent (no customer details).
+    gemini_api_key: SecretStr = SecretStr("")
+    gemini_model: str = "gemini-3.1-flash-lite"
+    gemini_api_base_url: str = "https://generativelanguage.googleapis.com"
+    # Questions sent to Gemini per workspace per day (keeps inside free-tier limits).
+    ask_daily_limit_per_workspace: int = Field(default=30, ge=0)
+
     # Fernet key(s) that encrypt Google refresh tokens at rest. Comma-separated: the
     # first one encrypts, all of them decrypt (for key rotation). Generate with:
     #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
@@ -191,6 +201,10 @@ class Settings(BaseSettings):
         if not self.credentials_encryption_key.get_secret_value().strip():
             missing.append("CREDENTIALS_ENCRYPTION_KEY")
         return missing
+
+    @property
+    def gemini_configured(self) -> bool:
+        return bool(self.gemini_api_key.get_secret_value().strip())
 
     @property
     def shopify_configured(self) -> bool:

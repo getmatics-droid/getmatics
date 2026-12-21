@@ -32,7 +32,6 @@ import {
   IconInfo,
   IconLock,
   IconSearch,
-  IconSend,
   IconSpark,
   IconTarget,
   IconTrend,
@@ -43,6 +42,7 @@ import { Chip, Note, Tone } from "@/components/ui";
 import { ChartCard, Donut, LineChart, Slice } from "@/components/viz";
 import { ErrorState, LoadingState } from "@/components/states";
 import { workspaceHref } from "@/components/AppShell";
+import { AskPanel } from "./Summary";
 
 export const SEVERITY_TONE: Record<Severity, Tone> = {
   critical: "bad",
@@ -64,13 +64,14 @@ export const SEVERITY_LABEL: Record<Severity, string> = {
 
 const SEV_ORDER: Severity[] = ["critical", "warning", "opportunity", "info", "good", "none"];
 
-export function useInsights(workspaceId: string, range: Range, account: string, reload = 0) {
+export function useInsights(workspaceId: string, range: Range, account: string, reload = 0, skip = false) {
   const [data, setData] = useState<Insights | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const latest = useRef("");
   const key = `${range.start}|${range.end}|${account}|${reload}`;
   useEffect(() => {
+    if (skip) return;
     latest.current = key;
     setLoading(true);
     api
@@ -82,7 +83,7 @@ export function useInsights(workspaceId: string, range: Range, account: string, 
       })
       .catch((err) => latest.current === key && setError(handleError(err, "Could not load insights.")))
       .finally(() => latest.current === key && setLoading(false));
-  }, [workspaceId, key, range.start, range.end, account]);
+  }, [workspaceId, key, range.start, range.end, account, skip]);
   return { data, loading, error };
 }
 
@@ -448,41 +449,19 @@ function QuestionItem({ q, sources, open, onToggle }: { q: InsightQuestion; sour
   );
 }
 
-function AskBar() {
-  const [q, setQ] = useState("");
-  const [sent, setSent] = useState(false);
-  const ask = async () => {
-    const text = q.trim();
-    if (!text) return;
-    await navigator.clipboard?.writeText(text).catch(() => undefined);
-    setSent(true);
-    setTimeout(() => setSent(false), 3000);
-    window.open(`https://chatgpt.com/?q=${encodeURIComponent(text)}`, "_blank", "noopener");
-  };
+function AskBar({ workspaceId, range, account }: { workspaceId: string; range: Range; account: string }) {
   return (
-    <section className="card ask-strip">
-      <span className="ask-strip-icon">
-        <IconSpark size={22} />
-      </span>
-      <div className="ask-strip-text">
-        <h2>Ask Get Matics</h2>
-        <span className="small muted">{sent ? "Question copied and ChatGPT opened in a new tab." : "Explore your data in plain English, in ChatGPT."}</span>
+    <section className="card ask-strip" style={{ display: "grid", gap: 12 }}>
+      <div className="row" style={{ gap: 14 }}>
+        <span className="ask-strip-icon">
+          <IconSpark size={22} />
+        </span>
+        <div className="ask-strip-text">
+          <h2>Ask a business question</h2>
+          <span className="small muted">Answered here from this workspace&apos;s data, for the period above.</span>
+        </div>
       </div>
-      <form
-        className="ask-strip-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void ask();
-        }}
-      >
-        <label className="sr-only" htmlFor="insights-ask">
-          Your question
-        </label>
-        <input id="insights-ask" value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. Which keywords should I investigate?" maxLength={500} />
-        <button className="btn btn-primary icon-btn" disabled={!q.trim()} aria-label="Ask in ChatGPT" title="Ask in ChatGPT">
-          <IconSend size={16} />
-        </button>
-      </form>
+      <AskPanel workspaceId={workspaceId} page="insights" range={range} account={account} autoFocus={false} />
     </section>
   );
 }
@@ -873,7 +852,7 @@ export function InsightsView({
           </section>
         </div>
 
-        <AskBar />
+        <AskBar workspaceId={workspaceId} range={range} account={account} />
 
         <div className="grid-12">
           <div className="span-6">

@@ -929,9 +929,9 @@ function compareTotals(ws, q, start, end, ps, pe) {
   return Object.fromEntries(KEYS.map((k) => [k, change(cur[k], prevRows.length ? prev[k] : null)]));
 }
 
-function runInsights(inputs) {
+function runInsights(inputs, module = "getmatics.metrics.insights") {
   return new Promise((resolve, reject) => {
-    const p = spawn("uv", ["run", "--quiet", "python", "-m", "getmatics.metrics.insights"], { cwd: BACKEND });
+    const p = spawn("uv", ["run", "--quiet", "python", "-m", module], { cwd: BACKEND });
     let out = "";
     let err = "";
     p.stdout.on("data", (d) => (out += d));
@@ -1148,6 +1148,18 @@ async function api(req, res, url) {
     const a = state.workspaces[ws].demo.alerts;
     const mk = (severity, n) => Array.from({ length: n }, (_, i) => ({ id: `${severity}${i}`, severity, title: "Demo alert" }));
     return json(res, { alerts: [...mk("critical", a.critical), ...mk("warning", a.warning)] });
+  }
+  // In-app questions: the real matcher (and Gemini, when GEMINI_API_KEY is set in the
+  // environment) on the same demo figures.
+  if (rest === "/ask" && req.method === "GET") return json(res, { ai: Boolean(process.env.GEMINI_API_KEY), remaining_today: process.env.GEMINI_API_KEY ? 30 : null, deeper: "" });
+  if (rest === "/ask" && req.method === "POST") {
+    const b = await body(req);
+    const iq = { ...q, start: b.start, end: b.end, account: b.account?.[0] };
+    try {
+      return json(res, await runInsights({ inputs: insightInputs(ws, iq), question: b.question, page: b.page }, "getmatics.ask"));
+    } catch (err) {
+      return json(res, { detail: `Questions need the backend's Python environment: ${err.message}` }, 501);
+    }
   }
   if (rest === "/metrics/insights") {
     try {
