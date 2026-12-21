@@ -428,3 +428,23 @@ async def test_mcp_tools_explain_missing_sources(client):
         b = await call_tool(c, tok["access_token"], "get_search_performance")
     assert a["isError"] is True and "Google Analytics 4 property" in a["content"][0]["text"]
     assert b["isError"] is True and "Search Console site" in b["content"][0]["text"]
+
+
+@pytest.mark.usefixtures("database")
+async def test_switched_off_except_for_listed_people(client, web, monkeypatch):
+    """Before Google verifies the scopes, only listed people (for the demo video) may
+    reach the consent screen; everyone else does not see the feature."""
+    ws = await _new_workspace(client)  # signs in as owner@example.com
+    settings = get_settings()
+    monkeypatch.setattr(settings, "google_web_access", "")
+    assert (await client.get(f"/api/workspaces/{ws}/web-sources")).json()["enabled"] is False
+    r = await client.get(
+        "/integrations/google/connect", params={"workspace_id": ws, "product": "analytics"}
+    )
+    assert r.status_code == 404
+    r = await client.get(f"/api/workspaces/{ws}/web-sources/available?product=analytics")
+    assert r.status_code == 404
+    monkeypatch.setattr(settings, "google_web_access", "someone@example.com, Owner@Example.com")
+    assert (await client.get(f"/api/workspaces/{ws}/web-sources")).json()["enabled"] is True
+    r = await _connect(client, web, ws, "analytics")
+    assert "analytics%3Aconnected" in r.headers["location"]

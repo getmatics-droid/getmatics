@@ -35,7 +35,7 @@ export interface ModuleDef {
 export const MODULES: ModuleDef[] = [
   { id: "dashboard", label: "Overview", group: "analyse", source: "google_ads", description: "Key figures, trend, goals and what needs attention." },
   { id: "sales", label: "Sales", group: "analyse", source: "shopify", description: "Store sales, products, customers and profit from Shopify." },
-  { id: "website", label: "Website", group: "analyse", source: "ga4", description: "Website traffic from Google Analytics and organic search from Search Console." },
+  { id: "website", label: "Website", group: "analyse", requires: "website", source: "ga4", description: "Website traffic from Google Analytics and organic search from Search Console." },
   { id: "insights", label: "Insights", group: "analyse", source: "google_ads", description: "What is working, what to fix and answers to common questions." },
   { id: "campaigns", label: "Advertising", group: "analyse", source: "google_ads", description: "Campaigns, ad groups, ads, keywords and search terms." },
   { id: "reports", label: "Reports", group: "analyse", source: "google_ads", description: "Download any report as CSV." },
@@ -82,6 +82,12 @@ export const SOURCES: SourceDef[] = [
   { id: "crm", name: "CRM or manual outcomes", category: "crm", status: "planned", provides: "Qualified leads, meetings and closed deals." },
   { id: "finance", name: "Accounting", category: "crm", status: "planned", provides: "Costs and margins for profit reporting." },
 ];
+
+/** The sources as this person sees them: Google Analytics and Search Console stay
+ * "planned" where they are switched off on the server (before Google verifies them). */
+export function sourcesFor(webEnabled: boolean): SourceDef[] {
+  return webEnabled ? SOURCES : SOURCES.map((s) => (s.id === "ga4" || s.id === "search_console" ? { ...s, status: "planned" as const } : s));
+}
 
 /**
  * Advertising sub-pages (URL ?tab=campaigns&level=...). Products and asset groups only

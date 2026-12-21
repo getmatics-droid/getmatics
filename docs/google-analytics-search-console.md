@@ -56,8 +56,20 @@ Claude through the MCP tools `get_website_traffic` and `get_search_performance`.
    with the scope), add a property, open the Website tab; the same for Search
    Console.
 
-No new server settings are needed: the feature uses `GOOGLE_OAUTH_CLIENT_ID`,
-`GOOGLE_OAUTH_CLIENT_SECRET` and `CREDENTIALS_ENCRYPTION_KEY`. Deploy as usual with
+## Switching it on: `GOOGLE_WEB_ACCESS`
+
+Google asks live apps not to send users to unverified scopes. So the feature is off
+by default and is switched on per person with `GOOGLE_WEB_ACCESS` in the server's
+`.env`:
+
+- empty (default): off for everyone (no Website tab, no Connect buttons; the connect
+  and add endpoints answer 404)
+- `you@example.com,other@example.com`: only these getmatics sign-in emails (staging
+  inside the production app, for testing and the verification demo video)
+- `all`: everyone (set this once Google has approved both scopes)
+
+It also uses `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` and
+`CREDENTIALS_ENCRYPTION_KEY`. Deploy as usual with
 `docker compose -f deploy/prod/compose.yml up -d --build` (migration 0015 runs first,
 and the `sync` service restarts with the new step).
 

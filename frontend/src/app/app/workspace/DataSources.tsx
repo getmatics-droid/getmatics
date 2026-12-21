@@ -16,7 +16,7 @@ import { Popover } from "@/components/Popover";
 import { presetRange } from "@/components/RangePicker";
 import { METRICS } from "@/lib/metrics";
 import { Chip, Note, Progress, Tone } from "@/components/ui";
-import { CATEGORY_LABEL, SourceCategory, SOURCES } from "@/lib/modules";
+import { CATEGORY_LABEL, SourceCategory, sourcesFor } from "@/lib/modules";
 import { AccountPicker } from "./AccountPicker";
 import { ServerSetupNote } from "./Setup";
 import { SHOPIFY_STATE, ShopifyCard, ShopifySection } from "./Shopify";
@@ -443,8 +443,9 @@ export function DataSources({
     api.sales(workspaceId, isoDay(start), isoDay(new Date()), 1).then(setStoreSales).catch(() => setStoreSales(null));
   }, [workspaceId, hasStore, testOrdersKey]);
   const shopState = hasStore ? SHOPIFY_STATE[shop!.stores[0].sync_state] : null;
-  const gaSources = web?.sources.filter((s) => s.product === "analytics") ?? [];
-  const scSources = web?.sources.filter((s) => s.product === "search_console") ?? [];
+  const webOn = web?.enabled ? web.sources : [];
+  const gaSources = webOn.filter((s) => s.product === "analytics");
+  const scSources = webOn.filter((s) => s.product === "search_console");
   const [site, setSite] = useState<WebsiteSummary | null>(null);
   const webKey = web?.sources.map((s) => `${s.id}:${s.days}`).join(",") ?? "";
   useEffect(() => {
@@ -532,7 +533,7 @@ export function DataSources({
                     ]}
                   />
                 )}
-                {(gaSources.length === 0 || scSources.length === 0) && hasStore && (
+                {web?.enabled && (gaSources.length === 0 || scSources.length === 0) && hasStore && (
                   <a className="connected-empty small muted" href={gaSources.length === 0 ? "#analytics" : "#search_console"}>
                     <IconPlus size={20} />
                     <span>
@@ -550,14 +551,15 @@ export function DataSources({
             shopify={shopState ? { label: shopState[0], tone: shopState[1], connected: shop!.stores.some((x) => x.status === "connected") } : null}
             ga4={webState(gaSources)}
             searchConsole={webState(scSources)}
+            webEnabled={!!web?.enabled}
           />
         </div>
 
         {shop && <ShopifySection workspaceId={workspaceId} shop={shop} setShop={setShop} busy={busy} act={act} returned={shopifyReturned} />}
 
-        {web && <GoogleWebSections workspaceId={workspaceId} web={web} setWeb={setWeb} busy={busy} act={act} returned={webReturned} />}
+        {web?.enabled && <GoogleWebSections workspaceId={workspaceId} web={web} setWeb={setWeb} busy={busy} act={act} returned={webReturned} />}
 
-        <IntegrationCatalog />
+        <IntegrationCatalog webEnabled={!!web?.enabled} />
 
         <h2 className="section-title" id="google-ads">
           Google Ads connection
@@ -710,7 +712,7 @@ function ConnectBanner() {
       </span>
       <div className="grow">
         <h2>Connect your tools</h2>
-        <p className="ink-2">Bring your ads, store, analytics and SEO data together in one place. Google Ads, Shopify, Google Analytics and Search Console work today; the others are on the way.</p>
+        <p className="ink-2">Bring your ads, store, analytics and SEO data together in one place. Google Ads and Shopify work today, with Google Analytics and Search Console next; the others are on the way.</p>
       </div>
       <div className="hero-art" aria-hidden="true">
         <span className="hero-tile t1">
@@ -857,6 +859,7 @@ function IntegrationHealth({
   shopify,
   ga4,
   searchConsole,
+  webEnabled,
 }: {
   googleLabel: string;
   googleTone: Tone;
@@ -864,6 +867,7 @@ function IntegrationHealth({
   shopify: { label: string; tone: Tone; connected: boolean } | null;
   ga4: { label: string; tone: Tone; connected: boolean } | null;
   searchConsole: { label: string; tone: Tone; connected: boolean } | null;
+  webEnabled: boolean;
 }) {
   const other: Record<string, { state: { label: string; tone: Tone; connected: boolean } | null; anchor: string }> = {
     shopify: { state: shopify, anchor: "#shopify" },
@@ -871,6 +875,7 @@ function IntegrationHealth({
     search_console: { state: searchConsole, anchor: "#search_console" },
   };
   // Planned sources can't be connected yet, so they don't count towards the total.
+  const SOURCES = sourcesFor(webEnabled);
   const total = SOURCES.filter((s) => s.status !== "planned").length;
   const n = (connected ? 1 : 0) + Object.values(other).filter((o) => o.state?.connected).length;
   const r = 52;
@@ -904,7 +909,7 @@ function IntegrationHealth({
               <span className="grow truncate">{src.name}</span>
               {src.id === "google_ads" ? (
                 <Chip tone={googleTone}>{googleLabel}</Chip>
-              ) : other[src.id] ? (
+              ) : other[src.id] && (src.status !== "planned" || other[src.id].state) ? (
                 other[src.id].state ? (
                   <Chip tone={other[src.id].state!.tone}>{other[src.id].state!.label}</Chip>
                 ) : (
@@ -938,10 +943,10 @@ const CAT_COLOR: Record<SourceCategory, string> = {
 };
 
 /** Every planned source, filterable by category. Planned ones are labelled and have no buttons. */
-function IntegrationCatalog() {
+function IntegrationCatalog({ webEnabled }: { webEnabled: boolean }) {
   const [cat, setCat] = useState<SourceCategory | "all">("all");
   const cats = Object.keys(CATEGORY_LABEL) as SourceCategory[];
-  const items = SOURCES.filter((s) => s.status === "planned" && (cat === "all" || s.category === cat));
+  const items = sourcesFor(webEnabled).filter((s) => s.status === "planned" && (cat === "all" || s.category === cat));
   return (
     <section className="card">
       <div className="card-head" style={{ flexWrap: "wrap", gap: 10 }}>

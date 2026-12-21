@@ -2,7 +2,9 @@
 export type Role = "owner" | "admin" | "member";
 /** Effective role in one workspace. */
 export type WorkspaceRole = "owner" | "admin" | "manager" | "analyst" | "viewer" | "client_viewer";
-export type Capability = "read" | "export" | "ai" | "view_integrations" | "view_team" | "manage" | "invite";
+export type Capability = "read" | "export" | "ai" | "view_integrations" | "view_team" | "manage" | "invite"
+  /** Added in the portal when Google Analytics / Search Console are switched on for this person. */
+  | "website";
 export type AccountType = "business" | "agency";
 export type BusinessModel = "ecommerce" | "lead_generation" | "local" | "saas" | "other";
 
@@ -465,6 +467,8 @@ export interface WebSource {
 
 export interface WebSources {
   workspace_id: string;
+  /** False: switched off for this person on this server (until Google verifies the scopes). */
+  enabled: boolean;
   configured: boolean;
   can_manage: boolean;
   logins: WebLogin[];

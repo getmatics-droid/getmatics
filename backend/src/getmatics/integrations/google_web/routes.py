@@ -59,6 +59,24 @@ def get_gateway(request: Request) -> GoogleWebGateway:
 Gateway = Annotated[GoogleWebGateway, Depends(get_gateway)]
 
 
+async def _allowed(user_id: uuid.UUID) -> bool:
+    """Google Analytics / Search Console are switched on for this person (see
+    Settings.google_web_access)."""
+    from sqlalchemy import select
+
+    from getmatics.db import system_session
+    from getmatics.tenancy.models import User
+
+    async with system_session() as s:
+        email = await s.scalar(select(User.email).where(User.id == user_id))
+    return get_settings().google_web_allowed(email)
+
+
+async def _require_allowed(user_id: uuid.UUID) -> None:
+    if not await _allowed(user_id):
+        raise HTTPException(404, "Not available")
+
+
 def _page(workspace_id: uuid.UUID | str, **params: str) -> str:
     return "/app/workspace/?" + urlencode({"id": str(workspace_id), "tab": "data", **params})
 
@@ -69,6 +87,7 @@ def _page(workspace_id: uuid.UUID | str, **params: str) -> str:
 @oauth_router.get("/connect")
 async def connect(workspace_id: uuid.UUID, product: Product, user_id: UserId, gateway: Gateway):
     settings = get_settings()
+    await _require_allowed(user_id)
     if settings.google_ads_missing_settings:
         raise HTTPException(503, "Google sign-in is not configured on this server.")
     try:
@@ -132,6 +151,7 @@ async def callback(
 
     if error or not code:
         return done("cancelled")
+    await _require_allowed(user_id)
     try:
         grant = await gateway.exchange_code(code)
     except GoogleError:
@@ -194,6 +214,9 @@ class SourceOut(BaseModel):
 
 class WebSourcesOut(BaseModel):
     workspace_id: uuid.UUID
+    # False: switched off for this person on this server (GOOGLE_WEB_ACCESS); the portal
+    # hides Google Analytics and Search Console.
+    enabled: bool = True
     configured: bool
     can_manage: bool
     logins: list[LoginOut]
@@ -244,6 +267,7 @@ async def get_sources(workspace_id: uuid.UUID, user_id: UserId):
     internal = permissions.can(role, "view_integrations")
     return WebSourcesOut(
         workspace_id=workspace_id,
+        enabled=await _allowed(user_id),
         configured=not get_settings().google_ads_missing_settings,
         can_manage=manage,
         logins=[
@@ -303,11 +327,14 @@ async def _act(user_id: uuid.UUID, fn):
 
 @api_router.get("/available", response_model=list[AvailableLogin])
 async def available(workspace_id: uuid.UUID, product: Product, user_id: UserId, gateway: Gateway):
+    await _require_allowed(user_id)
     return await _act(user_id, lambda s: service.available(s, gateway, workspace_id, product))
 
 
 @api_router.post("", response_model=WebSourcesOut)
 async def add_source(workspace_id: uuid.UUID, body: SourceIn, user_id: UserId, gateway: Gateway):
+    await _require_allowed(user_id)
+
     async def fn(s):
         await service.add_source(
             s,

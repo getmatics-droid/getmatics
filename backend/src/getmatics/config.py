@@ -72,6 +72,13 @@ class Settings(BaseSettings):
     # stops for the day at this number (raise it after moving to Basic access).
     google_ads_daily_operation_limit: int = Field(default=2880, ge=1)
 
+    # Who may connect Google Analytics and Search Console. Their scopes need Google's
+    # verification; until it is granted, live users must not be sent to an unverified
+    # consent screen. "" (default): nobody; "all": everyone; otherwise a comma-separated
+    # list of getmatics sign-in emails (staging inside the production app, e.g. the
+    # owner's account for the verification demo video).
+    google_web_access: str = ""
+
     # Shopify app (Shopify Dev Dashboard > Apps > your app > Settings). Stores connect
     # through OAuth with this app. For pilot stores before Shopify's app review, a
     # single-store (custom distribution) app per store can be listed in
@@ -161,6 +168,13 @@ class Settings(BaseSettings):
     def google_web_callback_url(self) -> str:
         """Google Analytics and Search Console connections return here."""
         return self.app_base_url.rstrip("/") + "/integrations/google/callback"
+
+    def google_web_allowed(self, email: str | None) -> bool:
+        value = self.google_web_access.strip().lower()
+        if value == "all":
+            return True
+        allowed = {e.strip() for e in value.split(",") if e.strip()}
+        return bool(email) and email.strip().lower() in allowed
 
     @property
     def google_ads_missing_settings(self) -> list[str]:

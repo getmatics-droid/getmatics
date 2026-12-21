@@ -175,6 +175,8 @@ function WorkspacePage() {
     );
   }
   if (!me || !workspace || !conn) return <FullPageLoading />;
+  // Google Analytics / Search Console only for people they are switched on for.
+  const ws: Workspace = web?.enabled ? { ...workspace, capabilities: [...workspace.capabilities, "website"] } : workspace;
 
   // ---------- onboarding: Shopify (optional) -> Google Ads -> choose accounts -> first import ----------
   // Only people who can manage the workspace are walked through setup; everyone
@@ -219,7 +221,7 @@ function WorkspacePage() {
 
   // ---------- the app ----------
   // A tab this role may not open (e.g. Integrations for a client viewer) falls back to Overview.
-  const tab: Tab = visibleTabs(workspace).some((t) => t.id === urlTab) ? urlTab : "dashboard";
+  const tab: Tab = visibleTabs(ws).some((t) => t.id === urlTab) ? urlTab : "dashboard";
   const accounts = status?.accounts ?? [];
   // One source of truth (GET /sync summary): the toolbar, dashboard and Data sources agree.
   const importing = status?.summary.importing ?? false;
@@ -342,7 +344,7 @@ function WorkspacePage() {
   ) : null;
 
   return (
-    <AppShell me={me} workspace={workspace} tab={tab} attention={{ data: needsAttention }} wide sub={{ level, available }}>
+    <AppShell me={me} workspace={ws} tab={tab} attention={{ data: needsAttention }} wide sub={{ level, available }}>
       {workspace.archived_at && (
         <div style={{ marginBottom: 16 }}>
           <Note

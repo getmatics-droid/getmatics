@@ -687,7 +687,7 @@ const GSC_QUERIES = [["northwind outdoor", 0.22, 0.04, 1.2], ["waterproof hiking
 const GSC_PAGES = [["https://northwind-outdoor.com/", 0.27, 0.06, 3.1], ["https://northwind-outdoor.com/collections/hiking-boots", 0.18, 0.15, 7.4], ["https://northwind-outdoor.com/blog/how-to-choose-a-backpacking-tent", 0.13, 0.12, 5.2], ["https://northwind-outdoor.com/products/trailblazer-hiking-boots", 0.1, 0.07, 6.9], ["https://northwind-outdoor.com/collections/tents", 0.08, 0.1, 9.3], ["https://northwind-outdoor.com/products/ridge-down-jacket", 0.06, 0.09, 13.1], ["https://northwind-outdoor.com/blog/best-hiking-trails-colorado", 0.05, 0.14, 8.8], ["https://northwind-outdoor.com/products/merino-trail-socks", 0.04, 0.05, 5.6]];
 
 function webOut(ws) {
-  const on = (WEB_DEMO || state.webConnected?.[ws]) && state.workspaces[ws];
+  const on = ((WEB_DEMO && WEB_DEMO !== "off") || state.webConnected?.[ws]) && state.workspaces[ws];
   const synced = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
   const first = WEB_DAILY[0].date;
   const last = WEB_DAILY[WEB_DAILY.length - 1].date;
@@ -698,7 +698,7 @@ function webOut(ws) {
     synced_at: synced, days: WEB_DAILY.length, first_day: first, last_day: last, ...extra,
   });
   return {
-    workspace_id: ws, configured: true, can_manage: true,
+    workspace_id: ws, enabled: process.env.DEMO_WEB !== "off", configured: true, can_manage: true,
     logins: on ? [
       { id: "ga-login", product: "analytics", email: "owner@northwind-outdoor.com", status: "connected", connected_at: synced, last_error: null, can_manage: true },
       { id: "sc-login", product: "search_console", email: "owner@northwind-outdoor.com", status: "connected", connected_at: synced, last_error: null, can_manage: true },
