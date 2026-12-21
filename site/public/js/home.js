@@ -57,27 +57,23 @@ const swap = (el, i) => {
 };
 const redraw = (box) => { box.classList.remove("draw"); void box.getBoundingClientRect(); box.classList.add("draw"); };
 
-// hero: date range, an insight, a question
+// hero: the date range, then an insight with its evidence
 const hero = document.querySelector('[data-demo="hero"]');
-if (hero) demo(hero, async ({ $, $$, click, move, wait, type }) => {
+if (hero) demo(hero, async ({ $, $$, click, move, wait }) => {
   const range = $("[data-range]"), menu = $("[data-menu]"), chart = $("[data-chart]");
   const setRange = (i) => {
     $$("[data-v]").forEach((el) => swap(el, i));
     $("[data-range-label]").textContent = i ? "Last 7 days" : "Last 30 days";
     menu.querySelectorAll("[data-opt]").forEach((o) => o.classList.toggle("is-on", o.dataset.opt === (i ? "7" : "30")));
-    chart.classList.toggle("is-alt", !!i); redraw(chart);
+    chart.classList.toggle("is-alt", !!i);
   };
   await click(range); menu.classList.add("is-open"); await wait(500);
-  await click(menu.querySelector('[data-opt="7"]')); menu.classList.remove("is-open"); setRange(1); await wait(2200);
+  await click(menu.querySelector('[data-opt="7"]')); menu.classList.remove("is-open"); setRange(1); await wait(2400);
   const ins = $("[data-insight]"), drawer = $("[data-drawer]");
-  await click(ins); ins.classList.add("is-on"); drawer.classList.add("is-open"); await wait(3600);
-  const ask = $("[data-ask]");
-  await click(ask); drawer.classList.remove("is-open"); ins.classList.remove("is-on");
-  await type(ask, ask.dataset.text); await click($("[data-go]")); $("[data-answer]").classList.add("is-on"); await wait(4200);
+  await click(ins); ins.classList.add("is-on"); drawer.classList.add("is-open"); await wait(3800);
+  await move($(".dash__big")); drawer.classList.remove("is-open"); ins.classList.remove("is-on"); await wait(600);
   await click(range); menu.classList.add("is-open"); await wait(500);
-  await click(menu.querySelector('[data-opt="30"]')); menu.classList.remove("is-open"); setRange(0);
-  $("[data-answer]").classList.remove("is-on"); ask.classList.remove("is-typed"); ask.textContent = "Ask about your business…";
-  await move($(".kpi--lead")); await wait(1800);
+  await click(menu.querySelector('[data-opt="30"]')); menu.classList.remove("is-open"); setRange(0); await wait(2400);
 });
 
 // workspace: four tabs that a person can use, toured by the cursor until they do

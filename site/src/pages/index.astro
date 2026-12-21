@@ -74,9 +74,6 @@ const tabs: Tab[] = [
   },
 ];
 
-const hero7 = line([52, 58, 55, 63, 70, 66, 74]);
-const hero30 = line([40, 44, 42, 48, 46, 52, 50, 49, 55, 58, 54, 60, 63, 59, 65, 69, 66, 72, 70, 76, 74, 80, 78, 83, 86, 84, 90, 88, 92, 95]);
-const heroPrev = line([42, 40, 45, 43, 47, 44, 48, 50, 46, 49, 52, 50, 53, 51, 55, 54, 52, 57, 56, 58, 57, 60, 59, 61, 60, 63, 62, 64, 63, 66]);
 
 const faq = [
   { q: "What does getmatics do?", a: "It brings your sales, advertising, organic search and cost data into one workspace, checks it every day for what changed and what is wasting money, and answers questions about it in plain English, in the app or in ChatGPT." },
@@ -100,7 +97,6 @@ const sources = [
 ];
 const pause = `<button class="dm-pause" type="button" aria-label="Pause the animation"></button>`;
 const cursor = `<svg class="dm-cursor" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 2l14 7.5-6.2 1.6L8 17.5z" fill="#13203b" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
-const navIco = (d: string) => `<svg viewBox="0 0 16 16" aria-hidden="true">${d}</svg>`;
 ---
 <Base
   title="getmatics: AI analytics for your online business"
@@ -131,102 +127,73 @@ const navIco = (d: string) => `<svg viewBox="0 0 16 16" aria-hidden="true">${d}<
   </header>
 
   <main id="top">
-    <!-- HERO: an Overview the cursor works through (date range, an insight, a question) -->
-    <section class="section h-hero h-sky" aria-labelledby="hero-h">
-  <div class="sky" aria-hidden="true">
-  <i class="sky__c sky__c--1"></i>
-  <i class="sky__c sky__c--2"></i>
-  <i class="sky__c sky__c--3"></i>
-  <i class="sky__c sky__c--4"></i>
-
-  <!-- lower layer -->
-  <i class="sky__c sky__c--low sky__c--5"></i>
-  <i class="sky__c sky__c--low sky__c--6"></i>
-  <i class="sky__c sky__c--low sky__c--7"></i>
-  <i class="sky__c sky__c--low sky__c--8"></i>
-
-  <i class="sky__fade"></i>
-</div>
+    <!-- HERO: badge, centred headline, and a dashboard the cursor works through (date range, an insight) -->
+    <section class="section h-hero hx" aria-labelledby="hero-h">
+      <div class="hx__bg" aria-hidden="true"></div>
       <div class="wrap">
-        <div class="h-hero__top">
-          <h1 id="hero-h">Your entire business, analyzed by AI</h1>
-          <div>
-            <p class="h-hero__lead">Sales, advertising, organic growth and profit in one workspace. getmatics finds what changed and what is wasting money, then answers your questions in plain English.</p>
-            <div class="btn-row"><a class="btn btn--primary" href={app}>Get started free<Fragment set:html={arrow} /></a><a class="btn btn--secondary" href="#workspace">See the workspace</a></div>
-          </div>
-        </div>
-        <div class="h-src">
-          <span><img src="/assets/icons/google-ads.svg" alt="" />Google Ads</span>
-          <span><img src="/assets/icons/shopify.svg" alt="" />Shopify</span>
-          <span><img src="/assets/icons/meta.svg" alt="" />Meta Ads <i>soon</i></span>
-          <span><img src="/assets/icons/google-analytics.svg" alt="" />GA4 <i>soon</i></span>
-          <span><img src="/assets/icons/google-search-console.svg" alt="" />Search Console <i>soon</i></span>
+        <div class="hx__head">
+          <span class="hx__badge"><span class="hx__logos"><img src="/assets/icons/google-ads.svg" alt="" /><img src="/assets/icons/shopify.svg" alt="" /><img src="/assets/icons/google-analytics.svg" alt="" /></span>AI analytics for online businesses</span>
+          <h1 id="hero-h">Your entire business, analyzed by <em>AI</em></h1>
+          <p class="hx__lead">Sales, ads, organic traffic and profit in one workspace. getmatics finds what changed and what is wasting money, then answers your questions in plain English.</p>
+          <div class="hx__btns"><a class="btn btn--primary hx__go" href={app}>Get started free<Fragment set:html={arrow} /></a><a class="btn hx__alt" href="#workspace">See the workspace</a></div>
         </div>
 
-        <div class="h-hero__stage dm" data-demo="hero" role="img" aria-label="The getmatics overview: switching the date range updates sales and spend, an insight opens with its evidence, and a question gets a plain-English answer.">
-          <div class="app" aria-hidden="true">
-            <div class="app__bar"><span class="app__dots"><i></i><i></i><i></i></span><span class="app__url">app.getmatics.com</span></div>
-            <div class="app__body">
-              <div class="app__side">
-                <div class="app__brand"><img src="/icon.svg" alt="" />getmatics</div>
-                <div class="app__ws"><b>Northwind Outdoor</b><span>Sample workspace</span></div>
-                <span class="app__nav is-on"><Fragment set:html={navIco('<rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/>')} />Overview</span>
-                <span class="app__nav"><Fragment set:html={navIco('<path d="M8 2a4 4 0 0 0-2 7.5V11h4V9.5A4 4 0 0 0 8 2zM6.5 13.5h3"/>')} />Insights<em>11</em></span>
-                <span class="app__nav"><Fragment set:html={navIco('<path d="M2 10V6l8-3v10L2 10zM10 5h3v6h-3"/>')} />Advertising</span>
-                <span class="app__nav"><Fragment set:html={navIco('<path d="M3 5h10l-1 8H4zM6 5a2 2 0 0 1 4 0"/>')} />Sales</span>
-                <span class="app__nav"><Fragment set:html={navIco('<path d="M3 2h7l3 3v9H3zM6 8h4M6 11h4"/>')} />Reports</span>
-                <span class="app__label">Connect</span>
-                <span class="app__nav"><Fragment set:html={navIco('<path d="M6 4v3M10 4v3M4 7h8v2a4 4 0 0 1-8 0zM8 13v1.5"/>')} />Integrations</span>
-                <span class="app__nav"><Fragment set:html={navIco('<path d="M3 4h10v7H7l-3 2.5V11H3z"/>')} />AI connections</span>
+        <div class="hx__stage dm" data-demo="hero" role="img" aria-label="The getmatics dashboard: switching the date range updates sales, spend and orders, and an insight opens with its evidence.">
+          <div class="dash" aria-hidden="true">
+            <div class="dash__nav">
+              <span class="dash__brand"><img src="/icon.svg" alt="" />getmatics</span>
+              <span class="dash__tabs"><span class="is-on">Overview</span><span>Insights</span><span>Advertising</span><span>Reports</span><span>···</span></span>
+              <span class="dash__icons"><i><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" /></svg></i><i><svg viewBox="0 0 16 16"><path d="M4 11V7a4 4 0 0 1 8 0v4l1 1.5H3zM6.5 14h3" /></svg></i></span>
+            </div>
+            <div class="dash__body">
+              <div class="dash__hi">
+                <div><p class="dash__h">Good morning, Sam</p><p class="dash__s">3 insights need your attention today.</p></div>
+                <span class="pill dm-hit" data-range><span data-range-label>Last 30 days</span><svg viewBox="0 0 12 12"><path d="m3 4.5 3 3 3-3" /></svg>
+                  <span class="menu" data-menu><span data-opt="7">Last 7 days</span><span class="is-on" data-opt="30">Last 30 days</span><span>Last 90 days</span></span>
+                </span>
               </div>
-              <div class="app__main">
-                <div class="app__top">
-                  <div><div class="app__crumb">Northwind Outdoor</div><p class="app__title">Overview</p></div>
-                  <div class="app__pills">
-                    <span class="pill hide-sm"><img src="/assets/icons/google-ads.svg" alt="" />Google Ads · <span class="ok">Connected</span></span>
-                    <span class="pill hide-sm"><img src="/assets/icons/shopify.svg" alt="" />Shopify · <span class="ok">Connected</span></span>
-                    <span class="pill dm-hit" data-range><span data-range-label>Last 30 days</span><svg viewBox="0 0 12 12"><path d="m3 4.5 3 3 3-3" /></svg>
-                      <span class="menu" data-menu><span data-opt="7">Last 7 days</span><span class="is-on" data-opt="30">Last 30 days</span><span>Last 90 days</span></span>
-                    </span>
+              <div class="dash__grid">
+                <div class="card dash__main">
+                  <div class="card__h"><b>Sales overview</b><span class="dash__leg"><i></i>This period <i class="prev"></i>Previous</span></div>
+                  <p class="dash__big" data-v='["$48,293","$12,640"]'>$48,293</p>
+                  <p class="dash__delta"><span class="up" data-v='["24.8% vs previous period","9.3% vs previous period"]'>24.8% vs previous period</span></p>
+                  <div class="chart vbars" data-chart>
+                    <div class="vbars__g" data-main>{[[52,40],[61,47],[48,44],[70,52],[66,58],[78,60],[90,64]].map(([a,b]) => <span><i class="prev" style={`height:${b}%`}></i><i style={`height:${a}%`}></i></span>)}</div>
+                    <div class="vbars__g" data-alt>{[[60,55],[48,50],[72,58],[66,61],[80,63],[74,60],[94,66]].map(([a,b]) => <span><i class="prev" style={`height:${b}%`}></i><i style={`height:${a}%`}></i></span>)}</div>
+                  </div>
+                  <div class="chart__x"><span data-v='["Week 1","Mon"]'>Week 1</span><span data-v='["Week 2","Wed"]'>Week 2</span><span data-v='["Week 3","Fri"]'>Week 3</span><span data-v='["Week 4","Sun"]'>Week 4</span></div>
+                </div>
+                <div class="card">
+                  <div class="card__h"><b>Ad spend</b><span class="card__ar">↗</span></div>
+                  <p class="dash__mid" data-v='["$11,709","$2,684"]'>$11,709</p>
+                  <p class="dash__delta"><span class="down" data-v='["6.2%","3.1%"]'>6.2%</span> · <span data-v='["ROAS 2.32×","ROAS 2.51×"]'>ROAS 2.32×</span></p>
+                  <div class="ticks">{Array.from({ length: 28 }, (_, k) => <i class={k === 19 ? "hi" : k === 24 ? "lo" : ""}></i>)}</div>
+                </div>
+                <div class="card">
+                  <div class="card__h"><b>Traffic sources</b><span class="card__ar">↗</span></div>
+                  <p class="dash__mid" data-v='["18,420","4,310"]'>18,420</p>
+                  <p class="dash__delta"><span class="dot dot--a"></span>Organic 61% <span class="dot dot--b"></span>Paid 39%</p>
+                  <div class="split-bar"><i style="width:61%"></i><i style="width:39%"></i></div>
+                </div>
+                <div class="card dash__ins">
+                  <div class="card__h"><b>Top insights</b><span class="card__ar">↗</span></div>
+                  <div class="ins">
+                    <div class="ins__row dm-hit" data-insight><span class="ins__ico">!</span><span><div class="ins__t">$3,473 spent without conversions</div><div class="ins__s">Display, prospecting</div></span><span class="ins__v">$3,473</span></div>
+                    <div class="ins__row"><span class="ins__ico ins__ico--b">↑</span><span><div class="ins__t">Trail 2P tent is selling faster</div><div class="ins__s">Ads limited by budget</div></span><span class="ins__v" style="color:#14845d">+$1.2k</span></div>
                   </div>
                 </div>
-                <div class="kpis">
-                  <div class="kpi kpi--lead"><div class="kpi__l">Net sales</div><div class="kpi__v" data-v='["$48,293","$12,640"]'>$48,293</div><div class="kpi__d up" data-v='["24.8% vs previous","9.3% vs previous"]'>24.8% vs previous</div></div>
-                  <div class="kpi"><div class="kpi__l">Ad spend</div><div class="kpi__v" data-v='["$11,709","$2,684"]'>$11,709</div><div class="kpi__d down" data-v='["6.2%","3.1%"]'>6.2%</div></div>
-                  <div class="kpi"><div class="kpi__l">Orders</div><div class="kpi__v" data-v='["612","158"]'>612</div><div class="kpi__d up" data-v='["18.2%","6.0%"]'>18.2%</div></div>
-                  <div class="kpi"><div class="kpi__l">Sales per ad $</div><div class="kpi__v" data-v='["$4.12","$4.71"]'>$4.12</div><div class="kpi__d up" data-v='["0.61","0.52"]'>0.61</div></div>
+                <div class="card">
+                  <div class="card__h"><b>Orders</b><span class="card__ar">↗</span></div>
+                  <p class="dash__mid" data-v='["612","158"]'>612</p>
+                  <p class="dash__delta"><span class="up" data-v='["18.2%","6.0%"]'>18.2%</span> · <span data-v='["$78.91 average","$80.00 average"]'>$78.91 average</span></p>
                 </div>
-                <div class="app__grid">
-                  <div class="box">
-                    <div class="box__h">Net sales by day <small>previous period dashed</small></div>
-                    <div class="chart" data-chart>
-                      <svg viewBox="0 0 300 100" preserveAspectRatio="none">
-                        <path class="gl" d="M0 25H300M0 50H300M0 75H300" />
-                        <path class="ln ln--prev" d={heroPrev.d} data-main />
-                        <path class="ar" d={hero30.area} data-main /><path class="ln" d={hero30.d} data-main pathLength="1" />
-                        <path class="ar" d={hero7.area} data-alt /><path class="ln" d={hero7.d} data-alt pathLength="1" />
-                      </svg>
-                    </div>
-                    <div class="chart__x"><span data-v='["Nov 20","Dec 13"]'>Nov 20</span><span data-v='["Nov 30","Dec 15"]'>Nov 30</span><span data-v='["Dec 10","Dec 17"]'>Dec 10</span><span>Dec 19</span></div>
-                  </div>
-                  <div class="box">
-                    <div class="box__h">Top insights <small>11 this month</small></div>
-                    <div class="ins">
-                      <div class="ins__row dm-hit" data-insight><span class="ins__ico">!</span><span><div class="ins__t">$3,473 spent without conversions</div><div class="ins__s">Display, prospecting · 8% of spend</div></span><span class="ins__v">$3,473</span></div>
-                      <div class="ins__row"><span class="ins__ico">!</span><span><div class="ins__t">Shopping, tents below average</div><div class="ins__s">ROAS 0.22× against 2.32×</div></span><span class="ins__v">$7,193</span></div>
-                      <div class="ins__row"><span class="ins__ico ins__ico--b">↑</span><span><div class="ins__t">Trail 2P tent is selling faster</div><div class="ins__s">Up 18% in 7 days, ads limited by budget</div></span><span class="ins__v" style="color:#14845d">+$1.2k</span></div>
-                    </div>
-                  </div>
-                </div>
-                <div class="ask"><span class="ask__in" data-ask data-text="Which products made the most profit this month?">Ask about your business…</span><span class="ask__go dm-hit" data-go><svg viewBox="0 0 16 16"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" /></svg></span></div>
-                <div class="answer" data-answer><b>Trail 2P tent</b> made the most: $3,890 after product cost and ads, then Down vest ($2,240) and Hiking boots ($1,610).</div>
-                <div class="drawer" data-drawer>
-                  <span class="tag">Worth a look</span>
-                  <h4>$3,473 spent without conversions</h4>
-                  <p>Display, prospecting took 8% of ad spend from Nov 20 to Dec 19 and recorded no conversions.</p>
-                  <div class="ev"><div><span>Spend</span><b>$3,473</b></div><div><span>Clicks</span><b>3,041</b></div><div><span>Conversions</span><b>0</b></div><div><span>Store orders from it</span><b>0</b></div></div>
-                  <div class="next"><b>Next step:</b> review the placements, or move the budget to Search, brand (ROAS 9.96×).</div>
-                </div>
+              </div>
+              <div class="drawer" data-drawer>
+                <span class="tag">Worth a look</span>
+                <h4>$3,473 spent without conversions</h4>
+                <p>Display, prospecting took 8% of ad spend in the last 30 days and recorded no conversions.</p>
+                <div class="ev"><div><span>Spend</span><b>$3,473</b></div><div><span>Clicks</span><b>3,041</b></div><div><span>Conversions</span><b>0</b></div><div><span>Store orders from it</span><b>0</b></div></div>
+                <div class="next"><b>Next step:</b> review the placements, or move the budget to Search, brand (ROAS 9.96×).</div>
               </div>
             </div>
           </div>
