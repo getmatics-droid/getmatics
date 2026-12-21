@@ -30,6 +30,7 @@ import { workspaceHref } from "@/components/AppShell";
 import { GoalProgressCard } from "./Goals";
 import { useInsights } from "./Insights";
 import { StoreStrip } from "./Sales";
+import { IntelligenceSummary } from "./Summary";
 import { WebsiteStrip } from "./Website";
 
 type Totals = Record<string, Change>;
@@ -421,6 +422,8 @@ export function Dashboard({
             Every card and chart on this page is filtered to one campaign.
           </Note>
         )}
+
+        {!campaign && <IntelligenceSummary workspaceId={workspaceId} page="overview" range={range} account={account} insights={insights} />}
 
         {!campaign && !account && <StoreStrip workspaceId={workspaceId} range={range} />}
 

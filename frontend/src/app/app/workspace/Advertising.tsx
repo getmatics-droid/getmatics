@@ -27,6 +27,7 @@ import { Note } from "@/components/ui";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { Popover } from "@/components/Popover";
 import { workspaceHref } from "@/components/AppShell";
+import { IntelligenceSummary } from "./Summary";
 import { campaignKey, StatusChip } from "./Dashboard";
 
 type Env = Envelope<MetricRow, Record<string, Value>>;
@@ -468,6 +469,7 @@ export function Advertising({
             {w}
           </Note>
         ))}
+        {!campaign && <IntelligenceSummary workspaceId={workspaceId} page="advertising" range={range} account={account} />}
         <div className="stat-grid">{cards}</div>
         <div className="grid-12">
           <div className="span-7">{charts[0]}</div>
