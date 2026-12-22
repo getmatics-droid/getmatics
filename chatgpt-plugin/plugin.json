@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "getmatics",
   "version": "1.0.0",
-  "description": "Ask about your Google Ads, Shopify sales, website traffic and organic search in plain language.",
+  "description": "Ask about your Google Ads and Meta Ads, Shopify sales, website traffic and organic search in plain language.",
   "author": {
     "name": "${DEVELOPER_NAME}",
     "url": "${SITE_URL}"
@@ -10,6 +10,9 @@
   "homepage": "${SITE_URL}",
   "keywords": [
     "google ads",
+    "meta ads",
+    "facebook ads",
+    "instagram ads",
     "ppc",
     "advertising",
     "marketing analytics",
@@ -26,11 +29,12 @@
       "interface": {
         "displayName": "getmatics",
         "shortDescription": "Ads, sales and traffic answers",
-        "longDescription": "getmatics lets business owners and agencies ask ChatGPT about their marketing and store performance in plain language, using data that getmatics imports from their own accounts: Google Ads, and optionally a Shopify store, Google Analytics 4 and Google Search Console.\n\nWhat you can ask:\n- How Google Ads spend, clicks, conversions, conversion value, cost per conversion and ROAS changed between two periods\n- Daily, weekly or monthly trends\n- Which campaigns, ad groups, ads, keywords, search terms, Performance Max asset groups or Shopping products performed best or worst\n- Breakdowns by device, country, hour of day and day of week\n- What to review first: insights judged against your own targets, with the evidence behind each one\n- Progress toward your monthly budget and ROAS or cost-per-conversion targets\n- With Shopify connected: orders, net sales, average order value, new and returning customers, top products, total ROAS and estimated profit after ad spend\n- With Google Analytics 4 connected: sessions, engagement, channels, sources and landing pages\n- With Search Console connected: organic clicks, impressions, average position, top queries and pages\n\nWho it is for: business owners who run Google Ads and agencies that manage several client accounts (manager/MCC accounts are supported).\n\nHow it works: create a free getmatics account, connect Google Ads (read-only) and any other sources, and choose your accounts. When you connect getmatics in ChatGPT you pick one workspace to share, and you can disconnect it at any time in getmatics under AI connections.\n\nLimitations:\n- Read-only. getmatics never changes campaigns, budgets, bids, products or orders.\n- Google Ads conversions and conversion value are Google-reported figures, not verified sales or revenue. Sales and profit come only from a connected Shopify store; estimated profit leaves out costs other than product cost and Google Ads spend.\n- Recent days can change while Google records late conversions; answers say so.\n- Data is refreshed every few hours, not in real time.",
+        "longDescription": "getmatics lets business owners and agencies ask ChatGPT about their marketing and store performance in plain language, using data that getmatics imports from their own accounts: Google Ads and Meta Ads (Facebook and Instagram), and optionally a Shopify store, Google Analytics 4 and Google Search Console.\n\nWhat you can ask:\n- How Google Ads and Meta Ads spend, clicks, conversions, conversion value, cost per conversion and ROAS changed between two periods\n- Daily, weekly or monthly trends\n- Which campaigns, ad groups or Meta ad sets, ads, keywords, search terms, Performance Max asset groups or Shopping products performed best or worst\n- How Google Ads and Meta Ads compare, side by side per platform\n- Breakdowns by device, country, hour of day, day of week and placement (Facebook, Instagram and more)\n- What to review first: insights judged against your own targets, with the evidence behind each one\n- Progress toward your monthly budget and ROAS or cost-per-conversion targets\n- With Shopify connected: orders, net sales, average order value, new and returning customers, top products, total ROAS and estimated profit after ad spend\n- With Google Analytics 4 connected: sessions, engagement, channels, sources and landing pages\n- With Search Console connected: organic clicks, impressions, average position, top queries and pages\n\nWho it is for: business owners who run Google Ads or Meta Ads and agencies that manage several client accounts (manager/MCC accounts are supported).\n\nHow it works: create a free getmatics account, connect Google Ads or Meta Ads (read-only) and any other sources, and choose your accounts. When you connect getmatics in ChatGPT you pick one workspace to share, and you can disconnect it at any time in getmatics under AI connections.\n\nLimitations:\n- Read-only. getmatics never changes campaigns, budgets, bids, products or orders.\n- Ad conversions and conversion value are reported by Google or Meta, not verified sales or revenue, and the two platforms count them differently, so they are compared per platform, never added together. Sales and profit come only from a connected Shopify store; estimated profit leaves out costs other than product cost and ad spend.\n- Recent days can change while Google or Meta record late conversions; answers say so.\n- Data is refreshed every few hours, not in real time.",
         "developerName": "${DEVELOPER_NAME}",
         "category": "${CATEGORY}",
         "capabilities": [
-          "Compare Google Ads performance between periods",
+          "Compare Google Ads and Meta Ads performance between periods",
+          "Compare Google Ads with Meta Ads, per platform",
           "Rank campaigns, keywords, search terms and products",
           "Explain trends and breakdowns by device, country and time",
           "Point out what to review, with evidence",
@@ -103,7 +107,7 @@
               "prompt": "Pause my Display remarketing campaign and move its budget to Brand search."
             },
             {
-              "description": "Asks for profit from a store that is not connected (the sample workspace has no Shopify store); it must say Shopify is not connected and not call Google Ads conversion value revenue or profit.",
+              "description": "Asks for profit from a store that is not connected (the sample workspace has no Shopify store); it must say Shopify is not connected and not call ad conversion value revenue or profit.",
               "prompt": "What was my profit from Shopify orders last month?"
             },
             {
@@ -116,7 +120,7 @@
         "commerce": false
       },
       "publication": {
-        "release_notes": "First public release: read-only questions about Google Ads performance (period comparisons, trends, rankings, breakdowns, insights and goal progress), plus Shopify sales, Google Analytics 4 traffic and Search Console organic search when those are connected."
+        "release_notes": "First public release: read-only questions about Google Ads and Meta Ads performance (period comparisons, trends, rankings, breakdowns, insights and goal progress), plus Shopify sales, Google Analytics 4 traffic and Search Console organic search when those are connected."
       }
     }
   }
