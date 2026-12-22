@@ -93,6 +93,18 @@ class Settings(BaseSettings):
     # How often changed orders are fetched once the history is in.
     shopify_order_refresh_minutes: int = Field(default=30, ge=5)
 
+    # Meta Ads (Facebook and Instagram ads): a Business-type Meta app with the
+    # "Measure ad performance data with Marketing API" use case. META_CONFIG_ID is a
+    # Facebook Login for Business configuration (token type, ad accounts, ads_read);
+    # without it the login asks for META_SCOPES directly.
+    meta_app_id: str = ""
+    meta_app_secret: SecretStr = SecretStr("")
+    meta_config_id: str = ""
+    meta_scopes: str = "ads_read,business_management"
+    meta_api_version: str = "v25.0"
+    meta_graph_base_url: str = "https://graph.facebook.com"
+    meta_dialog_base_url: str = "https://www.facebook.com"
+
     # In-app "Ask a business question" (Gemini API, Google AI Studio key). Empty: the
     # app answers only from its built-in questions and points to Claude and ChatGPT.
     # On the free tier Google may use prompts to improve its products; only
@@ -220,6 +232,30 @@ class Settings(BaseSettings):
         if not self.credentials_encryption_key.get_secret_value().strip():
             missing.append("CREDENTIALS_ENCRYPTION_KEY")
         return missing
+
+    @property
+    def meta_ads_callback_url(self) -> str:
+        return self.app_base_url.rstrip("/") + "/integrations/meta-ads/callback"
+
+    @property
+    def meta_ads_missing_settings(self) -> list[str]:
+        """Names (never values) of the settings Meta Ads still needs."""
+        return [
+            name
+            for name, value in (
+                ("META_APP_ID", self.meta_app_id.strip()),
+                ("META_APP_SECRET", self.meta_app_secret.get_secret_value().strip()),
+                (
+                    "CREDENTIALS_ENCRYPTION_KEY",
+                    self.credentials_encryption_key.get_secret_value().strip(),
+                ),
+            )
+            if not value
+        ]
+
+    @property
+    def meta_ads_configured(self) -> bool:
+        return not self.meta_ads_missing_settings
 
     @property
     def gemini_configured(self) -> bool:

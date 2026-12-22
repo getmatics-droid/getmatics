@@ -110,7 +110,11 @@ async def actions(session: AsyncSession, scope: service.Scope) -> dict[str, Any]
         for r in (await session.execute(select(co).where(co.c.ad_account_id.in_(scope.ids)))).all()
     }
     sums = {
-        (r.ad_account_id, r.conversion_action_id): (float(r.conv or 0), float(r.value or 0))
+        (r.ad_account_id, r.conversion_action_id): (
+            float(r.conv or 0),
+            float(r.value or 0),
+            float(r.all_conv or 0),
+        )
         for r in (
             await session.execute(
                 select(
@@ -118,6 +122,7 @@ async def actions(session: AsyncSession, scope: service.Scope) -> dict[str, Any]
                     cd.c.conversion_action_id,
                     func.sum(cd.c.conversions).label("conv"),
                     func.sum(cd.c.conversions_value).label("value"),
+                    func.sum(cd.c.all_conversions).label("all_conv"),
                 )
                 .where(
                     cd.c.ad_account_id.in_(scope.ids),
@@ -131,11 +136,19 @@ async def actions(session: AsyncSession, scope: service.Scope) -> dict[str, Any]
     for r in rows:
         key = (r["ad_account_id"], r["conversion_action_id"])
         acc = scope.by_id(r["ad_account_id"])
-        conv, value = sums.get(key, (0.0, 0.0))
+        conv, value, all_conv = sums.get(key, (0.0, 0.0, 0.0))
+        if (
+            r["type"] == "META_EVENT"
+            and not all_conv
+            and not r["include_in_conversions_metric"]
+            and key not in saved
+        ):
+            continue  # a Meta event this account does not use: leave it out
         out.append(
             {
                 "account": acc.customer_id,
                 "account_name": acc.name,
+                "platform": acc.platform,
                 "conversion_action_id": str(r["conversion_action_id"]),
                 "name": r["name"],
                 "google_category": r["category"],

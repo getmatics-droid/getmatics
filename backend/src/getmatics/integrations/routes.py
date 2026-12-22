@@ -20,6 +20,7 @@ from __future__ import annotations
 import logging
 import secrets
 import uuid
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Annotated, Literal
 from urllib.parse import urlencode
@@ -41,8 +42,11 @@ from getmatics.integrations.google_ads.gateway import (
 )
 from getmatics.integrations.models import (
     DEFAULT_HISTORY_MONTHS,
+    GOOGLE_ADS_PROVIDER,
     MAX_DAILY_HISTORY_MONTHS,
     MAX_HISTORY_MONTHS,
+    MAX_META_HISTORY_MONTHS,
+    META_ADS_PROVIDER,
     Integration,
 )
 from getmatics.sync import planner
@@ -171,7 +175,8 @@ async def callback(
 
 
 class AdAccountOut(BaseModel):
-    customer_id: str  # as Google shows it: 123-456-7890
+    # As the platform shows it: Google 123-456-7890, Meta the digits after "act_".
+    customer_id: str
     name: str | None
     currency_code: str | None
     time_zone: str | None
@@ -191,6 +196,10 @@ class AdAccountOut(BaseModel):
     # Also imported in these workspaces (from before one account = one workspace).
     also_in: list[str] = []
     google_email: str | None = None
+    # Meta: the business portfolio the account was found through, and the events
+    # counted as conversions (None: the default, purchases and leads).
+    business_name: str | None = None
+    conversion_events: list[str] | None = None
 
 
 class LoginOut(BaseModel):
@@ -201,11 +210,20 @@ class LoginOut(BaseModel):
     accounts_refreshed_at: datetime | None
     last_error: str | None
     can_manage: bool
+    # Meta user tokens stop working after about 60 days (None: no end date).
+    expires_at: datetime | None = None
+
+
+class EventOption(BaseModel):
+    key: str
+    label: str
+    default: bool
 
 
 class ConnectionOut(BaseModel):
     workspace_id: uuid.UUID
     organization_id: uuid.UUID
+    platform: Literal["google_ads", "meta_ads"] = "google_ads"
     configured: bool
     # Names of the server settings that are still empty (never their values).
     missing_settings: list[str]
@@ -219,36 +237,57 @@ class ConnectionOut(BaseModel):
     max_daily_history_months: int = MAX_DAILY_HISTORY_MONTHS
     max_history_months: int = MAX_HISTORY_MONTHS
     accounts: list[AdAccountOut]
-    # The organization's Google logins (shared by all its workspaces).
+    # The organization's logins on this platform (shared by all its workspaces).
     logins: list[LoginOut] = []
+    # Meta: the events that can count as conversions.
+    conversion_event_options: list[EventOption] = []
 
 
-def format_customer_id(value: int | None) -> str | None:
+def format_customer_id(value: int | None, platform: str = GOOGLE_ADS_PROVIDER) -> str | None:
     if value is None:
         return None
+    if platform == META_ADS_PROVIDER:
+        return str(value)
     digits = f"{value:010d}"
     return f"{digits[:3]}-{digits[3:6]}-{digits[6:]}"
 
 
-def parse_customer_id(value: str) -> int:
+def parse_customer_id(value: str, platform: str = GOOGLE_ADS_PROVIDER) -> int:
     digits = value.replace("-", "").strip()
-    if not digits.isdigit() or len(digits) > 10:
-        raise HTTPException(422, f"Invalid customer id: {value}")
+    if platform == META_ADS_PROVIDER:
+        digits = digits.removeprefix("act_")
+    limit = 20 if platform == META_ADS_PROVIDER else 10
+    if not digits.isdigit() or len(digits) > limit:
+        raise HTTPException(422, f"Invalid account id: {value}")
     return int(digits)
 
 
-def _account_out(v: service.AccountView, names: dict, emails: dict, internal: bool) -> AdAccountOut:
+@dataclass
+class ConnectionExtras:
+    """Platform-specific details for the connection answer (Meta)."""
+
+    expires_at: dict[uuid.UUID, datetime | None] = field(default_factory=dict)
+    event_options: list[EventOption] = field(default_factory=list)
+
+
+def _account_out(
+    v: service.AccountView,
+    names: dict,
+    emails: dict,
+    internal: bool,
+    platform: str = GOOGLE_ADS_PROVIDER,
+) -> AdAccountOut:
     a = v.account
     other = v.other_workspace_id
     return AdAccountOut(
-        customer_id=format_customer_id(a.customer_id) or "",
+        customer_id=format_customer_id(a.customer_id, platform) or "",
         name=a.name,
         currency_code=a.currency_code,
         time_zone=a.time_zone,
         is_manager=a.is_manager,
         is_test_account=a.is_test_account,
         google_status=a.google_status,
-        manager_customer_id=format_customer_id(a.manager_customer_id),
+        manager_customer_id=format_customer_id(a.manager_customer_id, platform),
         level=a.level,
         accessible=a.accessible,
         selectable=a.accessible and not a.is_manager,
@@ -259,13 +298,20 @@ def _account_out(v: service.AccountView, names: dict, emails: dict, internal: bo
         other_selected=v.other_selected,
         also_in=[names.get(w, "another workspace") for w in v.also_selected_in],
         google_email=emails.get(a.integration_id) if internal else None,
+        business_name=a.manager_name if platform == META_ADS_PROVIDER else None,
+        conversion_events=a.conversion_events if platform == META_ADS_PROVIDER else None,
     )
 
 
-async def _connection_out(user_id: uuid.UUID, workspace_id: uuid.UUID) -> ConnectionOut:
+async def _connection_out(
+    user_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    platform: str = GOOGLE_ADS_PROVIDER,
+    extras: ConnectionExtras | None = None,
+) -> ConnectionOut:
     try:
         async with tenant_session(user_id) as session:
-            conn = await service.get_connection(session, user_id, workspace_id)
+            conn = await service.get_connection(session, user_id, workspace_id, platform)
             manage = await service.can_manage(session, workspace_id)
             role = await permissions.workspace_role(session, workspace_id)
     except service.NotFound as exc:
@@ -276,18 +322,26 @@ async def _connection_out(user_id: uuid.UUID, workspace_id: uuid.UUID) -> Connec
     i: Integration | None = conn.primary
     emails = {x.id: x.external_user_email for x in conn.integrations}
     views = conn.accounts if manage else [v for v in conn.accounts if v.here and v.account.selected]
+    settings = get_settings()
+    meta = platform == META_ADS_PROVIDER
+    extras = extras or ConnectionExtras()
     return ConnectionOut(
         workspace_id=workspace_id,
         organization_id=conn.organization_id,
-        configured=get_settings().google_ads_configured,
-        missing_settings=get_settings().google_ads_missing_settings,
+        platform=platform,
+        configured=settings.meta_ads_configured if meta else settings.google_ads_configured,
+        missing_settings=(
+            settings.meta_ads_missing_settings if meta else settings.google_ads_missing_settings
+        ),
         can_manage=manage,
         status=conn.status.value if conn.status else "not_connected",
         google_email=i.external_user_email if i and internal else None,
         connected_at=i.connected_at if i else None,
         accounts_refreshed_at=i.accounts_refreshed_at if i else None,
         last_error=i.last_error if i else None,
-        accounts=[_account_out(v, conn.workspace_names, emails, internal) for v in views],
+        max_daily_history_months=MAX_META_HISTORY_MONTHS if meta else MAX_DAILY_HISTORY_MONTHS,
+        max_history_months=MAX_META_HISTORY_MONTHS if meta else MAX_HISTORY_MONTHS,
+        accounts=[_account_out(v, conn.workspace_names, emails, internal, platform) for v in views],
         logins=[
             LoginOut(
                 id=x.id,
@@ -297,11 +351,13 @@ async def _connection_out(user_id: uuid.UUID, workspace_id: uuid.UUID) -> Connec
                 accounts_refreshed_at=x.accounts_refreshed_at,
                 last_error=x.last_error,
                 can_manage=x.id in conn.can_manage_ids,
+                expires_at=extras.expires_at.get(x.id),
             )
             for x in conn.integrations
         ]
         if internal
         else [],
+        conversion_event_options=extras.event_options,
     )
 
 

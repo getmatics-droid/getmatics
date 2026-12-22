@@ -432,7 +432,7 @@ async def test_tool_without_accounts_explains(portal):
         result = await call_tool(c, tok["access_token"], "get_performance_summary")
         store = await call_tool(c, tok["access_token"], "get_store_sales")
     assert result["isError"] is True
-    assert "No Google Ads accounts" in result["content"][0]["text"]
+    assert "No Google Ads or Meta Ads accounts" in result["content"][0]["text"]
     assert store["isError"] is True
     assert "No Shopify store is connected" in store["content"][0]["text"]
 

@@ -32,6 +32,7 @@ from getmatics.db import get_engine
 from getmatics.integrations.google_ads.gateway import GoogleAdsRest
 from getmatics.integrations.google_web import sync as web_sync
 from getmatics.integrations.google_web.gateway import GoogleWebRest
+from getmatics.integrations.meta_ads.gateway import MetaAdsRest
 from getmatics.integrations.shopify import sync as shopify_sync
 from getmatics.integrations.shopify.gateway import ShopifyRest
 from getmatics.logging_setup import configure_logging
@@ -57,11 +58,13 @@ async def _run(max_minutes: float) -> None:
     await planner.plan_due()
     await shopify_sync.run_all(ShopifyRest(get_settings()))
     await _web_steps(GoogleWebRest(get_settings()), max_minutes * 60 / 5)
-    await Worker(GoogleAdsRest(get_settings())).run(max_seconds=max_minutes * 60)
+    await Worker(GoogleAdsRest(get_settings()), MetaAdsRest(get_settings())).run(
+        max_seconds=max_minutes * 60
+    )
 
 
 async def _loop(poll_seconds: float) -> None:
-    worker = Worker(GoogleAdsRest(get_settings()))
+    worker = Worker(GoogleAdsRest(get_settings()), MetaAdsRest(get_settings()))
     shopify = ShopifyRest(get_settings())
     web = GoogleWebRest(get_settings())
     log.info("sync loop started", extra={"poll_seconds": poll_seconds})

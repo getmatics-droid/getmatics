@@ -365,3 +365,18 @@ export function GoogleAdsMark({ size }: { size?: number }) {
     </svg>
   );
 }
+
+/** Meta Ads: a simple infinity loop in Meta blue (not the official logo artwork). */
+export function MetaAdsMark({ size }: { size?: number }) {
+  return (
+    <svg className="gads-mark" viewBox="0 0 24 24" aria-hidden="true" style={size ? { width: size, height: size } : undefined}>
+      <path
+        d="M6.6 7.2c-2.4 0-4.1 2.4-4.1 5.3 0 2.4 1.3 4.3 3.3 4.3 1.9 0 3.2-1.6 5.2-5.1l1-1.8c1.6-2.7 2.9-2.7 3.9-2.7 1.9 0 3.6 2.3 3.6 5.2 0 1.7-.7 2.6-1.8 2.6-1.3 0-2.2-1.2-4.4-5.1C11.5 6.6 9.9 7.2 6.6 7.2Z"
+        fill="none"
+        stroke="#0866FF"
+        strokeWidth={2.2}
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}

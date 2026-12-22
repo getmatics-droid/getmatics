@@ -730,7 +730,7 @@ export function InsightsView({
           <div className="span-6">
             <ChartCard
               title={h.value_tracking ? "Conversion value trend" : "Conversions trend"}
-              subtitle={`Google-reported, by ${g}`}
+              subtitle={`Platform-reported, by ${g}`}
               csv={() => ({ headers: ["Period", tdef?.label ?? ""], rows: trend ? trend.labels.map((l, i) => [l, trend.values[i]]) : [] })}
             >
               {(big) =>
@@ -900,7 +900,7 @@ export function InsightsView({
           <div className="card-head">
             <div>
               <h2>Business questions</h2>
-              <div className="xsmall muted">Most important first. Answers use Google Ads data until more sources are connected.</div>
+              <div className="xsmall muted">Most important first. Answers use your connected ad platforms, store and website data.</div>
             </div>
             <div className="filter-pills">
               {(

@@ -17,7 +17,7 @@ from typing import Any
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from getmatics.integrations.models import AdAccount
+from getmatics.integrations.models import META_ADS_PROVIDER, AdAccount
 from getmatics.sync import tables as t
 from getmatics.sync.reports import REPORTS, Report
 
@@ -47,7 +47,9 @@ def _ratio(num: Any, den: Any, places: str = "0.0001") -> Decimal | None:
     return (Decimal(num) / Decimal(den)).quantize(Decimal(places), ROUND_HALF_UP)
 
 
-def _customer_id(value: int) -> str:
+def _customer_id(value: int, platform: str | None = None) -> str:
+    if platform == META_ADS_PROVIDER:
+        return str(value)
     d = f"{value:010d}"
     return f"{d[:3]}-{d[3:6]}-{d[6:]}"
 
@@ -62,6 +64,7 @@ def _build(report: Report):
     if "month" in f.c:
         columns.append(f.c.month)
     columns += [
+        acc.c.platform.label("platform"),
         acc.c.customer_id.label("account_id"),
         acc.c.name.label("account_name"),
         acc.c.currency_code.label("currency"),
@@ -113,7 +116,7 @@ def _format_row(row: dict[str, Any], is_fact: bool) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for key, value in row.items():
         if key == "account_id":
-            out[key] = _customer_id(value)
+            out[key] = _customer_id(value, row.get("platform"))
         elif key.endswith("_micros"):
             out[key.removesuffix("_micros")] = _money(value)
         elif key in _METRICS and isinstance(value, Decimal):

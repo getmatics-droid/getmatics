@@ -152,6 +152,20 @@ a cost per item. No customer names, emails or addresses are read.
 `python -m getmatics.sync shopify` runs the store sync in the foreground. App setup,
 keys and terminal test steps: [docs/shopify-setup.md](docs/shopify-setup.md).
 
+## Meta Ads
+
+A workspace can connect Meta (Facebook and Instagram) ad accounts with Facebook Login
+for Business, read-only (`ads_read`, plus `business_management` to list accounts shared
+through business portfolios). Meta accounts are `ad_accounts` rows with
+`platform = 'meta_ads'` and their data goes into the same `gads_*` tables as Google
+Ads (ad sets as ad groups; link clicks as clicks; Facebook / Instagram / ... placements
+as campaign segments), so Overview, Advertising, Insights, goals, CSV export and the MCP
+tools work for both, with a `platform` filter (`google_ads`, `meta_ads`, or all).
+Conversions are the events chosen per ad account (default purchases and leads); every
+other event counts in All conversions. Conversions are never added across platforms in
+the assistant's answers. App setup, keys and the development-mode limits:
+[docs/meta-ads-setup.md](docs/meta-ads-setup.md).
+
 ## Checking imported data against Google Ads
 
 `python -m getmatics.reconcile` re-runs each report's query live for a period and

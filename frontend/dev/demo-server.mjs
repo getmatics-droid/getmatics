@@ -76,6 +76,47 @@ for (let i = HISTORY_DAYS; i >= 1; i--) {
   }
 }
 
+
+// ---------- Meta Ads (DEMO_META=1) ----------
+const META_DEMO = process.env.DEMO_META === "1";
+const META_EVENTS = [
+  ["purchase", "Purchases", true], ["lead", "Leads", true], ["messaging", "Messaging conversations", false], ["complete_registration", "Registrations", false],
+  ["add_to_cart", "Adds to cart", false], ["initiate_checkout", "Checkouts started", false], ["subscribe", "Subscriptions", false], ["contact", "Contacts", false],
+].map(([key, label, d]) => ({ key, label, default: d }));
+const metaState = {};
+function metaOf(ws) {
+  metaState[ws] ??= META_DEMO
+    ? { status: "connected", connected_at: addDays(iso(today), -12) + "T09:00:00Z", accounts: [
+        { customer_id: "101010101010101", name: "Northwind Outdoor (Meta)", business_name: null, level: 0, selected: true, history_months: 12, conversion_events: null },
+        { customer_id: "202020202020202", name: "Lakeside Cafe", business_name: "Bright Ads Studio", level: 1, selected: false, history_months: 6, conversion_events: null },
+      ] }
+    : { status: "not_connected", connected_at: null, accounts: [] };
+  return metaState[ws];
+}
+function metaOut(ws) {
+  const m = metaOf(ws);
+  return {
+    workspace_id: ws, organization_id: orgOf(ws).id, platform: "meta_ads", configured: META_DEMO, missing_settings: META_DEMO ? [] : ["META_APP_ID", "META_APP_SECRET", "META_CONFIG_ID"],
+    can_manage: CAPS.manage.includes(DEMO_ROLE), status: m.status, google_email: null, connected_at: m.connected_at, accounts_refreshed_at: m.connected_at, last_error: null,
+    default_history_months: 6, max_daily_history_months: 37, max_history_months: 37,
+    logins: m.status === "not_connected" ? [] : [{ id: "meta-login", google_email: "Sam Rivera (1029384756)", status: m.status, connected_at: m.connected_at, accounts_refreshed_at: m.connected_at, last_error: null, can_manage: true, expires_at: addDays(iso(today), 48) + "T09:00:00Z" }],
+    conversion_event_options: META_EVENTS,
+    accounts: m.accounts.map((a) => ({
+      customer_id: a.customer_id, name: a.name, currency_code: "USD", time_zone: "America/New_York", is_manager: false, is_test_account: false, google_status: "ACTIVE",
+      manager_customer_id: a.business_name ? "77001" : null, level: a.level, accessible: true, selectable: true, selected: a.selected, history_months: a.history_months,
+      other_workspace_id: null, other_workspace_name: null, other_selected: false, also_in: [], google_email: null, business_name: a.business_name, conversion_events: a.conversion_events,
+    })),
+  };
+}
+function withMeta(ws, out) {
+  const picked = metaOf(ws).accounts.filter((a) => a.selected);
+  if (!picked.length || !out.accounts.length) return out;
+  const tmpl = out.accounts[0];
+  const reports = ["campaign_daily", "ad_group_daily", "ad_daily", "conversion_action_daily", "device_daily", "country_daily", "platform_daily"].map((r) => ({ ...tmpl.reports[0], report: r, title: { platform_daily: "Facebook / Instagram by day" }[r] ?? (tmpl.reports.find((x) => x.report === r)?.title ?? r), applies: true, state: tmpl.reports[0].state }));
+  const rows = picked.map((a) => ({ ...tmpl, platform: "meta_ads", customer_id: a.customer_id, name: a.name, history_months: a.history_months, failed: 0, failed_jobs: [], reports, history: { ...tmpl.history, complete_reports: reports.length, applicable_reports: reports.length } }));
+  return { ...out, accounts: [...out.accounts.map((x) => ({ ...x, platform: "google_ads" })), ...rows] };
+}
+
 // ---------- state ----------
 
 const user = { id: "u1", email: "demo@example.com", first_name: "Sam", last_name: "Rivera" };
@@ -485,6 +526,12 @@ function breakdown(sc, dim) {
       }
     } else if (dim === "hour") {
       HOUR.forEach((w, h) => results.push({ segment: h, ...base, ...derive(scaled(ar, w / HOUR_SUM, h >= 19 && h <= 22 ? 1.3 : 0.92)) }));
+    } else if (dim === "platform") {
+      if (!META_DEMO || a !== sc.accounts[0]) continue;
+      const names = { facebook: "Facebook", instagram: "Instagram", audience_network: "Audience Network" };
+      for (const [seg, share, conv] of [["facebook", 0.38, 1.05], ["instagram", 0.24, 0.9], ["audience_network", 0.04, 0.4]]) {
+        results.push({ segment: seg, placement: names[seg], ...base, ...derive(scaled(ar, share, conv)) });
+      }
     } else {
       // Where people were: mostly home market, some spill-over that converts worse.
       const home = a.customer_id === "431-220-7712" ? "2124" : "2840";
@@ -1246,7 +1293,20 @@ async function api(req, res, url) {
     extras(ws).paused[b.account] = b.paused;
     return json(res, syncOut(ws));
   }
-  if (rest === "/sync") return json(res, syncOut(ws));
+  if (rest === "/sync") return json(res, withMeta(ws, syncOut(ws)));
+  if (rest === "/meta-ads" || rest === "/meta-ads/refresh") return json(res, metaOut(ws));
+  if (rest === "/meta-ads/accounts" && req.method === "PUT") {
+    const { accounts } = await body(req);
+    for (const c of accounts) Object.assign(metaOf(ws).accounts.find((a) => a.customer_id === c.customer_id) ?? {}, { selected: c.selected, history_months: c.history_months });
+    return json(res, metaOut(ws));
+  }
+  if ((m = rest.match(/^\/meta-ads\/accounts\/([^/]+)\/conversion-events$/))) {
+    const { events } = await body(req);
+    const a = metaOf(ws).accounts.find((x) => x.customer_id === m[1]);
+    if (a) a.conversion_events = events;
+    return json(res, metaOut(ws));
+  }
+  if (rest.startsWith("/meta-ads/")) return json(res, metaOut(ws));
   if (rest === "/reports") return json(res, REPORTS.map(([name, title, kind]) => ({ name, title, kind })));
   if (rest.startsWith("/reports/")) {
     res.writeHead(200, { "Content-Type": "text/csv", "Content-Disposition": "attachment; filename=demo.csv" });

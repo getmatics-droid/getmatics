@@ -2,11 +2,11 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { api, GoogleAdsConnection, ShopifyConnection, SyncStatus, WebSources, Workspace } from "@/lib/api";
+import { AdConnection, api, GoogleAdsConnection, ShopifyConnection, SyncStatus, WebSources, Workspace } from "@/lib/api";
 import { ago } from "@/lib/format";
 import { handleError, useMe } from "@/lib/session";
 import { AppShell, FullPageLoading, PageHead, Tab, TABS, visibleTabs, workspaceHref } from "@/components/AppShell";
-import { GoogleAdsMark, IconAlert, IconCheckCircle } from "@/components/icons";
+import { GoogleAdsMark, IconAlert, IconCheckCircle, MetaAdsMark } from "@/components/icons";
 import { presetRange, Preset, Range, RangePicker } from "@/components/RangePicker";
 import { AccountFilter, Note } from "@/components/ui";
 import { NeedsConnectionState, ReconnectState, StaleState } from "@/components/states";
@@ -45,7 +45,8 @@ function WorkspacePage() {
   const returnedParam = params.get("google_ads_error") ?? params.get("google_ads");
   const shopifyReturned = params.get("shopify_error") ?? params.get("shopify");
   const webReturned = params.get("google_web");
-  const requested = params.get("tab") ?? (returnedParam || shopifyReturned || webReturned ? "data" : "");
+  const metaReturned = params.get("meta_ads_error") ?? params.get("meta_ads");
+  const requested = params.get("tab") ?? (returnedParam || shopifyReturned || webReturned || metaReturned ? "data" : "");
   const urlTab: Tab = (LEGACY[requested] ?? (TABS.some((t) => t.id === requested) ? requested : "dashboard")) as Tab;
   const returned = params.get("google_ads_error") ?? params.get("google_ads");
   const setup = params.get("setup");
@@ -54,12 +55,14 @@ function WorkspacePage() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [conn, setConn] = useState<GoogleAdsConnection | null>(null);
   const [shop, setShop] = useState<ShopifyConnection | null>(null);
+  const [meta, setMeta] = useState<AdConnection | null>(null);
   const [shopLoaded, setShopLoaded] = useState(false);
   const [web, setWeb] = useState<WebSources | null>(null);
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const range = useMemo(() => readRange(params), [params]);
   const account = params.get("account") ?? "";
+  const platformParam = params.get("platform") ?? "";
   const compare: Compare = params.get("compare") === "year" ? "year" : "previous";
   const levelParam = params.get("level") as AdvLevel | null;
   const level: AdvLevel = ADV_LEVELS.some((l) => l.id === levelParam) ? levelParam! : "campaigns";
@@ -83,6 +86,7 @@ function WorkspacePage() {
   const setRange = (r: Range) =>
     navigate(r.preset === "custom" ? { range: "custom", start: r.start, end: r.end } : { range: r.preset === "last30" ? null : r.preset, start: null, end: null });
   const setAccount = (a: string) => navigate({ account: a || null, campaign: null });
+  const setPlatform = (p: string) => navigate({ platform: p || null, account: null, campaign: null });
   const setCompare = (c: Compare) => navigate({ compare: c === "previous" ? null : c });
   const setCampaign = (c: string) => navigate({ campaign: c || null });
 
@@ -116,6 +120,10 @@ function WorkspacePage() {
       .webSources(id)
       .then(setWeb)
       .catch(() => setWeb(null));
+    api
+      .metaAds(id)
+      .then(setMeta)
+      .catch(() => setMeta(null));
   }, [id, loadStatus]);
 
   // While a Google Analytics / Search Console import runs, refresh its state now and then.
@@ -181,10 +189,12 @@ function WorkspacePage() {
   // ---------- onboarding: Shopify (optional) -> Google Ads -> choose accounts -> first import ----------
   // Only people who can manage the workspace are walked through setup; everyone
   // else, and anyone who chose "Skip for now", sees the app with a short note.
-  const anySelected = conn.accounts.some((a) => a.selected);
+  // Meta Ads in use (connected, or accounts chosen) counts as an ad platform set up.
+  const metaInUse = !!meta && (meta.status !== "not_connected" || meta.accounts.some((a) => a.selected));
+  const anySelected = conn.accounts.some((a) => a.selected) || (meta?.accounts.some((a) => a.selected) ?? false);
   const skipped = setup === "skip" || (typeof window !== "undefined" && sessionStorage.getItem(`gm-skip-connect-${workspace.id}`) === "1");
   const hasStore = (shop?.stores.length ?? 0) > 0;
-  const inSetup = conn.status === "not_connected" && !anySelected && conn.can_manage && !skipped;
+  const inSetup = conn.status === "not_connected" && !anySelected && !metaInUse && !metaReturned && conn.can_manage && !skipped;
   if (inSetup && !shopLoaded) return <FullPageLoading />;
   const storeSkipped = typeof window !== "undefined" && sessionStorage.getItem(skipStoreKey(workspace.id)) === "1";
   if (inSetup && shop?.configured && !hasStore && !storeSkipped && setup !== "google" && (!shopifyReturned || setup === "store")) {
@@ -202,7 +212,7 @@ function WorkspacePage() {
     );
   }
   if (inSetup && ((!hasStore && !shopifyReturned) || setup === "google")) {
-    return <ConnectStep me={me} workspace={workspace} conn={conn} returned={returned} storeConnected={params.get("shopify") === "connected"} />;
+    return <ConnectStep me={me} workspace={workspace} conn={conn} meta={meta} returned={returned} storeConnected={params.get("shopify") === "connected"} />;
   }
   if ((conn.status === "connected" || conn.status === "error") && !anySelected && conn.can_manage) {
     return (
@@ -222,10 +232,13 @@ function WorkspacePage() {
   // ---------- the app ----------
   // A tab this role may not open (e.g. Integrations for a client viewer) falls back to Overview.
   const tab: Tab = visibleTabs(ws).some((t) => t.id === urlTab) ? urlTab : "dashboard";
-  const accounts = status?.accounts ?? [];
+  // The ad platforms with accounts here; the switch shows only when there are two.
+  const platforms = new Set((status?.accounts ?? []).map((a) => a.platform ?? "google_ads"));
+  const platform = platforms.size > 1 && (platformParam === "google_ads" || platformParam === "meta_ads") ? platformParam : "";
+  const accounts = (status?.accounts ?? []).filter((a) => !platform || (a.platform ?? "google_ads") === platform);
   // One source of truth (GET /sync summary): the toolbar, dashboard and Data sources agree.
   const importing = status?.summary.importing ?? false;
-  const needsAttention = conn.status === "needs_reconnect" || conn.status === "error" || status?.summary.state === "attention";
+  const needsAttention = conn.status === "needs_reconnect" || conn.status === "error" || meta?.status === "needs_reconnect" || status?.summary.state === "attention";
   const lastSync = accounts.map((a) => a.last_synced_at).filter(Boolean).sort().reverse()[0] ?? null;
   const usesRange = tab === "dashboard" || tab === "sales" || tab === "website" || tab === "insights" || tab === "campaigns" || tab === "reports";
 
@@ -249,6 +262,13 @@ function WorkspacePage() {
           {importing ? "Importing" : `Updated ${ago(lastSync)}`}
         </span>
       )}
+      {platforms.size > 1 && (tab === "dashboard" || tab === "campaigns") && (
+        <select className="select" aria-label="Ad platform" value={platform} onChange={(e) => setPlatform(e.target.value)}>
+          <option value="">All ad platforms</option>
+          <option value="google_ads">Google Ads</option>
+          <option value="meta_ads">Meta Ads</option>
+        </select>
+      )}
       {tab !== "sales" && tab !== "website" && (
         <AccountFilter
           accounts={accounts.map((a) => ({ id: a.customer_id, name: a.name, currency: a.currency_code }))}
@@ -267,7 +287,7 @@ function WorkspacePage() {
   ) : null;
   const advLevel = ADV_LEVELS.find((l) => l.id === level)!;
   const sh = tab === "settings" ? settingsHead : null;
-  const title = sh ? sh.title : tab === "campaigns" ? advLevel.label : TABS.find((t) => t.id === tab)!.label;
+  const title = sh ? sh.title : tab === "campaigns" ? (platform === "meta_ads" && level === "ad_groups" ? "Ad sets" : advLevel.label) : TABS.find((t) => t.id === tab)!.label;
   const SUBTITLE: Partial<Record<Tab, string>> = {
     dashboard: hasStore ? "Your store sales and advertising performance at a glance." : "Your advertising performance at a glance.",
     sales: "Verified sales from your Shopify store, next to your ad spend.",
@@ -280,14 +300,26 @@ function WorkspacePage() {
     settings: "Manage your workspace, goals, team and connections.",
   };
   const subtitle = sh?.subtitle ?? SUBTITLE[tab];
-  const connPill =
-    (tab === "dashboard" || tab === "campaigns" || tab === "reports" || tab === "insights") && conn.status !== "not_connected" ? (
-      <a className="conn-pill" href={workspaceHref(workspace.id, "data")} title={lastSync ? `Last import ${new Date(lastSync).toLocaleString()} (${ago(lastSync)})` : "Not imported yet"}>
-        <GoogleAdsMark />
-        Google Ads ·{" "}
-        {conn.status === "connected" ? <span className="ok">Connected</span> : <span className="bad">{conn.status === "needs_reconnect" ? "Reconnect" : "Needs attention"}</span>}
-      </a>
-    ) : null;
+  const pillTabs = tab === "dashboard" || tab === "campaigns" || tab === "reports" || tab === "insights";
+  const pillTitle = lastSync ? `Last import ${new Date(lastSync).toLocaleString()} (${ago(lastSync)})` : "Not imported yet";
+  const pillState = (c: GoogleAdsConnection) =>
+    c.status === "connected" ? <span className="ok">Connected</span> : <span className="bad">{c.status === "needs_reconnect" ? "Reconnect" : "Needs attention"}</span>;
+  const connPill = pillTabs ? (
+    <>
+      {conn.status !== "not_connected" && (
+        <a className="conn-pill" href={workspaceHref(workspace.id, "data")} title={pillTitle}>
+          <GoogleAdsMark />
+          Google Ads · {pillState(conn)}
+        </a>
+      )}
+      {meta && metaInUse && (
+        <a className="conn-pill" href={`${workspaceHref(workspace.id, "data")}#meta-ads`} title={pillTitle}>
+          <MetaAdsMark />
+          Meta Ads · {pillState(meta)}
+        </a>
+      )}
+    </>
+  ) : null;
   const head = (
     <PageHead
       title={
@@ -308,7 +340,7 @@ function WorkspacePage() {
   const connectHref = api.googleAdsConnectUrl(workspace.id);
   const canManage = conn.can_manage;
   const notConnectedNote =
-    tab !== "data" && tab !== "settings" && tab !== "sales" && tab !== "website" && conn.status === "not_connected" ? (
+    tab !== "data" && tab !== "settings" && tab !== "sales" && tab !== "website" && conn.status === "not_connected" && !metaInUse ? (
       <div style={{ marginBottom: 16 }}>
         <NeedsConnectionState href={connectHref} canManage={canManage} />
       </div>
@@ -379,6 +411,7 @@ function WorkspacePage() {
           head={head}
           importing={importing}
           canEditGoals={workspace.capabilities.includes("manage")}
+          platform={platform}
         />
       )}
       {tab === "website" && <WebsiteView workspaceId={workspace.id} range={range} head={head} canManage={workspace.capabilities.includes("manage")} />}
@@ -399,6 +432,7 @@ function WorkspacePage() {
           setCampaign={setCampaign}
           head={head}
           canExport={workspace.capabilities.includes("export")}
+          platform={platform}
         />
       )}
       {tab === "reports" && <ReportsPanel workspaceId={workspace.id} range={range} account={account} accounts={accounts} head={head} canExport={workspace.capabilities.includes("export")} />}
@@ -418,6 +452,9 @@ function WorkspacePage() {
           web={web}
           setWeb={setWeb}
           webReturned={webReturned}
+          meta={meta}
+          setMeta={setMeta}
+          metaReturned={metaReturned}
         />
       )}
       {tab === "ai" && <AiConnections workspaceId={workspace.id} head={head} />}

@@ -7,7 +7,7 @@
  */
 
 import { ReactNode, useEffect, useState } from "react";
-import { AccountSync, api, Change, Envelope, GoogleAdsConnection, ShopifyConnection, StoreSales, SummaryRow, SyncStatus, WebSources, WebsiteSummary } from "@/lib/api";
+import { AccountSync, AdConnection, AdPlatform, api, Change, Envelope, GoogleAdsConnection, ShopifyConnection, StoreSales, SummaryRow, SyncStatus, WebSources, WebsiteSummary } from "@/lib/api";
 import { ago, daysBetween, fmtDateTime, fmtDay, historyLabel, iso, num, pct } from "@/lib/format";
 import { handleError } from "@/lib/session";
 import { CONNECTION, HISTORY_STATE, RECENT_STATE, SYNC_STATE } from "@/lib/status";
@@ -21,6 +21,8 @@ import { AccountPicker } from "./AccountPicker";
 import { ServerSetupNote } from "./Setup";
 import { SHOPIFY_STATE, ShopifyCard, ShopifySection } from "./Shopify";
 import { GoogleWebSections, WEB_STATE, WebCard } from "./GoogleWeb";
+import { MetaAdsCard, MetaAdsSection, metaConnected } from "./MetaAds";
+import { MetaAdsMark } from "@/components/icons";
 
 function Coverage({ a }: { a: AccountSync }) {
   const today = iso(new Date());
@@ -72,7 +74,8 @@ function AccountStatusRow({
           <div className="truncate" style={{ fontWeight: 500 }}>
             {a.name ?? a.customer_id}
           </div>
-          <div className="xsmall muted tabular">
+          <div className="xsmall muted tabular row" style={{ gap: 6 }}>
+            {a.platform === "meta_ads" ? <MetaAdsMark size={12} /> : <GoogleAdsMark size={12} />}
             {[a.customer_id, a.currency_code, a.time_zone].filter(Boolean).join(" · ")}
           </div>
         </div>
@@ -202,8 +205,8 @@ function DeleteData({ a, busy, onDelete }: { a: AccountSync; busy: boolean; onDe
         title={`Delete everything imported for ${a.name ?? a.customer_id}?`}
       >
         <p style={{ margin: "0 0 8px" }}>
-          This permanently removes its reports, settings, import history and conversion mapping from this workspace, and stops importing it. Nothing changes in Google
-          Ads. You can choose the account again later to re-import what Google still keeps. This cannot be undone.
+          This permanently removes its reports, settings, import history and conversion mapping from this workspace, and stops importing it. Nothing changes in{" "}
+          {a.platform === "meta_ads" ? "Meta" : "Google"} Ads. You can choose the account again later to re-import what Google still keeps. This cannot be undone.
         </p>
         <div className="row wrap" style={{ gap: 8 }}>
           <input
@@ -352,6 +355,9 @@ export function DataSources({
   web,
   setWeb,
   webReturned,
+  meta,
+  setMeta,
+  metaReturned,
 }: {
   workspaceId: string;
   conn: GoogleAdsConnection;
@@ -367,8 +373,20 @@ export function DataSources({
   web: WebSources | null;
   setWeb: (w: WebSources) => void;
   webReturned?: string | null;
+  meta: AdConnection | null;
+  setMeta: (c: AdConnection) => void;
+  metaReturned?: string | null;
 }) {
   const [managing, setManaging] = useState(false);
+  // Back from Facebook with no account chosen yet: open the Meta account picker.
+  const [metaManaging, setMetaManaging] = useState(
+    () => metaReturned === "connected" && !!meta && !meta.accounts.some((a) => a.selected),
+  );
+  const metaOn = metaConnected(meta) || (meta?.accounts.some((a) => a.selected) ?? false);
+  const metaAccounts = meta?.accounts.filter((a) => a.selected).length ?? 0;
+  useEffect(() => {
+    if (metaReturned === "connected" && meta && !meta.accounts.some((a) => a.selected)) setMetaManaging(true);
+  }, [metaReturned, meta]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [label, tone] = CONNECTION[conn.status];
@@ -461,7 +479,7 @@ export function DataSources({
     const [l, t] = WEB_STATE[worst.sync_state];
     return { label: l, tone: t, connected: list.some((s) => s.status === "connected") };
   };
-  const connectedCount = (connected ? 1 : 0) + (hasStore ? 1 : 0) + (gaSources.length ? 1 : 0) + (scSources.length ? 1 : 0);
+  const connectedCount = (connected ? 1 : 0) + (metaConnected(meta) ? 1 : 0) + (hasStore ? 1 : 0) + (gaSources.length ? 1 : 0) + (scSources.length ? 1 : 0);
 
   return (
     <>
@@ -495,11 +513,12 @@ export function DataSources({
                   conn={conn}
                   label={label}
                   tone={tone}
-                  accounts={accounts.length}
+                  accounts={accounts.filter((a) => a.platform !== "meta_ads").length}
                   busy={busy}
                   onManage={() => setManaging(true)}
                   onSync={() => act(() => reloadStatus(() => api.syncNow(workspaceId)))}
                 />
+                {meta && metaOn && <MetaAdsCard workspaceId={workspaceId} meta={meta} accounts={metaAccounts} onManage={() => setMetaManaging(true)} />}
                 {hasStore && <ShopifyCard workspaceId={workspaceId} shop={shop!} sales={storeSales} />}
                 {!hasStore && (
                   <a className="connected-empty small muted" href="#shopify">
@@ -552,6 +571,8 @@ export function DataSources({
             ga4={webState(gaSources)}
             searchConsole={webState(scSources)}
             webEnabled={!!web?.enabled}
+            meta={meta?.configured || metaOn ? { label: CONNECTION[meta!.status][0], tone: CONNECTION[meta!.status][1], connected: metaConnected(meta) } : null}
+            metaEnabled={!!meta?.configured || metaOn}
           />
         </div>
 
@@ -559,7 +580,7 @@ export function DataSources({
 
         {web?.enabled && <GoogleWebSections workspaceId={workspaceId} web={web} setWeb={setWeb} busy={busy} act={act} returned={webReturned} />}
 
-        <IntegrationCatalog webEnabled={!!web?.enabled} />
+        <IntegrationCatalog webEnabled={!!web?.enabled} metaEnabled={!!meta?.configured || metaOn} />
 
         <h2 className="section-title" id="google-ads">
           Google Ads connection
@@ -635,6 +656,20 @@ export function DataSources({
           />
         )}
 
+        {meta && (
+          <MetaAdsSection
+            workspaceId={workspaceId}
+            meta={meta}
+            setMeta={setMeta}
+            managing={metaManaging}
+            setManaging={setMetaManaging}
+            reloadStatus={() => reloadStatus()}
+            busy={busy}
+            act={act}
+            returned={metaReturned}
+          />
+        )}
+
         <section className="card" style={{ overflow: "hidden", scrollMarginTop: 90 }} id="import-status">
           <div className="card-head" style={{ paddingBottom: 12 }}>
             <h2>Import status</h2>
@@ -669,7 +704,10 @@ export function DataSources({
                       isAdmin
                         ? (confirm) =>
                             act(async () => {
-                              setConn(await api.deleteAccountData(workspaceId, a.customer_id, confirm));
+                              const platform: AdPlatform = a.platform ?? "google_ads";
+                              const c = await api.deleteAccountData(workspaceId, a.customer_id, confirm, platform);
+                              if (platform === "meta_ads") setMeta(c);
+                              else setConn(c);
                               await reloadStatus();
                             })
                         : undefined
@@ -681,7 +719,7 @@ export function DataSources({
           )}
           {status && (
             <div className="card-foot">
-              <span className="xsmall muted">Google Ads API use today</span>
+              <span className="xsmall muted">Google Ads API use today (Meta is counted separately)</span>
               <span className="row" style={{ gap: 12, minWidth: 260 }}>
                 <span className="grow">
                   <div className="meter" title={`${status.operations_today} of ${status.operation_limit} operations`}>
@@ -712,7 +750,7 @@ function ConnectBanner() {
       </span>
       <div className="grow">
         <h2>Connect your tools</h2>
-        <p className="ink-2">Bring your ads, store, analytics and SEO data together in one place. Google Ads and Shopify work today, with Google Analytics and Search Console next; the others are on the way.</p>
+        <p className="ink-2">Bring your ads, store, analytics and SEO data together in one place. Google Ads, Meta Ads, Shopify, Google Analytics and Search Console work today; the others are on the way.</p>
       </div>
       <div className="hero-art" aria-hidden="true">
         <span className="hero-tile t1">
@@ -860,7 +898,11 @@ function IntegrationHealth({
   ga4,
   searchConsole,
   webEnabled,
+  meta,
+  metaEnabled,
 }: {
+  meta: { label: string; tone: Tone; connected: boolean } | null;
+  metaEnabled: boolean;
   googleLabel: string;
   googleTone: Tone;
   connected: boolean;
@@ -870,12 +912,13 @@ function IntegrationHealth({
   webEnabled: boolean;
 }) {
   const other: Record<string, { state: { label: string; tone: Tone; connected: boolean } | null; anchor: string }> = {
+    meta_ads: { state: meta, anchor: "#meta-ads" },
     shopify: { state: shopify, anchor: "#shopify" },
     ga4: { state: ga4, anchor: "#analytics" },
     search_console: { state: searchConsole, anchor: "#search_console" },
   };
   // Planned sources can't be connected yet, so they don't count towards the total.
-  const SOURCES = sourcesFor(webEnabled);
+  const SOURCES = sourcesFor(webEnabled, metaEnabled);
   const total = SOURCES.filter((s) => s.status !== "planned").length;
   const n = (connected ? 1 : 0) + Object.values(other).filter((o) => o.state?.connected).length;
   const r = 52;
@@ -943,10 +986,10 @@ const CAT_COLOR: Record<SourceCategory, string> = {
 };
 
 /** Every planned source, filterable by category. Planned ones are labelled and have no buttons. */
-function IntegrationCatalog({ webEnabled }: { webEnabled: boolean }) {
+function IntegrationCatalog({ webEnabled, metaEnabled }: { webEnabled: boolean; metaEnabled: boolean }) {
   const [cat, setCat] = useState<SourceCategory | "all">("all");
   const cats = Object.keys(CATEGORY_LABEL) as SourceCategory[];
-  const items = sourcesFor(webEnabled).filter((s) => s.status === "planned" && (cat === "all" || s.category === cat));
+  const items = sourcesFor(webEnabled, metaEnabled).filter((s) => s.status === "planned" && (cat === "all" || s.category === cat));
   return (
     <section className="card">
       <div className="card-head" style={{ flexWrap: "wrap", gap: 10 }}>

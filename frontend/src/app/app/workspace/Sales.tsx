@@ -4,7 +4,7 @@
  * Sales: "What did the store actually sell, and did advertising pay for itself?"
  *
  * Verified sales from Shopify (net sales = gross - discounts - refunds; no shipping,
- * no tax), with Google Ads spend beside it: total ROAS = net sales / ad spend, ad spend
+ * no tax), with ad spend beside it: total ROAS = net sales / ad spend, ad spend
  * per new customer, and estimated profit when Shopify has a cost per item for (almost)
  * every product. Missing costs stay missing; they are never counted as zero.
  */
@@ -74,7 +74,7 @@ function NoStore({ workspaceId, canManage }: { workspaceId: string; canManage: b
         <h2 style={{ marginTop: 12 }}>Connect your Shopify store</h2>
         <p className="small muted" style={{ maxWidth: 520, margin: "6px auto 16px" }}>
           See verified sales, average order value, new and returning customers, best-selling products and estimated profit, side by side with your
-          Google Ads spend.
+          ad spend.
         </p>
         {canManage ? (
           <a className="btn btn-primary" href={`${workspaceHref(workspaceId, "data")}#shopify`}>
@@ -281,10 +281,10 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
       label="Total ROAS"
       value={b.total_roas == null ? "—" : `${b.total_roas.toFixed(2)}x`}
       change={b.total_roas == null ? null : moneyChange(b.total_roas, pb.total_roas)}
-      sub={b.total_roas == null ? <span className="xsmall muted">Needs Google Ads spend in {c}</span> : undefined}
+      sub={b.total_roas == null ? <span className="xsmall muted">Needs ad spend in {c}</span> : undefined}
       color="var(--c-traffic)"
       compareLabel={compareLabel}
-      tip="Store net sales divided by Google Ads spend. Counts every sale, whatever brought it."
+      tip="Store net sales divided by ad spend. Counts every sale, whatever brought it."
     />,
     <StatCard
       key="profit"
@@ -301,7 +301,7 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
       }
       color="var(--c-growth)"
       compareLabel={compareLabel}
-      tip="Net sales − product cost − Google Ads spend. Shipping, fees and other costs are not included."
+      tip="Net sales − product cost − ad spend. Shipping, fees and other costs are not included."
     />,
   ];
   if (!compact) {
@@ -340,14 +340,14 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
         change={b.cost_per_new_customer == null ? null : moneyChange(b.cost_per_new_customer, pb.cost_per_new_customer)}
         color={SPEND}
         compareLabel={compareLabel}
-        tip="Google Ads spend / new customers. Higher is worse."
+        tip="Ad spend / new customers. Higher is worse."
       />,
       <StatCard
         key="spend"
       def={cardDef("money", "neutral")}
       currency={c}
         icon={<IconWallet />}
-        label="Google Ads spend"
+        label="Ad spend"
         value={b.ad_spend == null ? "—" : money(b.ad_spend, c)}
         change={b.ad_spend == null ? null : moneyChange(b.ad_spend, pb.ad_spend)}
         sub={b.ad_spend_share_of_sales != null ? <span className="xsmall muted">{pct(b.ad_spend_share_of_sales, 0)} of net sales</span> : undefined}
@@ -423,10 +423,10 @@ export function SalesView({
               <div className="grid-12">
                 <div className="span-8">
                   <ChartCard
-                    title="Net sales and Google Ads spend"
+                    title="Net sales and ad spend"
                     subtitle={`${fmtDay(shown.start, true)} – ${fmtDay(shown.end, true)} by day${shown.end !== range.end ? " (including today)" : ""}`}
                     csv={() => ({
-                      headers: ["Date", `Net sales (${c})`, "Orders", `Refunds (${c})`, `Google Ads spend (${c})`],
+                      headers: ["Date", `Net sales (${c})`, "Orders", `Refunds (${c})`, `Ad spend (${c})`],
                       rows: daily.map((d) => [d.date, d.net_sales, d.orders, d.refunds, d.ad_spend]),
                     })}
                     filename="sales-and-spend"
@@ -440,7 +440,7 @@ export function SalesView({
                           <Legend
                             items={[
                               { key: "sales", label: "Net sales", color: REVENUE },
-                              { key: "spend", label: "Google Ads spend", color: SPEND },
+                              { key: "spend", label: "Ad spend", color: SPEND },
                             ]}
                             hidden={hidden}
                             onToggle={toggle}
@@ -450,7 +450,7 @@ export function SalesView({
                           labels={daily.map((d) => d.date)}
                           series={[
                             { key: "sales", label: "Net sales", color: REVENUE, values: daily.map((d) => d.net_sales) },
-                            { key: "spend", label: "Google Ads spend", color: SPEND, values: daily.map((d) => d.ad_spend) },
+                            { key: "spend", label: "Ad spend", color: SPEND, values: daily.map((d) => d.ad_spend) },
                           ]}
                           hidden={hidden}
                           format={(v) => money(v, c)}
@@ -481,7 +481,7 @@ export function SalesView({
         })}
         <p className="xsmall muted">
           <IconAlert size={12} style={{ verticalAlign: -2 }} /> {data.source}. Days follow the store&apos;s time zone, and &ldquo;Last N days&rdquo; include today because orders refresh every 30 minutes. Total ROAS and profit use the
-          workspace&apos;s Google Ads spend for the same days.
+          workspace&apos;s ad spend (Google Ads and Meta Ads) for the same days.
         </p>
       </div>
     </>
@@ -506,7 +506,7 @@ export function StoreStrip({ workspaceId, range }: { workspaceId: string; range:
       </div>
       <SalesCards cur={cur} compareLabel={compareLabel} compact />
       <h2 className="section-title" style={{ margin: "10px 0 0" }}>
-        Advertising <span className="xsmall muted" style={{ fontWeight: 400 }}>· Google Ads</span>
+        Advertising <span className="xsmall muted" style={{ fontWeight: 400 }}>· Google Ads and Meta Ads</span>
       </h2>
     </section>
   );

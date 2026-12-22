@@ -19,6 +19,7 @@ from sqlalchemy import (
     String,
     Text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from getmatics.tenancy.models import Base, Timestamps
@@ -41,11 +42,16 @@ integration_status_enum = Enum(
 # Integration.provider values. "demo" marks sample data made by getmatics.demo_data
 # (for the ChatGPT directory reviewer and product demos): nothing is synced for it.
 GOOGLE_ADS_PROVIDER = "google_ads"
+META_ADS_PROVIDER = "meta_ads"
 DEMO_PROVIDER = "demo"
+# AdAccount.platform values: which ad platform the account is on.
+AD_PLATFORMS = (GOOGLE_ADS_PROVIDER, META_ADS_PROVIDER)
+PLATFORM_NAMES = {GOOGLE_ADS_PROVIDER: "Google Ads", META_ADS_PROVIDER: "Meta Ads"}
 
 DEFAULT_HISTORY_MONTHS = 6
 MAX_DAILY_HISTORY_MONTHS = 37  # Google keeps daily data for 37 months (since June 2026)
 MAX_HISTORY_MONTHS = 48  # beyond 37 months: monthly totals only
+MAX_META_HISTORY_MONTHS = 37  # Meta's Insights API reaches back 37 months
 
 
 class Integration(Timestamps, Base):
@@ -79,8 +85,11 @@ class IntegrationCredential(Timestamps, Base):
     organization_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("organizations.id", ondelete="CASCADE")
     )
+    # Google: the refresh token. Meta: the access token itself (system-user tokens do
+    # not expire; user tokens last about 60 days, see expires_at).
     refresh_token_encrypted: Mapped[bytes] = mapped_column(LargeBinary)
     scopes: Mapped[str] = mapped_column(Text)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AdAccount(Timestamps, Base):
@@ -98,11 +107,16 @@ class AdAccount(Timestamps, Base):
     integration_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("integrations.id", ondelete="CASCADE"), index=True
     )
+    # google_ads or meta_ads (the login's provider; sample data counts as Google Ads).
+    platform: Mapped[str] = mapped_column(String(16), default=GOOGLE_ADS_PROVIDER)
+    # Google: the customer id. Meta: the ad account id (the digits after "act_").
     customer_id: Mapped[int] = mapped_column(BigInteger)
     # Sent as login-customer-id: the directly accessible account (often the manager)
     # through which we reach this one.
     login_customer_id: Mapped[int] = mapped_column(BigInteger)
     manager_customer_id: Mapped[int | None] = mapped_column(BigInteger)
+    # Meta: the business portfolio's name (manager_customer_id is its id).
+    manager_name: Mapped[str | None] = mapped_column(Text)
     name: Mapped[str | None] = mapped_column(Text)
     currency_code: Mapped[str | None] = mapped_column(String(3))
     time_zone: Mapped[str | None] = mapped_column(Text)
@@ -116,3 +130,5 @@ class AdAccount(Timestamps, Base):
     history_months: Mapped[int] = mapped_column(Integer, default=DEFAULT_HISTORY_MONTHS)
     # True: the historical import is paused (recent data keeps syncing).
     history_paused: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Meta only: the action types counted as "Conversions" (None: the default set).
+    conversion_events: Mapped[list[str] | None] = mapped_column(JSONB)

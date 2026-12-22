@@ -31,6 +31,15 @@ export default function Privacy() {
           email address is shown so you know which login is connected.
         </li>
         <li>
+          <b>Meta Ads data</b>: when you connect Meta Ads (Facebook and Instagram ads) with Facebook Login for Business, we
+          receive an access token (stored encrypted) with read-only permission (ads_read, and business_management to
+          list ad accounts shared with you through a business portfolio). We import, for the ad accounts you select:
+          account and business portfolio names, campaigns, ad sets, ads, and daily performance figures (impressions,
+          link clicks, spend, results by event such as purchases and leads, and their value, with device, country and
+          Facebook/Instagram placement breakdowns). The Facebook login&apos;s name and id are shown so you know which login
+          is connected. We do not receive your Facebook password, posts, friends or audiences.
+        </li>
+        <li>
           <b>Shopify store data</b>: when you connect a Shopify store we receive access tokens (stored encrypted) and
           import, read-only, orders, order lines, refunds, discounts, sales channels, products, variants and cost per
           item. A customer is kept only as Shopify&apos;s numeric customer id, to count new and returning customers;
@@ -107,6 +116,33 @@ export default function Privacy() {
         unless you ask us to for support, it is needed for security, or the law requires it.
       </p>
 
+      <h2 id="meta">Meta user data and how to delete it</h2>
+      <p>
+        Data from Meta&apos;s Marketing API is used only to provide the reporting and question-answering features you see
+        in getmatics, read-only. It is not sold, not used for advertising, not used to train AI models, and shared only
+        as described in &quot;Who we share it with&quot;. getmatics never creates or changes ads, budgets or audiences.
+      </p>
+      <p>To delete the Meta data getmatics holds about you:</p>
+      <ol>
+        <li>
+          In getmatics, open <b>Integrations &gt; Meta Ads connection</b> and choose <b>Disconnect</b> on your Facebook login.
+          This deletes the stored token at once and removes getmatics&apos; permission at Meta.
+        </li>
+        <li>
+          Owners and admins can delete each Meta ad account&apos;s imported data in <b>Integrations &gt; Import status &gt;
+          Delete imported data</b>; it is deleted at once.
+        </li>
+        <li>
+          You can also remove getmatics in Facebook under <b>Settings &amp; privacy &gt; Settings &gt; Business integrations</b>
+          (or Apps and websites). That stops our access; to have the imported data deleted as well, use step 2 or write to
+          us.
+        </li>
+        <li>
+          Or email <a href={`mailto:${email}?subject=Delete%20my%20Meta%20data`}>{email}</a> with the subject &quot;Delete my Meta
+          data&quot;. We delete it within 30 days and confirm by email.
+        </li>
+      </ol>
+
       <h2>Who we share it with</h2>
       <ul>
         <li>Service providers that run getmatics for us: server hosting, where our database also runs (Hostinger), and sign-in (WorkOS).</li>
@@ -126,6 +162,10 @@ export default function Privacy() {
       <ul>
         <li>Imported Google Ads data: while the account is connected, for the history period you chose (up to 4 years).</li>
         <li>
+          Imported Meta Ads data: while the account is connected, for the history period you chose (up to 37 months).
+          Disconnecting a Facebook login deletes its stored token at once (see &quot;Meta user data and how to delete it&quot;).
+        </li>
+        <li>
           Disconnecting Google deletes the stored Google token at once. Owners and admins can delete an account&apos;s
           imported data at any time in Integrations; it is deleted at once.
         </li>
@@ -141,7 +181,7 @@ export default function Privacy() {
 
       <h2>Your choices</h2>
       <ul>
-        <li>Disconnect Google Ads, or remove an AI connection, at any time in getmatics.</li>
+        <li>Disconnect Google Ads or Meta Ads, or remove an AI connection, at any time in getmatics.</li>
         <li>
           You can also remove getmatics&apos; access in your Google Account at{" "}
           <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.
@@ -154,7 +194,7 @@ export default function Privacy() {
 
       <h2>Security</h2>
       <p>
-        Data is encrypted in transit (HTTPS) and at rest. Google tokens are additionally encrypted with our own key.
+        Data is encrypted in transit (HTTPS) and at rest. Google and Meta tokens are additionally encrypted with our own key.
         Each organization&apos;s data is separated in the database, and every request is checked against your role.
       </p>
 

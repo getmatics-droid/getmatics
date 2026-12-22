@@ -818,6 +818,9 @@ table.data tr.sev-row td:first-child { box-shadow: inset 3px 0 0 var(--sev, var(
 .login-list { display: grid; padding: 0 12px 10px; }
 .login-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px; min-width: 0; }
 .login-row + .login-row { border-top: 1px solid var(--line); }
+.meta-events { padding: 10px 22px; }
+.meta-events + .meta-events { border-top: 1px solid var(--line); }
+.good-ink { color: var(--up); }
 
 /* ---------- Goals ---------- */
 .goal-list { display: grid; border-top: 1px solid var(--line); }
