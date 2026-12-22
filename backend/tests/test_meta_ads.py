@@ -516,6 +516,34 @@ async def test_gateway_exchanges_for_long_lived_user_token():
     assert ADS_READ in grant.scopes
 
 
+async def test_gateway_reads_permissions_when_debug_token_lists_none():
+    """Facebook Login for Business tokens can come back from debug_token without
+    scopes; me/permissions then says what was granted."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/oauth/access_token"):
+            return httpx.Response(200, json={"access_token": "tok"})
+        if path.endswith("/debug_token"):
+            return httpx.Response(200, json={"data": {"is_valid": True, "type": "USER"}})
+        if path.endswith("/me/permissions"):
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {"permission": "ads_read", "status": "granted"},
+                        {"permission": "business_management", "status": "declined"},
+                    ]
+                },
+            )
+        if path.endswith("/me"):
+            return httpx.Response(200, json={"id": "42", "name": "Pat"})
+        return httpx.Response(404)
+
+    grant = await _rest(handler).exchange_code("code")
+    assert ADS_READ in grant.scopes and "business_management" not in grant.scopes
+
+
 async def test_gateway_splits_requests_meta_finds_too_big():
     def handler(request: httpx.Request) -> httpx.Response:
         rng = json.loads(request.url.params["time_range"])

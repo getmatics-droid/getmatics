@@ -297,9 +297,30 @@ class MetaAdsRest:
             expires_at=datetime.fromtimestamp(expires, UTC) if expires else None,
             user_id=str(me.get("id") or info.get("user_id") or ""),
             name=me.get("name"),
-            scopes=frozenset(info.get("scopes") or []),
+            scopes=await self._granted_scopes(token, info),
             token_type=str(info.get("type") or "USER"),
         )
+
+    async def _granted_scopes(self, token: str, info: dict[str, Any]) -> frozenset[str]:
+        """The permissions granted, from debug_token's scopes and granular_scopes. Facebook
+        Login for Business can leave those short, so me/permissions is asked as well."""
+        scopes = set(info.get("scopes") or [])
+        for g in info.get("granular_scopes") or []:
+            if isinstance(g, dict) and g.get("scope"):
+                scopes.add(str(g["scope"]))
+        if ADS_READ not in scopes:
+            try:
+                rows = await self.get_all(token, "me/permissions", {})
+            except MetaApiError:
+                rows = []
+            scopes |= {
+                str(r["permission"])
+                for r in rows
+                if r.get("permission") and r.get("status") == "granted"
+            }
+        if ADS_READ not in scopes:
+            log.warning("meta grant without ads_read", extra={"scopes": sorted(scopes)})
+        return frozenset(scopes)
 
     @staticmethod
     def _short_lived(info: dict[str, Any]) -> bool:
