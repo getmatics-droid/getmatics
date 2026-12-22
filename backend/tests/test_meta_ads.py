@@ -544,6 +544,33 @@ async def test_gateway_reads_permissions_when_debug_token_lists_none():
     assert ADS_READ in grant.scopes and "business_management" not in grant.scopes
 
 
+async def test_gateway_keeps_first_token_when_exchange_drops_ads_read():
+    soon = int((datetime.now(UTC) + timedelta(hours=2)).timestamp())
+    later = int((datetime.now(UTC) + timedelta(days=60)).timestamp())
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        q = dict(request.url.params)
+        path = request.url.path
+        if path.endswith("/oauth/access_token"):
+            long = q.get("grant_type") == "fb_exchange_token"
+            return httpx.Response(200, json={"access_token": "long" if long else "short"})
+        if path.endswith("/debug_token"):
+            short = q["input_token"] == "short"
+            data = {
+                "is_valid": True,
+                "type": "USER",
+                "expires_at": soon if short else later,
+                "scopes": ["ads_read", "public_profile"] if short else ["public_profile"],
+            }
+            return httpx.Response(200, json={"data": data})
+        if path.endswith("/me"):
+            return httpx.Response(200, json={"id": "42", "name": "Pat"})
+        return httpx.Response(404)
+
+    grant = await _rest(handler).exchange_code("code")
+    assert grant.access_token == "short" and ADS_READ in grant.scopes
+
+
 async def test_gateway_splits_requests_meta_finds_too_big():
     def handler(request: httpx.Request) -> httpx.Response:
         rng = json.loads(request.url.params["time_range"])

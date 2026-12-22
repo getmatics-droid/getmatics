@@ -208,6 +208,15 @@ class MetaAdsGateway(Protocol):
     ) -> list[dict[str, Any]]: ...
 
 
+def _listed_scopes(info: dict[str, Any]) -> set[str]:
+    """Permissions debug_token lists, in scopes or granular_scopes."""
+    scopes = {str(x) for x in info.get("scopes") or []}
+    for g in info.get("granular_scopes") or []:
+        if isinstance(g, dict) and g.get("scope"):
+            scopes.add(str(g["scope"]))
+    return scopes
+
+
 class MetaAdsRest:
     def __init__(self, settings: Settings, http: httpx.AsyncClient | None = None):
         self._app_id = settings.meta_app_id.strip()
@@ -288,8 +297,17 @@ class MetaAdsRest:
             raise MetaError("Meta did not return an access token. Please connect again.")
         info = await self._debug_token(token)
         if info.get("type") == "USER" and info.get("expires_at") and self._short_lived(info):
+            first, first_info = token, info
             token = await self._long_lived(token)
             info = await self._debug_token(token)
+            before, after = _listed_scopes(first_info), _listed_scopes(info)
+            if ADS_READ in before and ADS_READ not in after:
+                # Never trade a token that can read ads for one that can't.
+                log.warning(
+                    "meta long-lived token lost ads_read; keeping the first token",
+                    extra={"before": sorted(before), "after": sorted(after)},
+                )
+                token, info = first, first_info
         expires = int(info.get("expires_at") or 0)
         me = await self._get("me", token, {"fields": "id,name"})
         return MetaGrant(
@@ -304,10 +322,7 @@ class MetaAdsRest:
     async def _granted_scopes(self, token: str, info: dict[str, Any]) -> frozenset[str]:
         """The permissions granted, from debug_token's scopes and granular_scopes. Facebook
         Login for Business can leave those short, so me/permissions is asked as well."""
-        scopes = set(info.get("scopes") or [])
-        for g in info.get("granular_scopes") or []:
-            if isinstance(g, dict) and g.get("scope"):
-                scopes.add(str(g["scope"]))
+        scopes = _listed_scopes(info)
         if ADS_READ not in scopes:
             try:
                 rows = await self.get_all(token, "me/permissions", {})
