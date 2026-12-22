@@ -318,8 +318,15 @@ class MetaAdsRest:
                 for r in rows
                 if r.get("permission") and r.get("status") == "granted"
             }
-        if ADS_READ not in scopes:
-            log.warning("meta grant without ads_read", extra={"scopes": sorted(scopes)})
+            if ADS_READ not in scopes:
+                log.warning(
+                    "meta grant without ads_read",
+                    extra={
+                        "scopes": sorted(scopes),
+                        "permissions": {str(r.get("permission")): r.get("status") for r in rows},
+                        "token_type": info.get("type"),
+                    },
+                )
         return frozenset(scopes)
 
     @staticmethod
