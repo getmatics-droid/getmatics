@@ -32,6 +32,9 @@ from getmatics.integrations.google_ads.gateway import (
 from getmatics.integrations.models import (
     DEMO_PROVIDER,
     MAX_HISTORY_MONTHS,
+    MAX_META_HISTORY_MONTHS,
+    META_ADS_PROVIDER,
+    PLATFORM_NAMES,
     AdAccount,
     Integration,
     IntegrationCredential,
@@ -42,6 +45,18 @@ from getmatics.tenancy.models import Base, Workspace
 log = logging.getLogger(__name__)
 
 GOOGLE_ADS = "google_ads"
+META_ADS = META_ADS_PROVIDER
+
+
+def login_providers(platform: str) -> tuple[str, ...]:
+    """Integration providers whose logins reach accounts on this ad platform."""
+    # Sample-data logins (getmatics.demo_data) show like a Google login.
+    return (GOOGLE_ADS, DEMO_PROVIDER) if platform == GOOGLE_ADS else (platform,)
+
+
+def max_history_months(platform: str) -> int:
+    return MAX_META_HISTORY_MONTHS if platform == META_ADS else MAX_HISTORY_MONTHS
+
 
 # Worst first: the state a workspace shows when its accounts use several logins.
 _SEVERITY = {
@@ -90,7 +105,7 @@ async def require_manage(session: AsyncSession, workspace_id: uuid.UUID) -> None
     if not await can_read(session, workspace_id):
         raise NotFound("workspace")
     if not await can_manage(session, workspace_id):
-        raise Forbidden("Only owners, admins and managers can manage the Google Ads connection")
+        raise Forbidden("Only owners, admins and managers can manage ad platform connections")
 
 
 async def organization_of(session: AsyncSession, workspace_id: uuid.UUID) -> uuid.UUID:
@@ -115,9 +130,10 @@ def best(statuses) -> IntegrationStatus | None:
 async def workspace_statuses(
     session: AsyncSession, workspace_ids: list[uuid.UUID] | None = None
 ) -> dict[uuid.UUID, IntegrationStatus]:
-    """Connection state per workspace: the worst state among the logins its selected
-    accounts use; with none selected, the best state among its organization's logins
-    (so "connected" means accounts can be picked)."""
+    """Ad platform connection state per workspace (Google Ads and Meta Ads together):
+    the worst state among the logins its selected accounts use; with none selected,
+    the best state among its organization's logins (so "connected" means accounts can
+    be picked)."""
     used: dict[uuid.UUID, list[IntegrationStatus]] = {}
     stmt = (
         select(AdAccount.workspace_id, Integration.status)
@@ -133,7 +149,7 @@ async def workspace_statuses(
     for org, status in (
         await session.execute(
             select(Integration.organization_id, Integration.status).where(
-                Integration.provider == GOOGLE_ADS
+                Integration.provider.in_((GOOGLE_ADS, META_ADS))
             )
         )
     ).all():
@@ -207,7 +223,7 @@ def _pick(rows: list[AdAccount], workspace_id: uuid.UUID) -> AccountView:
 
 
 async def get_connection(
-    session: AsyncSession, user_id: uuid.UUID, workspace_id: uuid.UUID
+    session: AsyncSession, user_id: uuid.UUID, workspace_id: uuid.UUID, platform: str = GOOGLE_ADS
 ) -> WorkspaceConnection:
     if not await can_read(session, workspace_id):
         raise NotFound("workspace")
@@ -216,10 +232,9 @@ async def get_connection(
         (
             await session.scalars(
                 select(Integration)
-                # Sample-data logins (getmatics.demo_data) show like a Google login.
                 .where(
                     Integration.organization_id == org,
-                    Integration.provider.in_((GOOGLE_ADS, DEMO_PROVIDER)),
+                    Integration.provider.in_(login_providers(platform)),
                 )
                 .order_by(Integration.connected_at.desc().nulls_last())
             )
@@ -228,7 +243,7 @@ async def get_connection(
     rows = (
         await session.scalars(
             select(AdAccount)
-            .where(AdAccount.organization_id == org)
+            .where(AdAccount.organization_id == org, AdAccount.platform == platform)
             .order_by(AdAccount.accessible.desc(), AdAccount.level, AdAccount.name)
         )
     ).all()
@@ -410,12 +425,12 @@ async def refresh_accounts(gateway: GoogleAdsGateway, integration_id: uuid.UUID)
 
 
 async def refreshable(
-    session: AsyncSession, user_id: uuid.UUID, workspace_id: uuid.UUID
+    session: AsyncSession, user_id: uuid.UUID, workspace_id: uuid.UUID, platform: str = GOOGLE_ADS
 ) -> list[uuid.UUID]:
     """Logins a workspace manager may refresh from the workspace: the ones its
     accounts use, plus the ones this user may manage. Requires manage rights."""
     await require_manage(session, workspace_id)
-    conn = await get_connection(session, user_id, workspace_id)
+    conn = await get_connection(session, user_id, workspace_id, platform)
     ids = {v.account.integration_id for v in conn.accounts if v.here} | conn.can_manage_ids
     return [
         i.id
@@ -470,16 +485,19 @@ async def update_selection(
     user_id: uuid.UUID,
     workspace_id: uuid.UUID,
     choices: list[AccountChoice],
+    platform: str = GOOGLE_ADS,
 ) -> list[str]:
     """Apply a workspace's account choices. Returns the names of accounts moved in."""
     await require_manage(session, workspace_id)
-    conn = await get_connection(session, user_id, workspace_id)
+    conn = await get_connection(session, user_id, workspace_id, platform)
     by_id = {v.account.customer_id: v for v in conn.accounts}
     status = {i.id: i.status for i in conn.integrations}
     rows_by_customer: dict[int, list[AdAccount]] = {}
     for r in (
         await session.scalars(
-            select(AdAccount).where(AdAccount.organization_id == conn.organization_id)
+            select(AdAccount).where(
+                AdAccount.organization_id == conn.organization_id, AdAccount.platform == platform
+            )
         )
     ).all():
         rows_by_customer.setdefault(r.customer_id, []).append(r)
@@ -492,8 +510,9 @@ async def update_selection(
             raise InvalidSelection(f"Unknown account {choice.customer_id}")
         account = view.account
         label = account.name or str(choice.customer_id)
-        if not 1 <= choice.history_months <= MAX_HISTORY_MONTHS:
-            raise InvalidSelection(f"History must be 1 to {MAX_HISTORY_MONTHS} months")
+        limit = max_history_months(platform)
+        if not 1 <= choice.history_months <= limit:
+            raise InvalidSelection(f"History must be 1 to {limit} months")
         if not choice.selected:
             if view.here:
                 plan.select.append((account.id, False, choice.history_months))
@@ -503,7 +522,9 @@ async def update_selection(
         if not account.accessible:
             raise InvalidSelection(f"Account {choice.customer_id} is no longer accessible")
         if status.get(account.integration_id) == IntegrationStatus.DISCONNECTED:
-            raise InvalidSelection(f"The Google login for {label} is disconnected; reconnect it")
+            raise InvalidSelection(
+                f"The {PLATFORM_NAMES[platform]} login for {label} is disconnected; reconnect it"
+            )
         if view.here and view.other_workspace_id is None:
             plan.select.append((account.id, True, choice.history_months))
             continue
@@ -557,12 +578,16 @@ async def update_selection(
 
 
 async def keep_here(
-    session: AsyncSession, user_id: uuid.UUID, workspace_id: uuid.UUID, customer_id: int
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    customer_id: int,
+    platform: str = GOOGLE_ADS,
 ) -> list[uuid.UUID]:
     """An account selected in several workspaces: keep importing it only here.
     The other workspaces keep what they imported but stop importing it."""
     await require_manage(session, workspace_id)
-    conn = await get_connection(session, user_id, workspace_id)
+    conn = await get_connection(session, user_id, workspace_id, platform)
     view = next((v for v in conn.accounts if v.account.customer_id == customer_id), None)
     if view is None or not view.here or not view.account.selected:
         raise InvalidSelection("This account is not imported in this workspace")
@@ -575,6 +600,7 @@ async def keep_here(
                 update(AdAccount)
                 .where(
                     AdAccount.organization_id == conn.organization_id,
+                    AdAccount.platform == platform,
                     AdAccount.customer_id == customer_id,
                     AdAccount.workspace_id.in_(view.also_selected_in),
                 )
@@ -588,7 +614,11 @@ class ImportRunning(Exception):
 
 
 async def delete_account_data(
-    session: AsyncSession, user_id: uuid.UUID, workspace_id: uuid.UUID, customer_id: int
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    customer_id: int,
+    platform: str = GOOGLE_ADS,
 ) -> tuple[str, int]:
     """Owners and admins: permanently delete everything imported for one account in
     this workspace (reports, settings, coverage, job history, outcome mapping) and
@@ -601,7 +631,9 @@ async def delete_account_data(
         raise Forbidden("Only owners and admins can delete imported data")
     account = await session.scalar(
         select(AdAccount).where(
-            AdAccount.workspace_id == workspace_id, AdAccount.customer_id == customer_id
+            AdAccount.workspace_id == workspace_id,
+            AdAccount.platform == platform,
+            AdAccount.customer_id == customer_id,
         )
     )
     if account is None:
@@ -638,7 +670,7 @@ async def delete_account_data(
 async def require_manage_login(session: AsyncSession, user_id: uuid.UUID, integration_id):
     integration = await session.get(Integration, integration_id)
     if integration is None:
-        raise NotFound("google ads connection")
+        raise NotFound("ad platform connection")
     if not (await is_org_admin(session, integration.organization_id)) and (
         integration.connected_by != user_id
     ):
@@ -647,9 +679,10 @@ async def require_manage_login(session: AsyncSession, user_id: uuid.UUID, integr
 
 
 async def disconnect(
-    session: AsyncSession, user_id: uuid.UUID, gateway: GoogleAdsGateway, integration_id
+    session: AsyncSession, user_id: uuid.UUID, gateway, integration_id
 ) -> list[uuid.UUID]:
-    """Revoke at Google and delete our credential. Accounts stop importing in every
+    """Revoke at the platform (Google or Meta: ``gateway.revoke(token)``) and delete our
+    credential. Accounts stop importing in every
     workspace that uses this login; imported data stays. Returns those workspaces."""
     integration = await require_manage_login(session, user_id, integration_id)
     loaded = None

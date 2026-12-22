@@ -21,6 +21,9 @@ from getmatics.db import get_engine
 from getmatics.integrations.google_ads.gateway import GoogleAdsGateway, GoogleAdsRest
 from getmatics.integrations.google_web import routes as google_web_routes
 from getmatics.integrations.google_web.gateway import GoogleWebGateway, GoogleWebRest
+from getmatics.integrations.meta_ads.gateway import MetaAdsGateway, MetaAdsRest
+from getmatics.integrations.meta_ads.routes import api_router as meta_ads_api_router
+from getmatics.integrations.meta_ads.routes import oauth_router as meta_ads_oauth_router
 from getmatics.integrations.routes import api_router as google_ads_api_router
 from getmatics.integrations.routes import oauth_router as google_ads_oauth_router
 from getmatics.integrations.shopify import routes as shopify_routes
@@ -54,6 +57,7 @@ def create_app(
     google_ads: GoogleAdsGateway | None = None,
     shopify: ShopifyGateway | None = None,
     google_web: GoogleWebGateway | None = None,
+    meta_ads: MetaAdsGateway | None = None,
 ) -> FastAPI:
     settings = get_settings()
     configure_logging(settings.log_level)
@@ -71,6 +75,7 @@ def create_app(
     app.state.google_ads = google_ads or GoogleAdsRest(settings)
     app.state.shopify = shopify or ShopifyRest(settings)
     app.state.google_web = google_web or GoogleWebRest(settings)
+    app.state.meta_ads = meta_ads or MetaAdsRest(settings)
     if settings.google_ads_missing_settings:
         log.warning(
             "Google Ads connect is off until these settings are set",
@@ -142,6 +147,8 @@ def create_app(
     app.include_router(api_router)
     app.include_router(google_ads_oauth_router)
     app.include_router(google_ads_api_router)
+    app.include_router(meta_ads_oauth_router)
+    app.include_router(meta_ads_api_router)
     app.include_router(shopify_routes.oauth_router)
     app.include_router(shopify_routes.webhook_router)
     app.include_router(shopify_routes.api_router)

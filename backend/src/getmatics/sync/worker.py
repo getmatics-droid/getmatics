@@ -7,6 +7,7 @@ work runs in system sessions; every statement is filtered by the job's account.
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 import uuid
@@ -28,7 +29,16 @@ from getmatics.integrations.google_ads.gateway import (
     GoogleError,
     ReconnectNeeded,
 )
+from getmatics.integrations.meta_ads import reports as meta_reports
+from getmatics.integrations.meta_ads.gateway import (
+    ALL_AD_STATUSES,
+    MetaAdsGateway,
+    MetaApiError,
+    MetaError,
+    MetaReconnectNeeded,
+)
 from getmatics.integrations.models import (
+    META_ADS_PROVIDER,
     AdAccount,
     Integration,
     IntegrationCredential,
@@ -36,7 +46,7 @@ from getmatics.integrations.models import (
 )
 from getmatics.sync import dates, planner
 from getmatics.sync import tables as t
-from getmatics.sync.reports import REPORTS, Report
+from getmatics.sync.reports import Report
 
 log = logging.getLogger(__name__)
 
@@ -94,8 +104,9 @@ def _merge(report: Report, rows: Iterable[dict[str, Any]]) -> list[dict[str, Any
 
 
 class Worker:
-    def __init__(self, gateway: GoogleAdsGateway):
+    def __init__(self, gateway: GoogleAdsGateway, meta: MetaAdsGateway | None = None):
         self.gateway = gateway
+        self.meta = meta
         self.settings = get_settings()
         self._tokens: dict[uuid.UUID, str] = {}
 
@@ -152,13 +163,13 @@ class Worker:
             )
         return used or 0
 
-    async def _count_operations(self, n: int) -> None:
+    async def _count_operations(self, n: int, provider: str = PROVIDER) -> None:
         if n <= 0:
             return
         async with system_session() as s:
             await s.execute(
                 insert(t.api_usage)
-                .values(day=datetime.now(UTC).date(), provider=PROVIDER, operations=n)
+                .values(day=datetime.now(UTC).date(), provider=provider, operations=n)
                 .on_conflict_do_update(
                     index_elements=["day", "provider"],
                     set_={"operations": t.api_usage.c.operations + n},
@@ -276,8 +287,8 @@ class Worker:
 
     async def process(self, job: dict[str, Any], stats: RunStats) -> None:
         now = datetime.now(UTC)
-        report = REPORTS.get(job["report"])
         loaded = await self._load(job)
+        report = planner.report_named(loaded[0].platform, job["report"]) if loaded else None
         if report is None or loaded is None:
             await self._finish(
                 job["id"],
@@ -299,6 +310,10 @@ class Worker:
                 finished_at=now,
                 last_error="Account is no longer selected or connected",
             )
+            return
+
+        if account.platform == META_ADS_PROVIDER:
+            await self._process_meta(job, report, account, integration, credential, stats)
             return
 
         if await self._operations_today() >= self.settings.google_ads_daily_operation_limit:
@@ -352,6 +367,9 @@ class Worker:
         await self._count_operations(after - before if before is not None else 1)
 
         rows = [m for m in (report.map_row(r) for r in raw) if m is not None]
+        await self._done(job, report, account, rows, stats)
+
+    async def _done(self, job, report, account: AdAccount, rows: list[dict], stats) -> None:
         await self._write(job, report, rows)
         await self._finish(
             job["id"], status="done", finished_at=datetime.now(UTC), rows=len(rows), last_error=None
@@ -363,6 +381,85 @@ class Worker:
             async with system_session() as s:
                 today = dates.account_today(account.time_zone)
                 await planner.enqueue_next_backfill(s, account, report, today)
+
+    # --- Meta Ads ----------------------------------------------------------------
+
+    async def _meta_fetch(
+        self, token: str, report: meta_reports.MetaReport, account: AdAccount, job
+    ) -> list[dict[str, Any]]:
+        assert self.meta is not None
+        if report.kind == "entity":
+            if report.edge is None:
+                return [{}]
+            path = f"act_{account.customer_id}/{report.edge}"
+            params = {
+                **report.params,
+                # Deleted and archived objects too: their spend is in the figures.
+                "effective_status": json.dumps(ALL_AD_STATUSES),
+            }
+            try:
+                return await self.meta.get_all(token, path, params)
+            except MetaApiError as exc:
+                if exc.code != 100:
+                    raise
+                return await self.meta.get_all(token, path, report.params)
+        return await self.meta.insights(
+            token, account.customer_id, report.insight_params(), job["date_from"], job["date_to"]
+        )
+
+    async def _process_meta(self, job, report, account, integration, credential, stats) -> None:
+        now = datetime.now(UTC)
+        if self.meta is None:
+            await self._finish(
+                job["id"],
+                status="queued",
+                attempts=job["attempts"] - 1,
+                run_after=now + timedelta(minutes=10),
+                last_error="This sync worker cannot reach Meta yet",
+            )
+            return
+        if credential.expires_at is not None and credential.expires_at <= now:
+            message = "The Meta connection expired. Please reconnect Meta Ads."
+            await self._finish(job["id"], status="failed", finished_at=now, last_error=message)
+            await self._mark_integration(integration.id, IntegrationStatus.NEEDS_RECONNECT, message)
+            stats.failed += 1
+            return
+        before = self.meta.request_count
+        try:
+            token = crypto.decrypt(credential.refresh_token_encrypted)
+            raw = await self._meta_fetch(token, report, account, job)
+        except MetaReconnectNeeded as exc:
+            await self._finish(job["id"], status="failed", finished_at=now, last_error=str(exc))
+            await self._mark_integration(
+                integration.id, IntegrationStatus.NEEDS_RECONNECT, str(exc)
+            )
+            stats.failed += 1
+            return
+        except MetaApiError as exc:
+            await self._count_operations(self.meta.request_count - before, META_ADS_PROVIDER)
+            if exc.rate_limited:
+                # Not the job's fault: wait as long as Meta asks (at least 5 minutes).
+                await self._finish(
+                    job["id"],
+                    status="queued",
+                    attempts=job["attempts"] - 1,
+                    run_after=now + timedelta(minutes=max(5, exc.retry_after_minutes)),
+                    last_error=str(exc),
+                )
+                stats.retried += 1
+                return
+            await self._retry_or_fail(job, str(exc), stats, retry=exc.retryable)
+            return
+        except MetaError as exc:  # network, Meta outage
+            await self._retry_or_fail(job, str(exc), stats, retry=True)
+            return
+        await self._count_operations(self.meta.request_count - before, META_ADS_PROVIDER)
+        ctx = meta_reports.Context(
+            counted=meta_reports.counted_events(account.conversion_events),
+            currency=account.currency_code,
+        )
+        rows = [m for r in raw for m in report.map_rows(r, ctx)]
+        await self._done(job, report, account, rows, stats)
 
     async def _retry_or_fail(self, job, message: str, stats: RunStats, retry: bool) -> None:
         now = datetime.now(UTC)
