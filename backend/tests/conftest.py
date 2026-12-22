@@ -13,6 +13,9 @@ os.environ["PORTAL_DIR"] = "/nonexistent"
 os.environ["GOOGLE_OAUTH_CLIENT_ID"] = "test-client.apps.googleusercontent.com"
 os.environ["GOOGLE_OAUTH_CLIENT_SECRET"] = "test-google-secret"
 os.environ["GOOGLE_WEB_ACCESS"] = "all"
+os.environ["META_APP_ID"] = "1234567890"
+os.environ["META_APP_SECRET"] = "test-meta-secret"
+os.environ["META_CONFIG_ID"] = "555"
 # A fixed, test-only Fernet key (not used anywhere real).
 os.environ["CREDENTIALS_ENCRYPTION_KEY"] = "dGVzdC1vbmx5LWtleS1ub3QtYS1zZWNyZXQtMDAwMDA="
 if os.environ.get("TEST_DATABASE_URL"):

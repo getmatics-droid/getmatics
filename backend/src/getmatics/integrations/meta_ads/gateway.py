@@ -216,7 +216,8 @@ class MetaAdsRest:
         self._scopes = settings.meta_scopes
         self._redirect_uri = settings.meta_ads_callback_url
         version = settings.meta_api_version
-        self._graph = f"{settings.meta_graph_base_url.rstrip('/')}/{version}"
+        self._host = settings.meta_graph_base_url.rstrip("/")
+        self._graph = f"{self._host}/{version}"
         self._dialog = f"{settings.meta_dialog_base_url.rstrip('/')}/{version}/dialog/oauth"
         self._http = http
         self.request_count = 0
@@ -234,13 +235,18 @@ class MetaAdsRest:
         return hmac.new(self._secret.encode(), access_token.encode(), hashlib.sha256).hexdigest()
 
     async def _get(self, path_or_url: str, access_token: str, params: dict[str, Any] | None = None):
-        url = path_or_url if path_or_url.startswith("http") else f"{self._graph}/{path_or_url}"
-        query = dict(params or {})
-        if "access_token=" not in url:  # paging "next" links already carry it
-            query["access_token"] = access_token
-            query["appsecret_proof"] = self._proof(access_token)
         self.request_count += 1
-        resp = await self._send("GET", url, params=query)
+        if path_or_url.startswith("http"):
+            # A paging "next" link: it already carries the token, proof and cursor (an
+            # empty params dict would replace its query string, so pass none).
+            resp = await self._send("GET", path_or_url)
+        else:
+            query = {
+                **(params or {}),
+                "access_token": access_token,
+                "appsecret_proof": self._proof(access_token),
+            }
+            resp = await self._send("GET", f"{self._graph}/{path_or_url}", params=query)
         if resp.status_code != 200:
             raise _api_error(resp)
         return resp.json()
@@ -358,6 +364,8 @@ class MetaAdsRest:
             nxt = (data.get("paging") or {}).get("next")
             if not nxt:
                 return rows
+            if not nxt.startswith(self._host + "/"):
+                raise MetaError("Meta returned an unexpected paging link.")
             data = await self._get(nxt, access_token)
 
     async def ad_accounts(self, access_token: str, scopes: frozenset[str]) -> list[MetaAccount]:
