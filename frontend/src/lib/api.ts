@@ -122,6 +122,21 @@ export interface AdAccount {
   /** Also imported in these workspaces (set up before one account = one workspace). */
   also_in: string[];
   google_email: string | null;
+  /** Meta: the business portfolio the account was found through. */
+  business_name?: string | null;
+  /** Meta: events counted as conversions (null: the default, purchases and leads). */
+  conversion_events?: string[] | null;
+}
+
+export type AdPlatform = "google_ads" | "meta_ads";
+
+export const PLATFORM_LABEL: Record<AdPlatform, string> = { google_ads: "Google Ads", meta_ads: "Meta Ads" };
+
+/** Meta: an event that can count as a conversion. */
+export interface ConversionEventOption {
+  key: string;
+  label: string;
+  default: boolean;
 }
 
 /** A Google login connected to the organization (shared by all its workspaces). */
@@ -133,9 +148,12 @@ export interface GoogleLogin {
   accounts_refreshed_at: string | null;
   last_error: string | null;
   can_manage: boolean;
+  /** Meta user logins stop working after about 60 days (null: no end date). */
+  expires_at?: string | null;
 }
 
 export interface GoogleAdsConnection {
+  platform?: AdPlatform;
   workspace_id: string;
   organization_id: string;
   logins: GoogleLogin[];
@@ -151,7 +169,11 @@ export interface GoogleAdsConnection {
   max_daily_history_months: number;
   max_history_months: number;
   accounts: AdAccount[];
+  conversion_event_options?: ConversionEventOption[];
 }
+
+/** Same shape as the Google Ads connection; logins are Facebook logins. */
+export type AdConnection = GoogleAdsConnection;
 
 export interface AccountChoice {
   customer_id: string;
@@ -207,6 +229,7 @@ export interface FailedJob {
 
 export interface AccountSync {
   customer_id: string;
+  platform?: AdPlatform;
   name: string | null;
   currency_code: string | null;
   time_zone: string | null;
@@ -607,8 +630,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-function googleAds(workspaceId: string) {
-  return `/api/workspaces/${encodeURIComponent(workspaceId)}/google-ads`;
+function googleAds(workspaceId: string, platform: AdPlatform = "google_ads") {
+  return `/api/workspaces/${encodeURIComponent(workspaceId)}/${platform === "meta_ads" ? "meta-ads" : "google-ads"}`;
 }
 
 export const api = {
@@ -664,26 +687,33 @@ export const api = {
   restoreWorkspace: (workspaceId: string) => request<Workspace>(`/api/workspaces/${encodeURIComponent(workspaceId)}/restore`, { method: "POST" }),
   workspace: (workspaceId: string) =>
     request<Workspace>(`/api/workspaces/${encodeURIComponent(workspaceId)}`),
-  googleAds: (workspaceId: string) =>
-    request<GoogleAdsConnection>(googleAds(workspaceId)),
-  refreshGoogleAds: (workspaceId: string) =>
-    request<GoogleAdsConnection>(`${googleAds(workspaceId)}/refresh`, {
+  googleAds: (workspaceId: string, platform: AdPlatform = "google_ads") =>
+    request<GoogleAdsConnection>(googleAds(workspaceId, platform)),
+  metaAds: (workspaceId: string) => request<AdConnection>(googleAds(workspaceId, "meta_ads")),
+  refreshGoogleAds: (workspaceId: string, platform: AdPlatform = "google_ads") =>
+    request<GoogleAdsConnection>(`${googleAds(workspaceId, platform)}/refresh`, {
       method: "POST",
     }),
-  saveGoogleAdsAccounts: (workspaceId: string, accounts: AccountChoice[]) =>
-    request<GoogleAdsConnection>(`${googleAds(workspaceId)}/accounts`, {
+  saveGoogleAdsAccounts: (workspaceId: string, accounts: AccountChoice[], platform: AdPlatform = "google_ads") =>
+    request<GoogleAdsConnection>(`${googleAds(workspaceId, platform)}/accounts`, {
       method: "PUT",
       body: JSON.stringify({ accounts }),
     }),
-  disconnectGoogleLogin: (workspaceId: string, loginId: string) =>
-    request<GoogleAdsConnection>(`${googleAds(workspaceId)}/logins/${encodeURIComponent(loginId)}`, { method: "DELETE" }),
-  deleteAccountData: (workspaceId: string, customerId: string, confirm: string) =>
-    request<GoogleAdsConnection>(`${googleAds(workspaceId)}/accounts/${encodeURIComponent(customerId)}/delete-data`, {
+  disconnectGoogleLogin: (workspaceId: string, loginId: string, platform: AdPlatform = "google_ads") =>
+    request<GoogleAdsConnection>(`${googleAds(workspaceId, platform)}/logins/${encodeURIComponent(loginId)}`, { method: "DELETE" }),
+  deleteAccountData: (workspaceId: string, customerId: string, confirm: string, platform: AdPlatform = "google_ads") =>
+    request<GoogleAdsConnection>(`${googleAds(workspaceId, platform)}/accounts/${encodeURIComponent(customerId)}/delete-data`, {
       method: "POST",
       body: JSON.stringify({ confirm }),
     }),
-  keepAccountHere: (workspaceId: string, customerId: string) =>
-    request<GoogleAdsConnection>(`${googleAds(workspaceId)}/accounts/${encodeURIComponent(customerId)}/keep-here`, { method: "POST" }),
+  keepAccountHere: (workspaceId: string, customerId: string, platform: AdPlatform = "google_ads") =>
+    request<GoogleAdsConnection>(`${googleAds(workspaceId, platform)}/accounts/${encodeURIComponent(customerId)}/keep-here`, { method: "POST" }),
+  /** Meta: which events count as conversions for one ad account (re-imports its history). */
+  setMetaConversionEvents: (workspaceId: string, accountId: string, events: string[]) =>
+    request<AdConnection>(`${googleAds(workspaceId, "meta_ads")}/accounts/${encodeURIComponent(accountId)}/conversion-events`, {
+      method: "PUT",
+      body: JSON.stringify({ events }),
+    }),
   syncStatus: (workspaceId: string) =>
     request<SyncStatus>(
       `/api/workspaces/${encodeURIComponent(workspaceId)}/sync`,
@@ -762,6 +792,10 @@ export const api = {
     }),
   googleAdsConnectUrl: (workspaceId: string) =>
     `/integrations/google-ads/connect?workspace_id=${encodeURIComponent(workspaceId)}`,
+  metaAdsConnectUrl: (workspaceId: string) =>
+    `/integrations/meta-ads/connect?workspace_id=${encodeURIComponent(workspaceId)}`,
+  adsConnectUrl: (workspaceId: string, platform: AdPlatform = "google_ads") =>
+    `/integrations/${platform === "meta_ads" ? "meta-ads" : "google-ads"}/connect?workspace_id=${encodeURIComponent(workspaceId)}`,
   shopify: (workspaceId: string) => request<ShopifyConnection>(`/api/workspaces/${encodeURIComponent(workspaceId)}/shopify`),
   /** setup: connecting during onboarding, so Shopify sends the user back into the setup flow. */
   shopifyConnectUrl: (workspaceId: string, shop: string, setup = false) =>

@@ -46,6 +46,7 @@ interface Payload {
   devices: Envelope<MetricRow>;
   weekdays: Envelope<MetricRow>;
   hours: Envelope<MetricRow>;
+  placements: Envelope<MetricRow> | null;
 }
 
 export { granularityFor };
@@ -131,8 +132,11 @@ export function Dashboard({
   head,
   importing,
   canEditGoals = false,
+  platform = "",
 }: {
   canEditGoals?: boolean;
+  /** "" all ad platforms, or "google_ads" / "meta_ads". */
+  platform?: string;
   workspaceId: string;
   range: Range;
   setRange: (r: Range) => void;
@@ -150,6 +154,7 @@ export function Dashboard({
   const [error, setError] = useState<string | null>(null);
   const [metric, setMetric] = useState<MetricKey>("conversions_value");
   const [timeView, setTimeView] = useState<"day" | "hour">("day");
+  const [splitView, setSplitView] = useState<"device" | "placement">("device");
   const [hiddenTrend, toggleTrend] = useToggleSet();
   const { data: insights } = useInsights(workspaceId, range, account);
   const latest = useRef("");
@@ -158,16 +163,17 @@ export function Dashboard({
   const g = granularityFor(range);
   // campaign filter: "<customer id>~<campaign id>"
   const [campAccount, campId] = campaign ? campaign.split("~") : ["", ""];
-  const key = `${range.start}|${range.end}|${account}|${compare}|${campaign}`;
+  const key = `${range.start}|${range.end}|${account}|${compare}|${campaign}|${platform}`;
   const prevRange = comparisonRange(range, compare);
 
   useEffect(() => {
     latest.current = key;
     setLoading(true);
     const acct = campAccount || account || undefined;
-    const p = { start: range.start, end: range.end, account: acct, campaign_id: campId || undefined };
-    const all = { start: range.start, end: range.end, account: acct };
-    const prev = { ...comparisonRange(range, compare), account: acct, campaign_id: campId || undefined };
+    const plat = platform || undefined;
+    const p = { start: range.start, end: range.end, account: acct, campaign_id: campId || undefined, platform: plat };
+    const all = { start: range.start, end: range.end, account: acct, platform: plat };
+    const prev = { ...comparisonRange(range, compare), account: acct, campaign_id: campId || undefined, platform: plat };
     const get = <E,>(path: string, params: Record<string, string | undefined>) => api.metrics<E>(workspaceId, path, params as never);
     Promise.all([
       get<Envelope<SummaryRow, Totals>>("summary", { ...p, compare }),
@@ -178,10 +184,12 @@ export function Dashboard({
       get<Envelope<MetricRow>>("breakdown/device", p),
       get<Envelope<MetricRow>>("breakdown/day_of_week", p),
       get<Envelope<MetricRow>>("breakdown/hour", p),
+      // Meta placements (Facebook, Instagram, ...): empty without Meta accounts.
+      platform === "google_ads" ? Promise.resolve(null) : get<Envelope<MetricRow>>("breakdown/platform", p).catch(() => null),
     ])
-      .then(([summary, trend, prevTrend, campaigns, split, devices, weekdays, hours]) => {
+      .then(([summary, trend, prevTrend, campaigns, split, devices, weekdays, hours, placements]) => {
         if (latest.current !== key) return; // a newer request owns the screen
-        setData({ key, summary, trend, prevTrend, campaigns, split, devices, weekdays, hours });
+        setData({ key, summary, trend, prevTrend, campaigns, split, devices, weekdays, hours, placements });
         setError(null);
       })
       .catch((err) => latest.current === key && setError(handleError(err, "Could not load the overview.")))
@@ -401,7 +409,19 @@ export function Dashboard({
     .map(([seg, sums]) => ({ seg, sums }))
     .sort((a, b) => (metricOf(b.sums, "cost") ?? 0) - (metricOf(a.sums, "cost") ?? 0));
   const deviceColors = colorMap(["MOBILE", "DESKTOP", "TABLET", "CONNECTED_TV", "OTHER"]);
-  const devTotal = devices.reduce((a, d) => a + (metricOf(d.sums, brKey) ?? 0), 0);
+  // Facebook / Instagram / ... (Meta accounts only): the device card can show this split instead.
+  const placementRows = (data.placements?.results ?? []) as Record<string, unknown>[];
+  const placementNames = new Map(placementRows.map((r) => [String(r.segment), String(r.placement ?? r.segment)]));
+  const placements = [...groupSums(placementRows, (r) => String(r.segment)).entries()]
+    .map(([seg, sums]) => ({ seg, sums }))
+    .sort((a, b) => (metricOf(b.sums, "cost") ?? 0) - (metricOf(a.sums, "cost") ?? 0));
+  const placementColors = colorMap(["facebook", "instagram", "messenger", "audience_network", "threads", "whatsapp"]);
+  const hasPlacements = placements.length > 0;
+  const byPlacement = hasPlacements && splitView === "placement";
+  const slices = byPlacement ? placements : devices;
+  const sliceLabel = (seg: string) => (byPlacement ? (placementNames.get(seg) ?? seg) : titleCase(seg));
+  const sliceColor = (seg: string) => (byPlacement ? placementColors.get(seg) : deviceColors.get(seg)) ?? OTHER;
+  const devTotal = slices.reduce((a, d) => a + (metricOf(d.sums, brKey) ?? 0), 0);
   const timeLabels = timeView === "day" ? DAYS : Array.from({ length: 24 }, (_, h) => String(h));
   const timeValues = timeLabels.map((d) => {
     const m = timeView === "day" ? weekdays.get(d) : hours.get(d);
@@ -547,18 +567,35 @@ export function Dashboard({
           </div>
           <div className="span-4">
             <ChartCard
-              title={`${brDef.label} by device`}
-              csv={() => ({ headers: ["Device", brDef.label, "Spend", "ROAS"], rows: devices.map((d) => [titleCase(d.seg), metricOf(d.sums, brKey), metricOf(d.sums, "cost"), metricOf(d.sums, "roas")]) })}
+              title={`${brDef.label} by ${byPlacement ? "Meta placement" : "device"}`}
+              subtitle={byPlacement ? "Meta Ads accounts only" : undefined}
+              extra={
+                hasPlacements ? (
+                  <Segmented
+                    label="Split"
+                    value={splitView}
+                    options={[
+                      { value: "device", label: "Device" },
+                      { value: "placement", label: "FB / IG" },
+                    ]}
+                    onChange={setSplitView}
+                  />
+                ) : undefined
+              }
+              csv={() => ({
+                headers: [byPlacement ? "Placement" : "Device", brDef.label, "Spend", "ROAS"],
+                rows: slices.map((d) => [sliceLabel(d.seg), metricOf(d.sums, brKey), metricOf(d.sums, "cost"), metricOf(d.sums, "roas")]),
+              })}
             >
               {(big) =>
-                devices.length ? (
+                slices.length ? (
                   <Donut
-                    items={devices.map((d) => ({
+                    items={slices.map((d) => ({
                       key: d.seg,
-                      label: titleCase(d.seg),
+                      label: sliceLabel(d.seg),
                       value: metricOf(d.sums, brKey) ?? 0,
                       display: brDef.fmt(metricOf(d.sums, brKey), currency),
-                      color: deviceColors.get(d.seg) ?? OTHER,
+                      color: sliceColor(d.seg),
                     }))}
                     center={brDef.short(devTotal, currency)}
                     centerLabel={brDef.label}
@@ -670,8 +707,8 @@ export function Dashboard({
         </div>
         {!campaign && !account && <WebsiteStrip workspaceId={workspaceId} range={range} />}
         <p className="xsmall muted">
-          <IconCursor size={12} style={{ verticalAlign: -2 }} /> Google-reported figures for {fmtDay(range.start, true)} – {fmtDay(range.end, true)}, compared with{" "}
-          {fmtDay(prevRange.start, true)} – {fmtDay(prevRange.end, true)} ({daysBetween(range.start, range.end)} days). Conversion value is what Google Ads assigns to conversions, not verified sales. Conversions are counted on the click date.
+          <IconCursor size={12} style={{ verticalAlign: -2 }} /> {platform === "meta_ads" ? "Meta" : platform === "google_ads" ? "Google" : "Platform"}-reported figures for {fmtDay(range.start, true)} – {fmtDay(range.end, true)}, compared with{" "}
+          {fmtDay(prevRange.start, true)} – {fmtDay(prevRange.end, true)} ({daysBetween(range.start, range.end)} days). Conversion value is what the ad platform assigns to conversions, not verified sales. Conversions are counted on the click date.
         </p>
       </div>
     </>

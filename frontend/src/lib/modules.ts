@@ -73,7 +73,7 @@ export interface SourceDef {
 
 export const SOURCES: SourceDef[] = [
   { id: "google_ads", name: "Google Ads", category: "ads", status: "available", provides: "Spend, clicks, conversions and Google-reported conversion value." },
-  { id: "meta_ads", name: "Meta Ads", category: "ads", status: "planned", provides: "Facebook and Instagram ad spend and results." },
+  { id: "meta_ads", name: "Meta Ads", category: "ads", status: "available", provides: "Facebook and Instagram ad spend, link clicks and Meta-reported conversions." },
   { id: "tiktok_ads", name: "TikTok Ads", category: "ads", status: "planned", provides: "TikTok ad spend and results." },
   { id: "shopify", name: "Shopify", category: "commerce", status: "available", provides: "Verified sales, orders, refunds and customers. Needed for revenue and profit." },
   { id: "woocommerce", name: "WooCommerce", category: "commerce", status: "planned", provides: "Orders and refunds from WooCommerce stores." },
@@ -84,9 +84,11 @@ export const SOURCES: SourceDef[] = [
 ];
 
 /** The sources as this person sees them: Google Analytics and Search Console stay
- * "planned" where they are switched off on the server (before Google verifies them). */
-export function sourcesFor(webEnabled: boolean): SourceDef[] {
-  return webEnabled ? SOURCES : SOURCES.map((s) => (s.id === "ga4" || s.id === "search_console" ? { ...s, status: "planned" as const } : s));
+ * "planned" where they are switched off on the server (before Google verifies them),
+ * and Meta Ads where the server has no Meta app set up. */
+export function sourcesFor(webEnabled: boolean, metaEnabled = false): SourceDef[] {
+  const off = (id: SourceId) => ((id === "ga4" || id === "search_console") && !webEnabled) || (id === "meta_ads" && !metaEnabled);
+  return SOURCES.map((s) => (off(s.id) ? { ...s, status: "planned" as const } : s));
 }
 
 /**

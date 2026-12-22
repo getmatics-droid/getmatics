@@ -130,7 +130,10 @@ export function Advertising({
   setCampaign,
   head,
   canExport,
+  platform = "",
 }: {
+  /** "" all ad platforms, or "google_ads" / "meta_ads". */
+  platform?: string;
   workspaceId: string;
   range: Range;
   setRange: (r: Range) => void;
@@ -144,7 +147,9 @@ export function Advertising({
   canExport: boolean;
 }) {
   const router = useRouter();
-  const def = DEFS[level];
+  // Meta calls ad groups "ad sets".
+  const def = platform === "meta_ads" && level === "ad_groups" ? { ...DEFS.ad_groups, noun: "ad set", plural: "ad sets" } : DEFS[level];
+  const plat = platform || undefined;
   const g = granularityFor(range);
   const prevRange = comparisonRange(range, compare);
   const [campAccount, campId] = campaign ? campaign.split("~") : ["", ""];
@@ -154,16 +159,16 @@ export function Advertising({
   const [page, setPage] = useState<{ key: string; cur: Env; prev: Env; trend: Env; campaigns: Env; split: Env | null; lastActivity: string | null } | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
-  const pageKey = JSON.stringify([level, range.start, range.end, acct, campaign, compare]);
+  const pageKey = JSON.stringify([level, range.start, range.end, acct, campaign, compare, plat]);
   const latestPage = useRef("");
   useEffect(() => {
     latestPage.current = pageKey;
-    const base = { start: range.start, end: range.end, account: acct };
+    const base = { start: range.start, end: range.end, account: acct, platform: plat };
     const withCamp = { ...base, campaign_id: campId || undefined };
     const get = (path: string, params: Record<string, string | undefined>) => api.metrics<Env>(workspaceId, path, params as never);
     Promise.all([
       get(`rank/${level}`, { ...withCamp, limit: "200", sort_by: level === "keywords" || level === "search_terms" ? "conversions" : "cost" }),
-      get(`rank/${level}`, { ...prevRange, account: acct, campaign_id: campId || undefined, limit: "1" }),
+      get(`rank/${level}`, { ...prevRange, account: acct, platform: plat, campaign_id: campId || undefined, limit: "1" }),
       get("trend", { ...withCamp, granularity: g, level: def.trendLevel ?? "campaign" }),
       get("rank/campaigns", { ...base, limit: "50" }),
       level === "campaigns" ? get("trend", { ...base, granularity: g, split: "campaign" }) : Promise.resolve(null),
@@ -207,7 +212,7 @@ export function Advertising({
     return () => clearTimeout(t);
   }, [query]);
   useEffect(() => {
-    const key = JSON.stringify([level, sort, debounced, limit, view, range.start, range.end, acct, campaign, status, channel]);
+    const key = JSON.stringify([level, sort, debounced, limit, view, range.start, range.end, acct, campaign, status, channel, plat]);
     latestTable.current = key;
     setTableLoading(true);
     api
@@ -215,6 +220,7 @@ export function Advertising({
         start: range.start,
         end: range.end,
         account: acct,
+        platform: plat,
         campaign_id: campId || undefined,
         sort_by: sort.by,
         order: sort.desc ? "desc" : "asc",
@@ -232,7 +238,7 @@ export function Advertising({
       .catch((err) => latestTable.current === key && setTableError(handleError(err, "Could not load this list.")))
       .finally(() => latestTable.current === key && setTableLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceId, level, sort, debounced, limit, view, range.start, range.end, acct, campaign, status, channel]);
+  }, [workspaceId, level, sort, debounced, limit, view, range.start, range.end, acct, campaign, status, channel, plat]);
 
   const campaignRows = page?.campaigns.results ?? [];
   const colors = useMemo(() => colorMap(campaignRows.map(campaignKey)), [campaignRows]);
@@ -297,7 +303,7 @@ export function Advertising({
       color="var(--c-decline)"
       compareLabel={compareLabel}
       sub={<span>{ncCost !== null && totalSpend > 0 ? `${Math.round((ncCost / totalSpend) * 100)}% of ${def.noun} spend · ${facets?.non_converting ?? 0} ${def.plural}` : ncCost === null ? "Mixed currencies" : "No spend"}</span>}
-      tip={`Spend on ${def.plural} that had no Google-reported conversions in the period. Review before pausing: conversions can arrive up to the conversion window later.`}
+      tip={`Spend on ${def.plural} that had no platform-reported conversions in the period. Review before pausing: conversions can arrive up to the conversion window later.`}
     />
   );
   let cards: ReactNode[];
@@ -675,7 +681,7 @@ export function Advertising({
         </section>
         {multiCurrency && <span className="xsmall muted">Each row is in its account&apos;s currency; totals are not added together.</span>}
         <p className="xsmall muted">
-          Google-reported figures for {fmtDay(range.start, true)} – {fmtDay(range.end, true)}, compared with {fmtDay(prevRange.start, true)} – {fmtDay(prevRange.end, true)}. Conversion value is what Google Ads assigns to conversions, not verified sales.
+          {platform === "meta_ads" ? "Meta" : platform === "google_ads" ? "Google" : "Platform"}-reported figures for {fmtDay(range.start, true)} – {fmtDay(range.end, true)}, compared with {fmtDay(prevRange.start, true)} – {fmtDay(prevRange.end, true)}. Conversion value is what the ad platform assigns to conversions, not verified sales.
         </p>
       </div>
     </>

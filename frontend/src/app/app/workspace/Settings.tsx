@@ -397,7 +397,7 @@ export function SettingsView({
                   </Chip>
                 </div>
                 <p className="small muted">
-                  {SOURCES.filter((x) => x.status === "planned").length} more sources are planned (Shopify, Meta Ads, GA4 and others). See the full list on{" "}
+                  {SOURCES.filter((x) => x.status === "planned").length} more sources are planned (TikTok Ads, WooCommerce and others). See the full list on{" "}
                   <Link href={integrationsHref}>Integrations</Link>.
                 </p>
               </div>

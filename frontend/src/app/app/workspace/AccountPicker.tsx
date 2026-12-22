@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { AccountChoice, AdAccount, api, GoogleAdsConnection } from "@/lib/api";
+import { AccountChoice, AdAccount, AdPlatform, api, GoogleAdsConnection } from "@/lib/api";
 import { historyLabel } from "@/lib/format";
 import { handleError } from "@/lib/session";
 import { IconArrowRight, IconRefresh } from "@/components/icons";
@@ -45,13 +45,13 @@ function AccountLine({
   const chips = [
     account.is_manager && "Manager",
     account.is_test_account && "Test account",
-    account.google_status && account.google_status !== "ENABLED" && account.google_status.toLowerCase(),
+    account.google_status && !["ENABLED", "ACTIVE"].includes(account.google_status) && account.google_status.toLowerCase().replace(/_/g, " "),
     !account.accessible && "No access",
     account.other_selected && `In ${account.other_workspace_name ?? "another workspace"}`,
     !account.other_selected && account.other_workspace_id && `Was in ${account.other_workspace_name ?? "another workspace"}`,
   ].filter(Boolean) as string[];
   const movesIn = choice.selected && !account.selected && !!account.other_workspace_id;
-  const facts = [account.customer_id, account.currency_code, account.time_zone].filter(Boolean).join(" · ");
+  const facts = [account.customer_id, account.currency_code, account.time_zone, account.business_name && `via ${account.business_name}`].filter(Boolean).join(" · ");
   const selectable = account.selectable;
   return (
     <div className={`acct ${account.is_manager ? "manager" : ""}`} style={{ paddingLeft: 16 + account.level * 24 }}>
@@ -118,6 +118,8 @@ export function AccountPicker({
   onSaved: (c: GoogleAdsConnection) => void;
   onCancel?: () => void;
 }) {
+  const platform: AdPlatform = conn.platform ?? "google_ads";
+  const source = platform === "meta_ads" ? "Meta" : "Google";
   const options = useMemo(() => historyOptions(conn), [conn]);
   const firstRun = !conn.accounts.some((a) => a.selected);
   const [choices, setChoices] = useState<Record<string, AccountChoice>>(() =>
@@ -166,7 +168,7 @@ export function AccountPicker({
         const a = byId[c.customer_id];
         return { ...c, move: c.selected && !!a && !a.selected && !!a.other_workspace_id };
       });
-      onSaved(await api.saveGoogleAdsAccounts(workspaceId, out));
+      onSaved(await api.saveGoogleAdsAccounts(workspaceId, out, platform));
     } catch (err) {
       setError(handleError(err));
     } finally {
@@ -177,7 +179,7 @@ export function AccountPicker({
   async function refresh() {
     setBusy(true);
     try {
-      const c = await api.refreshGoogleAds(workspaceId);
+      const c = await api.refreshGoogleAds(workspaceId, platform);
       setChoices((prev) => {
         const next = { ...prev };
         for (const a of c.accounts) {
@@ -199,7 +201,7 @@ export function AccountPicker({
       <section className="stack" style={{ gap: 10 }}>
         <div className="spread">
           <h2>How much history?</h2>
-          <span className="xsmall muted">Google keeps daily data for {conn.max_daily_history_months} months</span>
+          <span className="xsmall muted">{source} keeps daily data for {conn.max_daily_history_months} months</span>
         </div>
         <div className="choice-grid">
           {options.map((o) => (
@@ -230,7 +232,7 @@ export function AccountPicker({
                 {allOn ? "Clear all" : "Select all"}
               </button>
             )}
-            <button className="btn btn-ghost btn-sm" disabled={busy} onClick={refresh} title="Fetch the account list from Google again">
+            <button className="btn btn-ghost btn-sm" disabled={busy} onClick={refresh} title={`Fetch the account list from ${source} again`}>
               <IconRefresh /> Refresh list
             </button>
           </div>

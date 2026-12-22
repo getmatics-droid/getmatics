@@ -392,6 +392,18 @@ async def test_sync_into_shared_tables(client, meta):
     purchase = next(a for a in outcomes["actions"] if a["name"] == "Purchases")
     assert purchase["outcome"] == "purchase" and purchase["counted_in_conversions"]
 
+    # Import status uses Meta's reports and shows the account id as Meta does.
+    sync = (await client.get(f"/api/workspaces/{ws_id}/sync")).json()
+    row = sync["accounts"][0]
+    assert row["platform"] == "meta_ads" and row["customer_id"] == str(OWN)
+    titles = {r["report"] for r in row["reports"]}
+    assert "platform_daily" in titles and "keyword_daily" not in titles
+    assert row["history"]["state"] == "complete", row["history"]
+
+    # CSV export: Meta account ids stay plain digits.
+    csv = await client.get(f"/api/workspaces/{ws_id}/reports/campaign_daily/export")
+    assert csv.status_code == 200 and f",{OWN}," in csv.text
+
 
 @pytest.mark.usefixtures("database")
 async def test_changing_conversion_events_reimports(client, meta):
