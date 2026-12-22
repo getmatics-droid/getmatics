@@ -42,9 +42,7 @@ def upgrade() -> None:
     )
     op.add_column("ad_accounts", sa.Column("manager_name", sa.Text()))
     op.add_column("ad_accounts", sa.Column("conversion_events", postgresql.JSONB()))
-    op.add_column(
-        "integration_credentials", sa.Column("expires_at", sa.DateTime(timezone=True))
-    )
+    op.add_column("integration_credentials", sa.Column("expires_at", sa.DateTime(timezone=True)))
 
 
 def downgrade() -> None:
