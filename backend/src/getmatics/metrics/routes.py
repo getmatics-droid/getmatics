@@ -49,11 +49,14 @@ def _default_period(start: date | None, end: date | None) -> tuple[date, date]:
     return start, end
 
 
-async def _call(user_id, workspace_id, start, end, accounts, fn) -> dict[str, Any]:
+async def _call(user_id, workspace_id, start, end, accounts, fn, platform=None) -> dict[str, Any]:
+    """``platform``: google_ads, meta_ads or None (all ad platforms)."""
     start, end = _default_period(start, end)
     try:
         async with tenant_session(user_id) as s:
-            scope = await service.resolve(s, workspace_id, start, end, accounts)
+            scope = await service.resolve(
+                s, workspace_id, start, end, accounts, service.parse_platform(platform)
+            )
             return await fn(s, scope)
     except service.NotFound as exc:
         raise HTTPException(404, f"Not found: {exc}") from exc
@@ -76,6 +79,7 @@ async def summary(
     start: date | None = None,
     end: date | None = None,
     account: Accounts = None,
+    platform: str | None = None,
     compare: str = "previous",
     campaign_id: Annotated[list[int] | None, Query()] = None,
 ):
@@ -90,6 +94,7 @@ async def summary(
         e0,
         account,
         lambda s, scope: service.compare(s, scope, prev_start, prev_end, campaign_id),
+        platform=platform,
     )
 
 
@@ -117,6 +122,7 @@ async def trend(
     end: date | None = None,
     granularity: str = "day",
     account: Accounts = None,
+    platform: str | None = None,
     level: str = "campaign",
     split: str | None = None,
     campaign_id: Annotated[list[int] | None, Query()] = None,
@@ -139,6 +145,7 @@ async def trend(
             level=level,
             split_by_campaign=split == "campaign",
         ),
+        platform=platform,
     )
 
 
@@ -150,9 +157,10 @@ async def breakdown(
     start: date | None = None,
     end: date | None = None,
     account: Accounts = None,
+    platform: str | None = None,
     campaign_id: Annotated[list[int] | None, Query()] = None,
 ):
-    if dimension not in ("device", "country", "hour", "day_of_week"):
+    if dimension not in ("device", "country", "hour", "day_of_week", "platform"):
         raise HTTPException(404, "Unknown breakdown")
     return await _call(
         user_id,
@@ -161,6 +169,7 @@ async def breakdown(
         end,
         account,
         lambda s, scope: service.breakdown(s, scope, dimension, campaign_id),  # type: ignore[arg-type]
+        platform=platform,
     )
 
 
@@ -183,6 +192,7 @@ async def rank(
     start: date | None = None,
     end: date | None = None,
     account: Accounts = None,
+    platform: str | None = None,
     sort_by: str = "cost",
     order: str = "desc",
     limit: int = 25,
@@ -218,6 +228,7 @@ async def rank(
             order != "asc",
             limit,  # type: ignore[arg-type]
         ),
+        platform=platform,
     )
 
 
@@ -228,6 +239,7 @@ async def insights(
     start: date | None = None,
     end: date | None = None,
     account: Accounts = None,
+    platform: str | None = None,
 ):
     return await _call(
         user_id,
@@ -236,11 +248,18 @@ async def insights(
         end,
         account,
         lambda s, scope: insights_service.insights(s, scope),
+        platform=platform,
     )
 
 
 @router.get("/workspaces/{workspace_id}/metrics/find")
-async def find(workspace_id: uuid.UUID, user_id: UserId, q: str, account: Accounts = None):
+async def find(
+    workspace_id: uuid.UUID,
+    user_id: UserId,
+    q: str,
+    account: Accounts = None,
+    platform: str | None = None,
+):
     return await _call(
         user_id,
         workspace_id,
@@ -248,11 +267,14 @@ async def find(workspace_id: uuid.UUID, user_id: UserId, q: str, account: Accoun
         None,
         account,
         lambda s, scope: service.find_entities(s, scope, q),
+        platform=platform,
     )
 
 
 @router.get("/workspaces/{workspace_id}/metrics/status")
-async def status(workspace_id: uuid.UUID, user_id: UserId, account: Accounts = None):
+async def status(
+    workspace_id: uuid.UUID, user_id: UserId, account: Accounts = None, platform: str | None = None
+):
     return await _call(
         user_id,
         workspace_id,
@@ -260,6 +282,7 @@ async def status(workspace_id: uuid.UUID, user_id: UserId, account: Accounts = N
         None,
         account,
         lambda s, scope: service.data_status(s, scope),
+        platform=platform,
     )
 
 

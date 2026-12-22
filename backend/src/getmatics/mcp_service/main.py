@@ -38,25 +38,32 @@ from getmatics.tenancy.models import Workspace
 from getmatics.well_known import challenge_response
 
 INSTRUCTIONS = """\
-getmatics answers questions about the user's Google Ads performance and, when they
-are connected, the Shopify store's sales, website traffic from Google Analytics 4
-and organic search from Google Search Console, from data it has imported for one
-workspace. All tools are read-only.
+getmatics answers questions about the user's Google Ads and Meta Ads (Facebook and
+Instagram ads) performance and, when they are connected, the Shopify store's sales,
+website traffic from Google Analytics 4 and organic search from Google Search
+Console, from data it has imported for one workspace. All tools are read-only.
 
 - Money is in each account's or store's own currency. When currencies differ,
   totals are given per currency; never add them together.
-- Google Ads conversions and conversion value are Google-reported (platform figures),
+- Ad tools cover both ad platforms unless you pass platform=google_ads or
+  platform=meta_ads; every account and row says its platform. Google Ads and Meta
+  Ads each count conversions with their own attribution, so one sale can be counted
+  by both: compare conversions per platform, never add them up. Spend, clicks and
+  impressions add up normally. Meta "clicks" are link clicks; Meta ad sets are
+  reported as ad groups; the platform breakdown splits Meta by Facebook, Instagram
+  and other placements.
+- Conversions and conversion value are reported by Google or Meta (platform figures),
   not verified sales. ROAS = conversion value / spend.
-- For Google Ads figures use the platform terms: never call conversions "sales" or
+- For ad platform figures use the platform terms: never call conversions "sales" or
   "orders", conversion value "revenue", cost per conversion "CAC", value per
   conversion "AOV", or ROAS "profit". A conversion may be a lead, a sign-up or a page
-  view, depending on the conversion action.
+  view, depending on the conversion action (Meta: the events the workspace counts).
 - Sales, orders, revenue, average order value, customers, ad spend per new customer
   and profit come from the Shopify store: use get_store_sales and get_top_products.
-  "Total ROAS" there is store net sales / Google Ads spend (all sales, whatever
-  brought them). Estimated profit = net sales - product cost - Google Ads spend; say
-  that other costs are not included. If no store is connected, say so, then answer
-  with the closest Google Ads metric and name it correctly.
+  "Total ROAS" there is store net sales / ad spend (Google Ads and Meta Ads; all
+  sales, whatever brought them). Estimated profit = net sales - product cost - ad
+  spend; say that other costs are not included. If no store is connected, say so,
+  then answer with the closest ad platform metric and name it correctly.
 - Website traffic (sessions, users, channels, landing pages, GA4 key events) comes
   from get_website_traffic; organic Google Search clicks, impressions, queries and
   positions from get_search_performance. GA4 revenue and key events are what the

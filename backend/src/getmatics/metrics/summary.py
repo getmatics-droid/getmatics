@@ -45,6 +45,26 @@ def _updown(p: float | None, what: str = "on the previous period") -> str:
     return f", {'up' if p > 0 else 'down'} {abs(p):.0f}% {what}"
 
 
+def _ads_name(inp: dict[str, Any]) -> str:
+    """ "Google Ads", "Meta Ads" or "Google Ads and Meta Ads"."""
+    names = {"google_ads": "Google Ads", "meta_ads": "Meta Ads"}
+    found = [names[p] for p in inp.get("ad_platforms") or ["google_ads"] if p in names]
+    return " and ".join(found) or "Google Ads"
+
+
+def _reporter(inp: dict[str, Any]) -> str:
+    """Who reports the conversions: "Google", "Meta" or "the ad platforms"."""
+    platforms = inp.get("ad_platforms") or ["google_ads"]
+    if len(platforms) > 1:
+        return "the ad platforms"
+    return "Meta" if platforms[0] == "meta_ads" else "Google"
+
+
+def _reported(inp: dict[str, Any]) -> str:
+    r = _reporter(inp)
+    return "Platform-reported" if r == "the ad platforms" else f"{r}-reported"
+
+
 def _empty(page: str, status: str, headline: str, body: str = "", tab: str | None = None):
     return {
         "page": page,
@@ -108,7 +128,7 @@ def _advertising(inp: dict[str, Any], res: dict[str, Any], fmt) -> dict[str, Any
             "page": "advertising",
             "status": "ok",
             "tone": "bad",
-            "headline": f"{fmt.money(cost)} spent and Google reports no conversions.",
+            "headline": f"{fmt.money(cost)} spent and {_reporter(inp)} reports no conversions.",
             "body": "Check that conversion tracking works before judging any campaign.",
             "highlight": {"label": "Spend at issue", "value": fmt.money(cost), "note": "all spend"},
             "rows": [],
@@ -174,7 +194,7 @@ def _advertising(inp: dict[str, Any], res: dict[str, Any], fmt) -> dict[str, Any
         highlight = {
             "label": "Conversion value",
             "value": fmt.money(value),
-            "note": "Google-reported" + _updown(ch["conversions_value"]),
+            "note": _reported(inp) + _updown(ch["conversions_value"]),
         }
     else:
         headline = (
@@ -184,7 +204,7 @@ def _advertising(inp: dict[str, Any], res: dict[str, Any], fmt) -> dict[str, Any
         highlight = {
             "label": "Conversions",
             "value": fmt.num(conv),
-            "note": "Google-reported" + _updown(ch["conversions"]),
+            "note": _reported(inp) + _updown(ch["conversions"]),
         }
     if top:
         c = top[0]
@@ -216,7 +236,7 @@ def _sales(inp: dict[str, Any], fmt_cls) -> dict[str, Any]:
             "sales",
             "needs_source",
             "Connect your Shopify store to see sales.",
-            "Orders, net sales and products come from Shopify, never from Google Ads.",
+            "Orders, net sales and products come from Shopify, never from the ad platforms.",
             "data",
         )
     if not store:
@@ -257,13 +277,13 @@ def _sales(inp: dict[str, Any], fmt_cls) -> dict[str, Any]:
         highlight = {
             "label": "Estimated profit",
             "value": f.money(profit),
-            "note": "after product cost and Google Ads spend; other costs not included",
+            "note": "after product cost and ad spend; other costs not included",
         }
     elif roas is not None:
         highlight = {
             "label": "Total ROAS",
             "value": f.x(roas),
-            "note": f"net sales / {f.money(_f(bl.get('ad_spend')))} Google Ads spend",
+            "note": f"net sales / {f.money(_f(bl.get('ad_spend')))} ad spend",
         }
     else:
         highlight = {"label": "Net sales", "value": f.money(net), "note": "from Shopify"}
@@ -335,7 +355,7 @@ def _overview(inp, res, ads, sales, fmt) -> dict[str, Any]:
         bl = store["period"].get("blended") or {}
         if has_ads and bl.get("total_roas") is not None:
             sentences.append(
-                f"Google Ads cost {fmt.money(h['cost'])}: total ROAS "
+                f"{_ads_name(inp)} cost {fmt.money(h['cost'])}: total ROAS "
                 f"{fmt.x(float(bl['total_roas']))} (store net sales / ad spend)."
             )
         rows.append({**sales["rows"][0], "tab": "sales"} if sales["rows"] else None)

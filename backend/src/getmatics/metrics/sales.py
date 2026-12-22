@@ -1,4 +1,4 @@
-"""Store sales from Shopify, and blended figures with Google Ads spend.
+"""Store sales from Shopify, and blended figures with ad spend (Google Ads and Meta Ads).
 
 Definitions (shown in the portal's "How it works" and given to ChatGPT):
   orders          orders placed in the period (store's own dates), without cancelled
@@ -11,12 +11,12 @@ Definitions (shown in the portal's "How it works" and given to ChatGPT):
   net sales       gross sales - discounts - refunds (no shipping, no tax)
   average order   (gross sales - discounts) / orders
   new customer    the customer's first order in the synced history
-  total ROAS      net sales / Google Ads spend, only when both use the same currency
+  total ROAS      net sales / ad spend, only when both use the same currency
                   (sometimes called MER, marketing efficiency ratio)
-  cost per new customer   Google Ads spend / new customers
+  cost per new customer   ad spend / new customers
   product cost    units sold x Shopify "cost per item"; products without a cost are
                   missing, never counted as zero
-  estimated profit        net sales - product cost - Google Ads spend, only when at
+  estimated profit        net sales - product cost - ad spend, only when at
                   least 90% of product sales have a cost
 
 All figures are in the store's currency. Several stores with different currencies are
@@ -202,7 +202,7 @@ async def _totals(
 
 
 async def ad_spend(session: AsyncSession, ws: uuid.UUID, start: date, end: date) -> dict[str, Any]:
-    """Google Ads spend of the workspace's selected accounts, per currency."""
+    """Ad spend (Google Ads and Meta Ads) of the workspace's selected accounts, per currency."""
     rows = await session.execute(
         text(
             """
@@ -443,7 +443,7 @@ async def summary(
             entry["daily"] = await daily(session, workspace_id, ids, start, end)
         if spend and not same:
             result["warnings"].append(
-                "Google Ads spend is in a different currency than the store, so total ROAS "
+                "Ad spend is in a different currency than the store, so total ROAS "
                 "and cost per new customer are not calculated."
             )
         cov = totals["cost_coverage"]

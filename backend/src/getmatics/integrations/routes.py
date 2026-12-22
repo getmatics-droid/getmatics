@@ -341,10 +341,7 @@ async def _connection_out(
         last_error=i.last_error if i else None,
         max_daily_history_months=MAX_META_HISTORY_MONTHS if meta else MAX_DAILY_HISTORY_MONTHS,
         max_history_months=MAX_META_HISTORY_MONTHS if meta else MAX_HISTORY_MONTHS,
-        accounts=[
-            _account_out(v, conn.workspace_names, emails, internal, platform)
-            for v in views
-        ],
+        accounts=[_account_out(v, conn.workspace_names, emails, internal, platform) for v in views],
         logins=[
             LoginOut(
                 id=x.id,
