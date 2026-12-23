@@ -39,7 +39,15 @@ export function LegalFooter() {
   );
 }
 
-/** The company that operates getmatics, linked to its website. */
+/** The company that operates getmatics, linked to its website, with the registered
+ * company behind its trade name. */
 export function Operator() {
-  return LEGAL.operatorUrl ? <a href={LEGAL.operatorUrl}>{operatorName()}</a> : <>{operatorName()}</>;
+  const name = LEGAL.operatorUrl ? <a href={LEGAL.operatorUrl}>{operatorName()}</a> : <>{operatorName()}</>;
+  return LEGAL.legalEntity ? (
+    <>
+      {name}, a trade name of {LEGAL.legalEntity}
+    </>
+  ) : (
+    name
+  );
 }
