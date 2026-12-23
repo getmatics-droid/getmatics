@@ -708,3 +708,45 @@ async def test_google_and_meta_together():
         assert {r["platform"] for r in split["results"]} == {"meta_ads"}
         hours = (await client.get(f"{base}/breakdown/hour", params={"start": start})).json()
         assert {r["platform"] for r in hours["results"]} == {"google_ads"}
+
+
+# --- in-app questions (Gemini) --------------------------------------------------------
+
+
+@pytest.mark.usefixtures("database")
+async def test_meta_data_never_goes_to_gemini(client, meta, monkeypatch):
+    from getmatics import ask
+
+    ws_id, _ = await _setup(client, meta, months=1)
+    await _drain(meta)
+    yesterday = date.today() - timedelta(days=1)
+    url = f"/api/workspaces/{ws_id}/ask"
+    body = {
+        "question": "How are my campaigns doing?",
+        "start": (yesterday - timedelta(days=6)).isoformat(),
+        "end": yesterday.isoformat(),
+    }
+    sent: list[str] = []
+
+    async def fake(question, data, http=None):
+        sent.append(json.dumps(data, default=str))
+        return "From AI."
+
+    monkeypatch.setenv("GEMINI_API_KEY", "k-test")
+    monkeypatch.setattr(ask, "gemini", fake)
+    get_settings.cache_clear()
+    ask._usage.clear()
+    try:
+        out = (await client.post(url, json=body)).json()
+        assert out["source"] == "ai" and ask.META_LEFT_OUT in out["notes"]
+        blob = sent[0]
+        assert "Spring sale" not in blob and "meta_ads" not in blob
+        assert '"google_ads": null' in blob  # no ad totals: the only account is Meta's
+        # A question about Meta is not sent at all.
+        out = (await client.post(url, json={**body, "question": "How is Instagram doing?"})).json()
+        assert len(sent) == 1 and out["source"] != "ai"
+        assert ask.META_LEFT_OUT in out["notes"]
+    finally:
+        monkeypatch.delenv("GEMINI_API_KEY")
+        get_settings.cache_clear()
+        ask._usage.clear()

@@ -201,8 +201,15 @@ async def _totals(
     }
 
 
-async def ad_spend(session: AsyncSession, ws: uuid.UUID, start: date, end: date) -> dict[str, Any]:
-    """Ad spend (Google Ads and Meta Ads) of the workspace's selected accounts, per currency."""
+async def ad_spend(
+    session: AsyncSession,
+    ws: uuid.UUID,
+    start: date,
+    end: date,
+    platforms: list[str] | None = None,
+) -> dict[str, Any]:
+    """Ad spend (Google Ads and Meta Ads, or only ``platforms``) of the workspace's
+    selected accounts, per currency."""
     rows = await session.execute(
         text(
             """
@@ -210,11 +217,12 @@ async def ad_spend(session: AsyncSession, ws: uuid.UUID, start: date, end: date)
             FROM gads_campaign_daily d
             JOIN ad_accounts a ON a.id = d.ad_account_id
             WHERE d.workspace_id = :ws AND a.workspace_id = :ws AND a.selected
+              AND (CAST(:platforms AS text[]) IS NULL OR a.platform = ANY(:platforms))
               AND d.date BETWEEN :start AND :end
             GROUP BY a.currency_code
             """
         ),
-        {"ws": ws, "start": start, "end": end},
+        {"ws": ws, "start": start, "end": end, "platforms": platforms},
     )
     by_currency = {r.currency: _q(Decimal(r.cost_micros or 0) / Decimal(1_000_000)) for r in rows}
     return by_currency
@@ -237,9 +245,14 @@ def blend(totals: dict[str, Any], spend: Decimal | None) -> dict[str, Any]:
 
 
 async def daily(
-    session: AsyncSession, ws: uuid.UUID, store_ids: list[uuid.UUID], start: date, end: date
+    session: AsyncSession,
+    ws: uuid.UUID,
+    store_ids: list[uuid.UUID],
+    start: date,
+    end: date,
+    platforms: list[str] | None = None,
 ) -> list[dict[str, Any]]:
-    p = {"ws": ws, "stores": store_ids, "start": start, "end": end}
+    p = {"ws": ws, "stores": store_ids, "start": start, "end": end, "platforms": platforms}
     rows = await session.execute(
         text(
             """
@@ -266,6 +279,7 @@ async def daily(
               SELECT d.date AS d, sum(d.cost_micros) / 1000000.0 AS spend
               FROM gads_campaign_daily d JOIN ad_accounts a ON a.id = d.ad_account_id
               WHERE d.workspace_id = :ws AND a.workspace_id = :ws AND a.selected
+                AND (CAST(:platforms AS text[]) IS NULL OR a.platform = ANY(:platforms))
                 AND d.date BETWEEN :start AND :end
               GROUP BY d.date
             )
@@ -386,9 +400,11 @@ async def summary(
     end: date,
     include_daily: bool = True,
     products_limit: int = 10,
+    ad_platforms: list[str] | None = None,
 ) -> dict[str, Any]:
     """Everything the portal's Sales view, Overview and ChatGPT need, in one envelope.
-    One entry per currency when stores use different currencies."""
+    One entry per currency when stores use different currencies. ``ad_platforms``
+    limits the ad spend used in blended figures (default: every ad platform)."""
     all_stores = await stores(session, workspace_id)
     result: dict[str, Any] = {
         "period": {"start": start, "end": end},
@@ -416,9 +432,9 @@ async def summary(
         result["warnings"].append(
             "The store's order history is still importing; figures may be incomplete."
         )
-    spend = await ad_spend(session, workspace_id, start, end)
+    spend = await ad_spend(session, workspace_id, start, end, ad_platforms)
     prev_start, prev_end = previous_period(start, end)
-    prev_spend = await ad_spend(session, workspace_id, prev_start, prev_end)
+    prev_spend = await ad_spend(session, workspace_id, prev_start, prev_end, ad_platforms)
     by_currency: dict[str, list[uuid.UUID]] = {}
     for s in all_stores:
         by_currency.setdefault(s["currency_code"] or "?", []).append(s["id"])
@@ -440,7 +456,7 @@ async def summary(
             "channels": await channels(session, workspace_id, ids, start, end),
         }
         if include_daily:
-            entry["daily"] = await daily(session, workspace_id, ids, start, end)
+            entry["daily"] = await daily(session, workspace_id, ids, start, end, ad_platforms)
         if spend and not same:
             result["warnings"].append(
                 "Ad spend is in a different currency than the store, so total ROAS "

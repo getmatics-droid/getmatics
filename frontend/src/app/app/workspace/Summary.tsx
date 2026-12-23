@@ -240,7 +240,7 @@ export function AskPanel({
       {ai && (
         <p className="xsmall muted ask-privacy">
           Answers may come from Google Gemini (free tier), which receives your question and this workspace&apos;s figures for
-          the period. Google may use them to improve its products, so don&apos;t type confidential or personal details.{" "}
+          the period (never Meta Ads data). Google may use them to improve its products, so don&apos;t type confidential or personal details.{" "}
           <a href="/privacy/" target="_blank" rel="noopener">
             Privacy
           </a>

@@ -220,9 +220,13 @@ _GOAL_METRIC = {
 
 
 async def gather(
-    session: AsyncSession, scope: service.Scope, today: date | None = None
+    session: AsyncSession,
+    scope: service.Scope,
+    today: date | None = None,
+    ad_platforms: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Every figure build() needs, as plain JSON-able values."""
+    """Every figure build() needs, as plain JSON-able values. ``ad_platforms`` limits
+    the ad spend in the store's blended figures (default: every ad platform)."""
     today = today or account_today(scope)
     yesterday = today - timedelta(days=1)
     ps, pe = _prev(scope.start, scope.end)
@@ -250,7 +254,7 @@ async def gather(
     if out["targets"].get("objective") != "not_set" or await _any_goal(session, scope):
         out["goals"] = _plain(await goals.progress(session, scope))
     if "shopify" in out["connected"]:
-        out["store"] = await store_inputs(session, scope, today)
+        out["store"] = await store_inputs(session, scope, today, ad_platforms)
         if (out["store"] or {}).get("costs_known"):
             out["connected"] = sorted({*out["connected"], "product_costs"})
     if len(scope.platforms) > 1:
@@ -334,10 +338,15 @@ async def gather(
 
 
 async def store_inputs(
-    session: AsyncSession, scope: service.Scope, today: date
+    session: AsyncSession,
+    scope: service.Scope,
+    today: date,
+    ad_platforms: list[str] | None = None,
 ) -> dict[str, Any] | None:
     """Shopify figures for the store questions (one currency only; None otherwise)."""
-    env = await sales.summary(session, scope.workspace_id, scope.start, scope.end)
+    env = await sales.summary(
+        session, scope.workspace_id, scope.start, scope.end, ad_platforms=ad_platforms
+    )
     if len(env["currencies"]) != 1:
         return None
     cur = env["currencies"][0]

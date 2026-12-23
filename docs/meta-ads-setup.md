@@ -22,14 +22,16 @@ In [developers.facebook.com/apps](https://developers.facebook.com/apps):
 4. **Facebook Login for Business > Settings**: Valid OAuth redirect URIs
    - `https://app.getmatics.com/integrations/meta-ads/callback`
    - `http://localhost:8000/integrations/meta-ads/callback` (local testing)
-5. **Facebook Login for Business > Configurations > Create**
-   - Login variation: General
-   - Access token: **System-user access token**, expiry **Never** (if Meta does not
-     offer it, use **User access token**; it lasts about 60 days and getmatics shows
-     when it ends)
-   - Assets: Ad accounts
-   - Permissions: `ads_read` (+ `business_management`)
-   - Copy the **Configuration ID**.
+5. **Configuration (optional).** Leave `META_CONFIG_ID` empty while the app has no
+   business portfolio: getmatics then uses a plain Facebook login that asks for
+   `ads_read` and `business_management` directly, and exchanges the token for a
+   60-day one (the login row shows when it ends). This is what works in development
+   mode (tested 2026-12-22). A Login for Business configuration created without a
+   portfolio returned a system-user token holding only `public_profile`.
+   Once the app belongs to a business portfolio you can create a configuration
+   (**Facebook Login for Business > Configurations > Create**: General, System-user
+   access token, Never, Ad accounts, ads_read + business_management) and set its ID
+   as `META_CONFIG_ID` for non-expiring tokens.
 6. Keep the app in **Development** mode for now and add each pilot user under
    **App roles > Roles** as Tester (they accept the invite in their Facebook account).
 
@@ -40,7 +42,7 @@ Add to `deploy/prod/.env` on the server only (never commit them; the repo is pub
 ```
 META_APP_ID=...          # App settings > Basic > App ID
 META_APP_SECRET=...      # App settings > Basic > App secret
-META_CONFIG_ID=...       # Facebook Login for Business > Configurations
+META_CONFIG_ID=          # optional, see step 5 (leave empty without a portfolio)
 ```
 
 Then restart the app and sync containers:

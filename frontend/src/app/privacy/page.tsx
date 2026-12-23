@@ -31,7 +31,7 @@ export default function Privacy() {
           email address is shown so you know which login is connected.
         </li>
         <li>
-          <b>Meta Ads data</b>: when you connect Meta Ads (Facebook and Instagram ads) with Facebook Login for Business, we
+          <b>Meta Ads data</b>: when you connect Meta Ads (Facebook and Instagram ads) with Facebook Login, we
           receive an access token (stored encrypted) with read-only permission (ads_read, and business_management to
           list ad accounts shared with you through a business portfolio). We import, for the ad accounts you select:
           account and business portfolio names, campaigns, ad sets, ads, and daily performance figures (impressions,
@@ -92,6 +92,12 @@ export default function Privacy() {
         includes customer names, emails, phone numbers, addresses or access tokens.
       </p>
       <p>
+        It never includes Meta Ads data either: no Meta ad account, campaign, ad set or ad names, no Meta figures, and
+        no totals that contain them (store figures such as Total ROAS are then worked out with Google Ads spend only).
+        Questions about Meta, Facebook or Instagram ads are not sent to Gemini, and answers say when Meta figures were
+        left out.
+      </p>
+      <p>
         getmatics uses Gemini&apos;s free (unpaid) tier. Under Google&apos;s{" "}
         <a href="https://ai.google.dev/gemini-api/terms">Gemini API Additional Terms of Service</a>, Google may use
         what is sent to provide, improve and develop its products and machine learning technologies, and human
@@ -119,8 +125,9 @@ export default function Privacy() {
       <h2 id="meta">Meta user data and how to delete it</h2>
       <p>
         Data from Meta&apos;s Marketing API is used only to provide the reporting and question-answering features you see
-        in getmatics, read-only. It is not sold, not used for advertising, not used to train AI models, and shared only
-        as described in &quot;Who we share it with&quot;. getmatics never creates or changes ads, budgets or audiences.
+        in getmatics, read-only. It is not sold, not used for advertising, not used to train AI models, and never sent to
+        Google&apos;s Gemini API. Apart from our hosting provider, it is shared only with an AI assistant you connect
+        yourself (such as ChatGPT or Claude), when you ask it a question. getmatics never creates or changes ads, budgets or audiences.
       </p>
       <p>To delete the Meta data getmatics holds about you:</p>
       <ol>
@@ -148,7 +155,7 @@ export default function Privacy() {
         <li>Service providers that run getmatics for us: server hosting, where our database also runs (Hostinger), and sign-in (WorkOS).</li>
         <li>
           Google (Gemini API), for questions you ask inside getmatics, on the terms described in &quot;Questions answered
-          by Google Gemini&quot;.
+          by Google Gemini&quot;. Meta Ads data is never sent to Gemini.
         </li>
         <li>
           AI assistants you connect yourself, such as ChatGPT (OpenAI) or Claude (Anthropic). Their use of the answers is covered by their
