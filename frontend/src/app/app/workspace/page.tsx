@@ -295,7 +295,7 @@ function WorkspacePage() {
     insights: "What's working, what's not and what to do next.",
     campaigns: advLevel.description,
     reports: "Download reports, track progress and share figures with your team or clients.",
-    data: "Connect each platform once. Access is read-only: getmatics never changes your ads, store or website.",
+    data: "Connect the platforms this workspace uses. Access is read-only: getmatics never changes your ads, store or website.",
     ai: "Ask questions in plain English and get answers from this workspace's data.",
     settings: "Manage your workspace, goals, team and connections.",
   };

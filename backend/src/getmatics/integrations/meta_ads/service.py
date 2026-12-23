@@ -1,10 +1,11 @@
 """Meta Ads connections: store the token, list the ad accounts it reaches, and choose
 which Meta events count as conversions.
 
-A Meta login (a person, or a business portfolio's system user) is connected once per
-organization, like a Google login. Its ad accounts join the organization's catalog
-(``AdAccount`` rows with platform ``meta_ads``) and are placed in workspaces with the
-same functions as Google Ads accounts (``integrations.service``).
+A Meta login (a person, or a business portfolio's system user) belongs to the workspace
+it was connected in; other workspaces connect their own, also when it is the same
+Facebook user. Its ad accounts are listed as ``AdAccount`` rows with platform
+``meta_ads`` and chosen with the same functions as Google Ads accounts
+(``integrations.service``).
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ import logging
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from getmatics.db import system_session
@@ -48,8 +49,8 @@ log = logging.getLogger(__name__)
 async def save_grant(
     session: AsyncSession, user_id: uuid.UUID, workspace_id: uuid.UUID, grant: MetaGrant
 ) -> uuid.UUID:
-    """Record a Meta login for the workspace's organization (or refresh it, matched by
-    its Meta id) and store its token. ``session`` is the user's tenant session."""
+    """Record a Meta login for this workspace (or refresh it, matched by its Meta id)
+    and store its token. ``session`` is the user's tenant session."""
     await require_manage(session, workspace_id)
     org = await organization_of(session, workspace_id)
     now = datetime.now(UTC)
@@ -59,7 +60,7 @@ async def save_grant(
         for candidate in (
             await sys.scalars(
                 select(Integration).where(
-                    Integration.organization_id == org,
+                    Integration.workspace_id == workspace_id,
                     Integration.provider == META_ADS_PROVIDER,
                 )
             )
@@ -68,7 +69,10 @@ async def save_grant(
                 integration = candidate
         if integration is None:
             integration = Integration(
-                id=uuid.uuid4(), organization_id=org, provider=META_ADS_PROVIDER
+                id=uuid.uuid4(),
+                organization_id=org,
+                workspace_id=workspace_id,
+                provider=META_ADS_PROVIDER,
             )
             sys.add(integration)
         integration.status = IntegrationStatus.CONNECTED
@@ -85,6 +89,30 @@ async def save_grant(
         credential.scopes = " ".join(sorted(grant.scopes))
         credential.expires_at = grant.expires_at
         return integration.id
+
+
+async def used_elsewhere(meta_user_id: str, except_id: uuid.UUID | None = None) -> bool:
+    """Whether another connection still holds a token of this Meta user. Meta can only
+    remove the app's permission for the whole user, which would break those too."""
+    async with system_session() as sys:
+        found = await sys.scalar(
+            select(Integration.id)
+            .join(IntegrationCredential, IntegrationCredential.integration_id == Integration.id)
+            .where(
+                Integration.provider == META_ADS_PROVIDER,
+                Integration.external_user_email.endswith(f"({meta_user_id})", autoescape=True),
+                Integration.id != except_id if except_id else true(),
+            )
+            .limit(1)
+        )
+    return found is not None
+
+
+async def discard(gateway: MetaAdsGateway, grant: MetaGrant) -> None:
+    """A login we will not keep: give the permission back, unless a saved connection
+    of the same Meta user depends on it."""
+    if not await used_elsewhere(grant.user_id):
+        await gateway.revoke(grant.access_token)
 
 
 async def load_token(integration_id: uuid.UUID) -> tuple[Integration, str, frozenset[str]] | None:

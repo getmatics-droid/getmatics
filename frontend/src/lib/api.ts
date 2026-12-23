@@ -139,7 +139,7 @@ export interface ConversionEventOption {
   default: boolean;
 }
 
-/** A Google login connected to the organization (shared by all its workspaces). */
+/** A connected login: Google logins are shared by the organization's workspaces, Facebook logins belong to one workspace. */
 export interface GoogleLogin {
   id: string;
   google_email: string | null;

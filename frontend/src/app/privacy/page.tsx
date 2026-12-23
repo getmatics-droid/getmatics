@@ -133,7 +133,8 @@ export default function Privacy() {
       <ol>
         <li>
           In getmatics, open <b>Integrations &gt; Meta Ads &gt; Manage</b> and choose <b>Disconnect</b> on your Facebook login.
-          This deletes the stored token at once and removes getmatics&apos; permission at Meta.
+          This deletes that workspace&apos;s stored token at once. Each workspace has its own Meta connection, so repeat this
+          in every workspace where you connected; getmatics&apos; permission at Meta is removed with the last one.
         </li>
         <li>
           Owners and admins can delete each Meta ad account&apos;s imported data in <b>Integrations &gt; Meta Ads &gt; Manage &gt;

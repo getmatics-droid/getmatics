@@ -62,6 +62,13 @@ how much history (up to 37 months). Per ad account, "What counts as a conversion
 the events used for Conversions, cost per conversion and ROAS (default purchases and
 leads; changing it re-imports that account).
 
+Each workspace has its own Meta connection: connecting in one workspace changes nothing in
+the others, also when the same Facebook user connects both (Google logins, in contrast, are
+shared by an organization's workspaces). An ad account is imported in one workspace at a
+time; choosing one that another workspace imports asks to move it, with its history.
+Disconnecting stops that workspace only. Meta can remove an app's permission only for the
+whole Facebook user, so getmatics does that when the last connection of that user goes.
+
 ## How it syncs
 
 - Same schedule as Google Ads: last 3 days every 6 hours (campaign level), last 30 days
