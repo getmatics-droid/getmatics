@@ -5,6 +5,10 @@ A Google login is connected once per organization (``Integration``). The account
 reaches are the organization's catalog (``AdAccount`` rows). Each account belongs to
 at most one workspace at a time; moving it carries its imported history along.
 
+Meta logins are different: each belongs to the workspace it was connected in, and its
+accounts are offered in that workspace only (``per_workspace``). An account already
+imported in another workspace can still be moved, to this workspace's own login.
+
 Permission checks run in tenant sessions (Row Level Security applies). Credentials,
 catalog refreshes and moves run in system sessions, after those checks.
 """
@@ -16,7 +20,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import delete, func, select, text, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from getmatics.db import system_session
@@ -52,6 +56,12 @@ def login_providers(platform: str) -> tuple[str, ...]:
     """Integration providers whose logins reach accounts on this ad platform."""
     # Sample-data logins (getmatics.demo_data) show like a Google login.
     return (GOOGLE_ADS, DEMO_PROVIDER) if platform == GOOGLE_ADS else (platform,)
+
+
+def per_workspace(platform: str) -> bool:
+    """Whether each workspace has its own logins (True) or the organization's
+    workspaces share them (False)."""
+    return platform == META_ADS
 
 
 def max_history_months(platform: str) -> int:
@@ -132,8 +142,8 @@ async def workspace_statuses(
 ) -> dict[uuid.UUID, IntegrationStatus]:
     """Ad platform connection state per workspace (Google Ads and Meta Ads together):
     the worst state among the logins its selected accounts use; with none selected,
-    the best state among its organization's logins (so "connected" means accounts can
-    be picked)."""
+    the best state among the logins it can pick accounts from (its organization's
+    Google logins and its own Meta logins)."""
     used: dict[uuid.UUID, list[IntegrationStatus]] = {}
     stmt = (
         select(AdAccount.workspace_id, Integration.status)
@@ -145,22 +155,27 @@ async def workspace_statuses(
     for ws, status in (await session.execute(stmt)).all():
         used.setdefault(ws, []).append(status)
 
-    by_org: dict[uuid.UUID, list[IntegrationStatus]] = {}
-    for org, status in (
+    # Keyed by workspace for its own logins, by organization for shared ones.
+    available: dict[uuid.UUID, list[IntegrationStatus]] = {}
+    for owner, status in (
         await session.execute(
-            select(Integration.organization_id, Integration.status).where(
-                Integration.provider.in_((GOOGLE_ADS, META_ADS))
-            )
+            select(
+                func.coalesce(Integration.workspace_id, Integration.organization_id),
+                Integration.status,
+            ).where(Integration.provider.in_((GOOGLE_ADS, META_ADS)))
         )
     ).all():
-        by_org.setdefault(org, []).append(status)
+        available.setdefault(owner, []).append(status)
 
     ws_stmt = select(Workspace.id, Workspace.organization_id)
     if workspace_ids is not None:
         ws_stmt = ws_stmt.where(Workspace.id.in_(workspace_ids))
     out: dict[uuid.UUID, IntegrationStatus] = {}
     for ws, org in (await session.execute(ws_stmt)).all():
-        status = worst(used[ws]) if ws in used else best(by_org.get(org, []))
+        if ws in used:
+            status = worst(used[ws])
+        else:
+            status = best(available.get(org, []) + available.get(ws, []))
         if status is not None:
             out[ws] = status
     return out
@@ -197,7 +212,7 @@ class WorkspaceConnection:
     workspace_names: dict[uuid.UUID, str]
 
 
-def _pick(rows: list[AdAccount], workspace_id: uuid.UUID) -> AccountView:
+def _pick(rows: list[AdAccount], workspace_id: uuid.UUID, own_logins: bool) -> AccountView:
     here = [r for r in rows if r.workspace_id == workspace_id]
     elsewhere = [r for r in rows if r.workspace_id not in (None, workspace_id)]
     active_elsewhere = [r for r in elsewhere if r.selected]
@@ -210,12 +225,16 @@ def _pick(rows: list[AdAccount], workspace_id: uuid.UUID) -> AccountView:
             view.other_workspace_id = active_elsewhere[0].workspace_id
             view.other_selected = True
         return view
+    catalog = [r for r in rows if r.workspace_id is None]
     if active_elsewhere:
         row = active_elsewhere[0]
         return AccountView(
-            account=row, here=False, other_workspace_id=row.workspace_id, other_selected=True
+            # With its own logins, a workspace sees its login's entry, not the other row.
+            account=catalog[0] if own_logins else row,
+            here=False,
+            other_workspace_id=row.workspace_id,
+            other_selected=True,
         )
-    catalog = [r for r in rows if r.workspace_id is None]
     if catalog:
         return AccountView(account=max(catalog, key=lambda r: r.accessible), here=False)
     row = elsewhere[0]
@@ -228,6 +247,7 @@ async def get_connection(
     if not await can_read(session, workspace_id):
         raise NotFound("workspace")
     org = await organization_of(session, workspace_id)
+    own_logins = per_workspace(platform)
     integrations = list(
         (
             await session.scalars(
@@ -235,6 +255,7 @@ async def get_connection(
                 .where(
                     Integration.organization_id == org,
                     Integration.provider.in_(login_providers(platform)),
+                    Integration.workspace_id == workspace_id if own_logins else true(),
                 )
                 .order_by(Integration.connected_at.desc().nulls_last())
             )
@@ -247,10 +268,20 @@ async def get_connection(
             .order_by(AdAccount.accessible.desc(), AdAccount.level, AdAccount.name)
         )
     ).all()
+    if own_logins:
+        # Only accounts this workspace's logins reach, plus where else those are imported.
+        logins = {i.id for i in integrations}
+        reached = {r.customer_id for r in rows if r.integration_id in logins}
+        rows = [
+            r
+            for r in rows
+            if r.integration_id in logins
+            or (r.customer_id in reached and r.workspace_id not in (None, workspace_id))
+        ]
     grouped: dict[int, list[AdAccount]] = {}
     for r in rows:
         grouped.setdefault(r.customer_id, []).append(r)
-    views = [_pick(g, workspace_id) for g in grouped.values()]
+    views = [_pick(g, workspace_id, own_logins) for g in grouped.values()]
 
     admin = await is_org_admin(session, org)
     manageable = {i.id for i in integrations if admin or i.connected_by == user_id}
@@ -462,21 +493,55 @@ def _owned_tables():
     ]
 
 
-async def _move(sys: AsyncSession, account_id: uuid.UUID, workspace_id: uuid.UUID) -> None:
+async def _move(
+    sys: AsyncSession,
+    account_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    login_id: uuid.UUID | None,
+) -> None:
+    """Give an account and its history to another workspace. ``login_id``: that
+    workspace's own login, which imports it from now on (None: the login is shared)."""
     for tbl in _owned_tables():
         await sys.execute(
             update(tbl).where(tbl.c.ad_account_id == account_id).values(workspace_id=workspace_id)
         )
-    await sys.execute(
-        update(AdAccount).where(AdAccount.id == account_id).values(workspace_id=workspace_id)
-    )
+    account = await sys.get_one(AdAccount, account_id)
+    if login_id is not None and login_id != account.integration_id:
+        # The login it leaves still reaches it: keep it listed there, unassigned.
+        details = {
+            c: getattr(account, c)
+            for c in (
+                "organization_id integration_id platform customer_id login_customer_id "
+                "manager_customer_id manager_name name currency_code time_zone is_manager "
+                "is_test_account google_status level accessible"
+            ).split()
+        }
+        account.integration_id = login_id
+        account.workspace_id = workspace_id
+        await sys.flush()
+        listed = await sys.scalar(
+            select(AdAccount.id)
+            .where(
+                AdAccount.integration_id == details["integration_id"],
+                AdAccount.customer_id == account.customer_id,
+            )
+            .limit(1)
+        )
+        if listed is None:
+            sys.add(AdAccount(id=uuid.uuid4(), workspace_id=None, selected=False, **details))
+    else:
+        account.workspace_id = workspace_id
+    await sys.flush()
 
 
 @dataclass
 class _Plan:
     assign: list[tuple[uuid.UUID, int]] = field(default_factory=list)  # catalog row -> here
     select: list[tuple[uuid.UUID, bool, int]] = field(default_factory=list)  # row here
-    move: list[tuple[uuid.UUID, int, uuid.UUID | None]] = field(default_factory=list)
+    # (row elsewhere, months, this workspace's row it replaces, this workspace's login)
+    move: list[tuple[uuid.UUID, int, uuid.UUID | None, uuid.UUID | None]] = field(
+        default_factory=list
+    )
     unselect: list[uuid.UUID] = field(default_factory=list)  # rows in other workspaces
 
 
@@ -528,8 +593,9 @@ async def update_selection(
         if view.here and view.other_workspace_id is None:
             plan.select.append((account.id, True, choice.history_months))
             continue
-        if view.here and view.other_selected:
-            # Selected elsewhere, an old copy is here: take the active one.
+        if view.other_selected and account.workspace_id in (None, workspace_id):
+            # Selected elsewhere; an old copy or our own login's entry is here: take the
+            # active one.
             source = next(
                 r
                 for r in rows_by_customer[choice.customer_id]
@@ -548,7 +614,8 @@ async def update_selection(
             )
         if not await can_manage(session, source.workspace_id):
             raise Forbidden(f"Only someone who manages the workspace that has {label} can move it")
-        plan.move.append((source.id, choice.history_months, stale))
+        login_id = account.integration_id if per_workspace(platform) else None
+        plan.move.append((source.id, choice.history_months, stale, login_id))
         moved.append(label)
 
     async with system_session() as sys:
@@ -564,11 +631,11 @@ async def update_selection(
                 .where(AdAccount.id == account_id, AdAccount.workspace_id == workspace_id)
                 .values(selected=selected, history_months=months)
             )
-        for account_id, months, stale in plan.move:
+        for account_id, months, stale, login_id in plan.move:
             if stale is not None:
-                # An older copy of the same Google data in this workspace.
+                # An older copy of the same data in this workspace, or an unused entry.
                 await sys.execute(delete(AdAccount).where(AdAccount.id == stale))
-            await _move(sys, account_id, workspace_id)
+            await _move(sys, account_id, workspace_id, login_id)
             await sys.execute(
                 update(AdAccount)
                 .where(AdAccount.id == account_id)
@@ -679,15 +746,15 @@ async def require_manage_login(session: AsyncSession, user_id: uuid.UUID, integr
 
 
 async def disconnect(
-    session: AsyncSession, user_id: uuid.UUID, gateway, integration_id
+    session: AsyncSession, user_id: uuid.UUID, gateway, integration_id, revoke: bool = True
 ) -> list[uuid.UUID]:
-    """Revoke at the platform (Google or Meta: ``gateway.revoke(token)``) and delete our
-    credential. Accounts stop importing in every
+    """Revoke at the platform (Google or Meta: ``gateway.revoke(token)``, skipped with
+    ``revoke=False``) and delete our credential. Accounts stop importing in every
     workspace that uses this login; imported data stays. Returns those workspaces."""
     integration = await require_manage_login(session, user_id, integration_id)
     loaded = None
     try:
-        loaded = await _load_refresh_token(integration.id)
+        loaded = await _load_refresh_token(integration.id) if revoke else None
     except crypto.CredentialKeyError:
         log.warning("cannot decrypt credential to revoke it; deleting it anyway")
     if loaded is not None:
