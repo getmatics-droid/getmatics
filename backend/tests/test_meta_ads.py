@@ -703,6 +703,31 @@ async def test_google_and_meta_together():
         assert q["status"] == "answered", q
         assert "Google Ads:" in q["answer"] and "Meta Ads:" in q["answer"]
 
+        # One platform picked: its own figures only, without the workspace-wide goals
+        # and budget, and the other platform's login state doesn't show up.
+        r = await client.put(
+            f"/api/workspaces/{ws_id}/targets",
+            json={"objective": "sales", "currency": "USD", "monthly_budget": 0.01},
+        )
+        assert r.status_code == 200, r.text
+        async with system_session() as s:
+            await s.execute(
+                text(
+                    "UPDATE integrations SET status = 'needs_reconnect' WHERE provider = 'meta_ads'"
+                )
+            )
+        costs = {}
+        for platform in ("", "google_ads", "meta_ads"):
+            params = {"start": start, **({"platform": platform} if platform else {})}
+            one = (await client.get(f"{base}/insights", params=params)).json()
+            assert one["platform"] == (platform or None)
+            costs[platform] = one["headline"]["cost"]
+            ids = {a["id"] for a in one["alerts"]}
+            assert ("budget_pace" in ids) == (platform == "")
+            assert ("sync_failed" in ids) == (platform != "google_ads")
+        assert costs["google_ads"] > 0 and costs["meta_ads"] > 0
+        assert costs[""] == pytest.approx(costs["google_ads"] + costs["meta_ads"])
+
         # Placement split covers the Meta account only; hours the Google one only.
         split = (await client.get(f"{base}/breakdown/platform", params={"start": start})).json()
         assert {r["platform"] for r in split["results"]} == {"meta_ads"}

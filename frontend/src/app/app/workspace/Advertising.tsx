@@ -475,7 +475,7 @@ export function Advertising({
             {w}
           </Note>
         ))}
-        {!campaign && <IntelligenceSummary workspaceId={workspaceId} page="advertising" range={range} account={account} />}
+        {!campaign && <IntelligenceSummary workspaceId={workspaceId} page="advertising" range={range} account={account} platform={platform} />}
         <div className="stat-grid">{cards}</div>
         <div className="grid-12">
           <div className="span-7">{charts[0]}</div>

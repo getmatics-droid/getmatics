@@ -156,7 +156,7 @@ export function Dashboard({
   const [timeView, setTimeView] = useState<"day" | "hour">("day");
   const [splitView, setSplitView] = useState<"device" | "placement">("device");
   const [hiddenTrend, toggleTrend] = useToggleSet();
-  const { data: insights } = useInsights(workspaceId, range, account);
+  const { data: insights } = useInsights(workspaceId, range, account, 0, false, platform);
   const latest = useRef("");
   const [retry, setRetry] = useState(0);
 
@@ -443,7 +443,7 @@ export function Dashboard({
           </Note>
         )}
 
-        {!campaign && <IntelligenceSummary workspaceId={workspaceId} page="overview" range={range} account={account} insights={insights} />}
+        {!campaign && <IntelligenceSummary workspaceId={workspaceId} page="overview" range={range} account={account} platform={platform} insights={insights} />}
 
         {!campaign && !account && <StoreStrip workspaceId={workspaceId} range={range} />}
 
@@ -542,7 +542,7 @@ export function Dashboard({
           </div>
 
           <div className="span-4">
-            <TopInsights workspaceId={workspaceId} insights={insights && insights.period.start === range.start && insights.period.end === range.end ? insights : null} />
+            <TopInsights workspaceId={workspaceId} insights={insights && (insights.platform ?? "") === platform && insights.period.start === range.start && insights.period.end === range.end ? insights : null} />
           </div>
           <div className="span-4">
             <ChartCard

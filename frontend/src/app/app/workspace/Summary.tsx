@@ -2,8 +2,9 @@
 
 /*
  * Intelligence summary: one short, page-specific read of the period (Overview = the
- * whole business, Advertising = Google Ads, Sales = Shopify), with "Ask a business
- * question" underneath.
+ * whole business, Advertising = the ad platforms, Sales = Shopify), with "Ask a
+ * business question" underneath. With one ad platform picked, Overview and Advertising
+ * summarise that platform only.
  *
  * Summaries come from the insights rules (metrics/summary.py), so they use the same
  * numbers and wording as Insights. Questions are answered in the app from this
@@ -13,7 +14,7 @@
 
 import Link from "next/link";
 import { FormEvent, useEffect, useId, useRef, useState } from "react";
-import { api, AskAnswer, Insights, PageSummary, SummaryPage } from "@/lib/api";
+import { AdPlatform, api, AskAnswer, Insights, PageSummary, PLATFORM_LABEL, SummaryPage } from "@/lib/api";
 import { fmtDay } from "@/lib/format";
 import { handleError } from "@/lib/session";
 import { IconArrowRight, IconClose, IconExternal, IconInfo, IconSend, IconSpark } from "@/components/icons";
@@ -36,20 +37,24 @@ export function IntelligenceSummary({
   page,
   range,
   account = "",
+  platform = "",
   insights,
 }: {
   workspaceId: string;
   page: SummaryPage;
   range: Range;
   account?: string;
+  /** "" all ad platforms, or "google_ads" / "meta_ads". */
+  platform?: string;
   insights?: Insights | null;
 }) {
-  const own = useInsights(workspaceId, range, account, 0, insights !== undefined);
+  const own = useInsights(workspaceId, range, account, 0, insights !== undefined, platform);
   const data = insights !== undefined ? insights : own.data;
-  const s = data?.summaries?.[page] ?? null;
+  // While another platform's figures load, never show the last ones under its name.
+  const s = (data && (data.platform ?? "") === platform && data.summaries?.[page]) || null;
   const [asking, setAsking] = useState(false);
 
-  if (insights === undefined && own.error && !data) return null; // the page shows its own errors
+  if (insights === undefined && own.error && !own.loading && !s) return null; // the page shows its own errors
   return (
     <section className={`card intel ${s ? `tone-${s.tone}` : ""}`} aria-labelledby={`intel-${page}`}>
       <div className="intel-grid">
@@ -61,7 +66,8 @@ export function IntelligenceSummary({
             <h2 id={`intel-${page}`}>Intelligence summary</h2>
           </div>
           <div className="intel-kicker">
-            {PAGE_LABEL[page]} · {rangeLabel(range)}
+            {PAGE_LABEL[page]} · {platform && `${PLATFORM_LABEL[platform as AdPlatform]} · `}
+            {rangeLabel(range)}
           </div>
           {!s ? (
             <div className="intel-skeleton" aria-busy="true" aria-label="Loading the summary">
@@ -99,7 +105,7 @@ export function IntelligenceSummary({
               <ul className="intel-rows">
                 {s.rows.map((r) => (
                   <li key={r.label}>
-                    <Link href={workspaceHref(workspaceId, r.tab as Tab)}>
+                    <Link href={workspaceHref(workspaceId, r.tab as Tab, platform && r.tab === "campaigns" ? `&platform=${platform}` : "")}>
                       <span className="truncate">{r.label}</span>
                       <strong className="tabular">{r.value}</strong>
                     </Link>

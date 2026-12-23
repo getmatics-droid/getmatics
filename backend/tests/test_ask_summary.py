@@ -248,3 +248,22 @@ async def test_seeded_summaries(client):  # noqa: F811
     assert s["sales"]["status"] == "needs_source"
     assert s["overview"]["headline"] == s["advertising"]["headline"]
     assert await _user_id(client)
+
+
+def test_picking_one_platform_leaves_the_store_out_of_the_overview():
+    kw = {"connected": ["google_ads", "meta_ads", "shopify"], "store": _store()}
+    # All ad platforms: the whole business, as before.
+    s = insights.build(_ads_inp(**kw, ad_platforms=["google_ads", "meta_ads"]))["summaries"]
+    assert s["overview"]["headline"].startswith("$12,000 in net sales")
+
+    inp = _ads_inp(**kw, ad_platforms=["meta_ads"], platform="meta_ads")
+    s = insights.build(inp)["summaries"]
+    assert s["overview"]["headline"] == s["advertising"]["headline"]
+    text = (s["overview"]["headline"] + s["overview"]["body"]).lower()
+    assert not any(w in text for w in BUSINESS) and "google" not in text
+    assert s["overview"]["highlight"]["label"] == "Spend at issue"
+
+    inp = _inp(None, [], **kw, ad_platforms=["meta_ads"], platform="meta_ads")
+    s = insights.build(inp)["summaries"]
+    assert s["overview"]["status"] == "no_data"
+    assert s["overview"]["headline"] == "No Meta Ads activity in this period."

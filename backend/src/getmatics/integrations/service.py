@@ -172,6 +172,18 @@ async def workspace_status(
     return (await workspace_statuses(session, [workspace_id])).get(workspace_id)
 
 
+async def accounts_status(
+    session: AsyncSession, account_ids: list[uuid.UUID]
+) -> IntegrationStatus | None:
+    """The worst state among the logins these ad accounts use."""
+    stmt = (
+        select(Integration.status)
+        .join(AdAccount, Integration.id == AdAccount.integration_id)
+        .where(AdAccount.id.in_(account_ids))
+    )
+    return worst((await session.scalars(stmt)).all())
+
+
 # --- Reading -----------------------------------------------------------------
 
 
