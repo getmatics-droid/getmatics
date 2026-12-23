@@ -181,9 +181,12 @@ def account_today(scope: service.Scope) -> date:
     return min(days) if days else datetime.now(UTC).date()
 
 
-async def sync_health(session: AsyncSession, scope: service.Scope) -> dict[str, Any]:
-    """Failed imports in the last 48 hours and the connection state. Error texts stay
-    out: they can carry details from Google that people don't need here."""
+async def sync_health(
+    session: AsyncSession, scope: service.Scope, platform: str | None = None
+) -> dict[str, Any]:
+    """Failed imports in the last 48 hours and the connection state (with ``platform``,
+    of that platform's logins only). Error texts stay out: they can carry details from
+    Google that people don't need here."""
     since = datetime.now(UTC) - timedelta(hours=48)
     failed = (
         await session.execute(
@@ -196,7 +199,10 @@ async def sync_health(session: AsyncSession, scope: service.Scope) -> dict[str, 
             .distinct()
         )
     ).scalars()
-    connection = await integrations_service.workspace_status(session, scope.workspace_id)
+    if platform:
+        connection = await integrations_service.accounts_status(session, scope.ids)
+    else:
+        connection = await integrations_service.workspace_status(session, scope.workspace_id)
     return {
         "failed_reports": sorted(failed),
         "connection": str(connection.value) if connection is not None else None,
@@ -224,9 +230,14 @@ async def gather(
     scope: service.Scope,
     today: date | None = None,
     ad_platforms: list[str] | None = None,
+    platform: str | None = None,
 ) -> dict[str, Any]:
     """Every figure build() needs, as plain JSON-able values. ``ad_platforms`` limits
-    the ad spend in the store's blended figures (default: every ad platform)."""
+    the ad spend in the store's blended figures (default: every ad platform).
+
+    ``platform`` says the person picked one ad platform (``scope`` then holds only its
+    accounts). The monthly goals and budget are left out: they are set for the whole
+    workspace, so one platform's share would look behind (or under budget) wrongly."""
     today = today or account_today(scope)
     yesterday = today - timedelta(days=1)
     ps, pe = _prev(scope.start, scope.end)
@@ -238,7 +249,7 @@ async def gather(
                 await targets.get(session, scope.workspace_id), summary["currency"]
             )
         ),
-        "sync": await sync_health(session, scope),
+        "sync": await sync_health(session, scope, platform),
         "currency": summary["currency"],
         "period": _plain(summary["period"]),
         "previous_period": _plain(summary["previous_period"]),
@@ -247,11 +258,14 @@ async def gather(
         "mixed_currency": summary["totals"] is None and len(summary["results"]) > 1,
         "last_activity": _plain(summary.get("last_activity")),
         "connected": await connected_sources(session, scope),
-        "ad_platforms": sorted(scope.platforms),
+        "ad_platforms": [platform] if platform else sorted(scope.platforms),
+        "platform": platform,
         "data_quality": _plain(summary["data_quality"]),
         "warnings": summary["warnings"],
     }
-    if out["targets"].get("objective") != "not_set" or await _any_goal(session, scope):
+    if platform:
+        out["targets"]["monthly_budget"] = None
+    elif out["targets"].get("objective") != "not_set" or await _any_goal(session, scope):
         out["goals"] = _plain(await goals.progress(session, scope))
     if "shopify" in out["connected"]:
         out["store"] = await store_inputs(session, scope, today, ad_platforms)
@@ -412,15 +426,20 @@ async def store_inputs(
 
 
 async def insights(
-    session: AsyncSession, scope: service.Scope, today: date | None = None
+    session: AsyncSession,
+    scope: service.Scope,
+    today: date | None = None,
+    platform: str | None = None,
 ) -> dict[str, Any]:
-    inputs = await gather(session, scope, today)
+    """``platform``: the one ad platform the person picked, if any (see gather)."""
+    inputs = await gather(session, scope, today, platform=platform)
     result = build(inputs)
     return {
         "workspace": {"id": scope.workspace_id, "name": scope.workspace_name},
         "accounts": [
             {"id": a.customer_id, "name": a.name, "currency": a.currency} for a in scope.accounts
         ],
+        "platform": platform,
         "source": service.SOURCE,
         "data_quality": inputs["data_quality"],
         "warnings": inputs["warnings"],
@@ -965,9 +984,9 @@ def _alerts(ctx: _Ctx, campaigns: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 else f"{len(reports)} report{_s(len(reports))} failed to import in the last "
                 "48 hours. Recent figures may be missing (missing is not zero)."
                 if reports
-                else "Google Ads refused the last import."
+                else f"{ctx.ads} refused the last import."
             ),
-            action="Open Integrations and press Sync now, or reconnect Google Ads.",
+            action=f"Open Integrations and press Sync now, or reconnect {ctx.ads}.",
             evidence=[{"label": "Failed reports", "value": ", ".join(reports)}] if reports else [],
             confidence="high",
             basis="observed",

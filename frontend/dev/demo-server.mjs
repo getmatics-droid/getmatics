@@ -8,6 +8,7 @@
 //   DEMO=ready DEMO_SHOPIFY=1 node dev/demo-server.mjs   # ... plus a connected Shopify store
 //   (DEMO_SHOPIFY=importing: the store's history is still importing)
 //   DEMO=ready DEMO_WEB=1 node dev/demo-server.mjs       # ... plus Google Analytics and Search Console
+//   DEMO=ready DEMO_META=1 node dev/demo-server.mjs      # ... plus a Meta Ads account
 //   open http://localhost:4000
 //
 // Development only. Nothing here is used by the real app.
@@ -53,14 +54,23 @@ const CAMPAIGNS = [
   ["431-220-5530", 302, "Search – Outlet deals", "SEARCH", 90, 0.05, 2.9],
 ];
 
+// Shown with DEMO_META=1 (see "Meta Ads" below).
+const META_ACCOUNT = { customer_id: "101010101010101", name: "Northwind Outdoor (Meta)" };
+const META_CAMPAIGNS = [
+  [META_ACCOUNT.customer_id, 901, "Advantage+ – Best sellers", "OUTCOME_SALES", 170, 0.035, 4.4],
+  [META_ACCOUNT.customer_id, 902, "Retargeting – Cart visitors", "OUTCOME_SALES", 60, 0.06, 5.2],
+  [META_ACCOUNT.customer_id, 903, "Reels – New audience", "OUTCOME_TRAFFIC", 45, 0, 0],
+];
+
 const HISTORY_DAYS = 400;
 const FACTS = []; // { date, account, campaign_id, impressions, clicks, cost, conversions, conversions_value }
-for (let i = HISTORY_DAYS; i >= 1; i--) {
+// Meta rows come second, so the Google figures are the same with and without them.
+for (const campaigns of [CAMPAIGNS, META_CAMPAIGNS]) for (let i = HISTORY_DAYS; i >= 1; i--) {
   const date = addDays(iso(today), -i);
   const dow = new Date(date + "T00:00:00Z").getUTCDay();
   const weekly = [0.82, 1.05, 1.08, 1.04, 1.0, 0.94, 0.78][dow];
   const growth = 0.7 + 0.3 * ((HISTORY_DAYS - i) / HISTORY_DAYS);
-  for (const [account, id, , , budget, cvr, aov] of CAMPAIGNS) {
+  for (const [account, id, , , budget, cvr, aov] of campaigns) {
     const noise = 0.8 + rand() * 0.4;
     // Shopping – Tents got a bigger budget last month while converting worse.
     const surge = i <= 30 && id === 202 ? 1.9 : 1;
@@ -87,7 +97,7 @@ const metaState = {};
 function metaOf(ws) {
   metaState[ws] ??= META_DEMO
     ? { status: "connected", connected_at: addDays(iso(today), -12) + "T09:00:00Z", accounts: [
-        { customer_id: "101010101010101", name: "Northwind Outdoor (Meta)", business_name: null, level: 0, selected: true, history_months: 12, conversion_events: null },
+        { ...META_ACCOUNT, business_name: null, level: 0, selected: true, history_months: 12, conversion_events: null },
         { customer_id: "202020202020202", name: "Lakeside Cafe", business_name: "Bright Ads Studio", level: 1, selected: false, history_months: 6, conversion_events: null },
       ] }
     : { status: "not_connected", connected_at: null, accounts: [] };
@@ -425,7 +435,9 @@ function derive(s) {
 }
 
 function scope(wsId, q) {
-  const accounts = selected(wsId).filter((a) => !q.account || q.account === a.customer_id);
+  const google = selected(wsId).map((a) => ({ ...a, platform: "google_ads" }));
+  const metaAccounts = google.length ? metaOf(wsId).accounts.filter((a) => a.selected).map((a) => ({ ...a, platform: "meta_ads" })) : [];
+  const accounts = [...google, ...metaAccounts].filter((a) => (!q.account || q.account === a.customer_id) && (!q.platform || q.platform === a.platform));
   const ids = new Set(accounts.map((a) => a.customer_id));
   const yesterday = addDays(iso(today), -1);
   const start = q.start ?? addDays(yesterday, -29);
@@ -439,7 +451,7 @@ function scope(wsId, q) {
 function envelope(sc, results, totals, extra = {}) {
   return {
     period: { start: sc.start, end: sc.end },
-    accounts: sc.accounts.map((a) => ({ id: a.customer_id, name: a.name, currency: "USD", time_zone: "America/New_York" })),
+    accounts: sc.accounts.map((a) => ({ id: a.customer_id, name: a.name, currency: "USD", time_zone: "America/New_York", platform: a.platform })),
     currency: "USD",
     results,
     totals,
@@ -485,7 +497,7 @@ const LEVEL_SHARE = { campaign: 1, ad_group: 1, keyword: 0.93, search_term: 0.71
 function trend(sc, g, level = "campaign", split = false) {
   const groups = new Map();
   for (const r of sc.rows(sc.start, sc.end)) {
-    const ch = CAMPAIGNS.find((c) => c[1] === r.campaign_id)?.[3];
+    const ch = [...CAMPAIGNS, ...META_CAMPAIGNS].find((c) => c[1] === r.campaign_id)?.[3];
     if ((level === "keyword" || level === "search_term") && ch !== "SEARCH") continue;
     if (level === "product" && ch !== "SHOPPING" && ch !== "PERFORMANCE_MAX") continue;
     const k = `${bucket(r.date, g)}|${r.account}|${split ? r.campaign_id : ""}`;
@@ -527,7 +539,7 @@ function breakdown(sc, dim) {
     } else if (dim === "hour") {
       HOUR.forEach((w, h) => results.push({ segment: h, ...base, ...derive(scaled(ar, w / HOUR_SUM, h >= 19 && h <= 22 ? 1.3 : 0.92)) }));
     } else if (dim === "platform") {
-      if (!META_DEMO || a !== sc.accounts[0]) continue;
+      if (a.platform !== "meta_ads") continue;
       const names = { facebook: "Facebook", instagram: "Instagram", audience_network: "Audience Network" };
       for (const [seg, share, conv] of [["facebook", 0.38, 1.05], ["instagram", 0.24, 0.9], ["audience_network", 0.04, 0.4]]) {
         results.push({ segment: seg, placement: names[seg], ...base, ...derive(scaled(ar, share, conv)) });
@@ -571,11 +583,11 @@ const CHILDREN = {
 function rank(sc, level, q) {
   const rows = sc.rows(sc.start, sc.end);
   let results = [];
-  for (const c of CAMPAIGNS) {
+  for (const c of [...CAMPAIGNS, ...META_CAMPAIGNS]) {
     if (!sc.accounts.some((a) => a.customer_id === c[0])) continue;
     const cr = rows.filter((r) => r.campaign_id === c[1]);
     if (!cr.length) continue;
-    const base = { account: c[0], account_name: ACCOUNTS.find((a) => a.customer_id === c[0]).name, currency: "USD", campaign_id: c[1], campaign: c[2], channel: c[3] };
+    const base = { account: c[0], account_name: [...ACCOUNTS, META_ACCOUNT].find((a) => a.customer_id === c[0]).name, currency: "USD", campaign_id: c[1], campaign: c[2], channel: c[3] };
     if (level === "campaigns") {
       // Brand campaigns run out of budget; generic Search loses rank.
       const is = c[3] !== "SEARCH" ? {} : c[2].includes("Brand") ? { search_budget_lost_impression_share: 0.22, search_rank_lost_impression_share: 0.06 } : { search_budget_lost_impression_share: 0.04, search_rank_lost_impression_share: 0.47 };
@@ -1045,11 +1057,11 @@ function storeInsightInputs(ws, q, s) {
 function insightInputs(ws, q) {
   const sc = scope(ws, q);
   const s = summary(sc);
-  const base = { currency: "USD", period: s.period, previous_period: s.previous_period, totals: s.totals, accounts: sc.accounts.length, mixed_currency: false, last_activity: s.last_activity, connected: ["google_ads"], today: iso(today), targets: targetsForInsights(ws, "USD"), sync: { failed_reports: [], connection: "connected" } };
+  const base = { currency: "USD", period: s.period, previous_period: s.previous_period, totals: s.totals, accounts: sc.accounts.length, mixed_currency: false, last_activity: s.last_activity, connected: [...new Set(sc.accounts.map((a) => a.platform))], ad_platforms: q.platform ? [q.platform] : [...new Set(sc.accounts.map((a) => a.platform))].sort(), platform: q.platform ?? null, today: iso(today), targets: { ...targetsForInsights(ws, "USD"), ...(q.platform ? { monthly_budget: null } : {}) }, sync: { failed_reports: [], connection: "connected" } };
   const store = storeInsightInputs(ws, q, s);
   if (store) {
     base.store = store;
-    base.connected = ["google_ads", "shopify", ...(store.costs_known ? ["product_costs"] : [])];
+    base.connected = [...base.connected, "shopify", ...(store.costs_known ? ["product_costs"] : [])];
   }
   if (!s.totals) return base;
   const at = (start, end) => scope(ws, { ...q, start, end });
@@ -1338,7 +1350,7 @@ async function api(req, res, url) {
     try {
       const out = await runInsights(insightInputs(ws, q));
       const e = envelope(sc, [], null);
-      return json(res, { ...out, accounts: e.accounts, data_quality: e.data_quality, warnings: [] });
+      return json(res, { ...out, platform: q.platform ?? null, accounts: e.accounts, data_quality: e.data_quality, warnings: [] });
     } catch (err) {
       return json(res, { detail: `Insights need the backend's Python environment (cd backend; uv sync): ${err.message}` }, 501);
     }

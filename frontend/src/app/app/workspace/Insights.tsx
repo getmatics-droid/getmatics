@@ -64,18 +64,18 @@ export const SEVERITY_LABEL: Record<Severity, string> = {
 
 const SEV_ORDER: Severity[] = ["critical", "warning", "opportunity", "info", "good", "none"];
 
-export function useInsights(workspaceId: string, range: Range, account: string, reload = 0, skip = false) {
+export function useInsights(workspaceId: string, range: Range, account: string, reload = 0, skip = false, platform = "") {
   const [data, setData] = useState<Insights | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const latest = useRef("");
-  const key = `${range.start}|${range.end}|${account}|${reload}`;
+  const key = `${range.start}|${range.end}|${account}|${reload}|${platform}`;
   useEffect(() => {
     if (skip) return;
     latest.current = key;
     setLoading(true);
     api
-      .metrics<Insights>(workspaceId, "insights", { start: range.start, end: range.end, account: account || undefined })
+      .metrics<Insights>(workspaceId, "insights", { start: range.start, end: range.end, account: account || undefined, platform: platform || undefined })
       .then((d) => {
         if (latest.current !== key) return;
         setData(d);
@@ -83,7 +83,7 @@ export function useInsights(workspaceId: string, range: Range, account: string, 
       })
       .catch((err) => latest.current === key && setError(handleError(err, "Could not load insights.")))
       .finally(() => latest.current === key && setLoading(false));
-  }, [workspaceId, key, range.start, range.end, account, skip]);
+  }, [workspaceId, key, range.start, range.end, account, skip, platform]);
   return { data, loading, error };
 }
 

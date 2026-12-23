@@ -2,8 +2,11 @@
 
   overview     the whole business: store sales (when Shopify is connected), ad spend
                and results, and what needs attention first
-  advertising  Google Ads only: spend at issue, or what is working
+  advertising  the ad platforms only: spend at issue, or what is working
   sales        Shopify only: net sales, orders, average order, products
+
+When the person picked one ad platform (inp["platform"]), the overview and advertising
+summaries cover that platform alone: no store sales, no other platform.
 
 Built from the insights inputs and result (see insights.build), so the summaries use
 the same rules, thresholds and wording as the rest of the app. No model call is
@@ -98,7 +101,9 @@ def _advertising(inp: dict[str, Any], res: dict[str, Any], fmt) -> dict[str, Any
         return _empty(
             "advertising",
             "no_data",
-            "No ad activity in this period.",
+            f"No {_ads_name(inp)} activity in this period."
+            if inp.get("platform")
+            else "No ad activity in this period.",
             f"The latest day with spend is {last}." if last else "",
         )
     h = res["headline"]
@@ -320,6 +325,8 @@ def _sales(inp: dict[str, Any], fmt_cls) -> dict[str, Any]:
 
 
 def _overview(inp, res, ads, sales, fmt) -> dict[str, Any]:
+    if inp.get("platform"):  # one ad platform picked: the read of that platform only
+        return {**ads, "page": "overview"}
     has_store = sales["status"] == "ok"
     has_ads = ads["status"] == "ok"
     if not has_store and not has_ads:

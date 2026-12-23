@@ -10,7 +10,7 @@
  */
 
 import { ReactNode, useEffect, useState } from "react";
-import { api, Change, StoreSales, StoreSalesCurrency, StoreTotals } from "@/lib/api";
+import { AdPlatform, PLATFORM_LABEL, api, Change, StoreSales, StoreSalesCurrency, StoreTotals } from "@/lib/api";
 import { fmtDay, money, moneyAxis, num, pct } from "@/lib/format";
 import { handleError } from "@/lib/session";
 import { ChartCard, countChange, Donut, Legend, LineChart, StatCard, useToggleSet } from "@/components/viz";
@@ -489,7 +489,7 @@ export function SalesView({
 }
 
 /** Compact store strip for Overview (only when a store is connected). */
-export function StoreStrip({ workspaceId, range }: { workspaceId: string; range: Range }) {
+export function StoreStrip({ workspaceId, range, platform = "" }: { workspaceId: string; range: Range; platform?: string }) {
   const { data } = useSales(workspaceId, range, 1);
   if (!data || data.stores.length === 0 || data.currencies.length !== 1) return null;
   const cur = data.currencies[0];
@@ -506,7 +506,7 @@ export function StoreStrip({ workspaceId, range }: { workspaceId: string; range:
       </div>
       <SalesCards cur={cur} compareLabel={compareLabel} compact />
       <h2 className="section-title" style={{ margin: "10px 0 0" }}>
-        Advertising <span className="xsmall muted" style={{ fontWeight: 400 }}>· Google Ads and Meta Ads</span>
+        Advertising <span className="xsmall muted" style={{ fontWeight: 400 }}>· {platform ? PLATFORM_LABEL[platform as AdPlatform] : "Google Ads and Meta Ads"}</span>
       </h2>
     </section>
   );

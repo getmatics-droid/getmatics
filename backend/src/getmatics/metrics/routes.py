@@ -247,7 +247,9 @@ async def insights(
         start,
         end,
         account,
-        lambda s, scope: insights_service.insights(s, scope),
+        lambda s, scope: insights_service.insights(
+            s, scope, platform=service.parse_platform(platform)
+        ),
         platform=platform,
     )
 

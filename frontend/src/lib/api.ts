@@ -1006,6 +1006,8 @@ export interface InsightQuestion {
 }
 
 export interface Insights {
+  /** The ad platform these insights were asked for; null or absent for all of them. */
+  platform?: AdPlatform | null;
   status: "ok" | "no_data" | "mixed_currency";
   accounts: { id: string; name: string | null; currency: string | null }[];
   currency: string | null;
