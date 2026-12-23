@@ -10,8 +10,8 @@ export const LEGAL = {
   // The company that operates getmatics (its parent company). Directory listings
   // (Claude, ChatGPT) and Google's OAuth consent screen should name the same company.
   operator: "Ainsol",
-  // The registered company behind the operator's trade name ("Ainsol" is its
-  // alternate name). Shown next to the operator so the pages match the business
+  // The registered company that operates getmatics (Ainsol is an unregistered
+  // name it uses). Shown next to the operator so the pages match the business
   // documents used for Meta Business Verification.
   legalEntity: "Shopify Digital Agency LLC",
   // The operator's website (shown as a link on the legal pages).
