@@ -445,7 +445,7 @@ export function Dashboard({
 
         {!campaign && <IntelligenceSummary workspaceId={workspaceId} page="overview" range={range} account={account} platform={platform} insights={insights} />}
 
-        {!campaign && !account && <StoreStrip workspaceId={workspaceId} range={range} />}
+        {!campaign && !account && <StoreStrip workspaceId={workspaceId} range={range} platform={platform} />}
 
         <div className="stat-grid">
           {(["cost", "conversions_value", "conversions", "roas"] as MetricKey[]).map((k, i) => (
