@@ -8,6 +8,8 @@
 //   DEMO=ready DEMO_SHOPIFY=1 node dev/demo-server.mjs   # ... plus a connected Shopify store
 //   (DEMO_SHOPIFY=importing: the store's history is still importing)
 //   DEMO=ready DEMO_WEB=1 node dev/demo-server.mjs       # ... plus Google Analytics and Search Console
+//   DEMO=ready DEMO_META=1 node dev/demo-server.mjs      # ... plus Meta Ads
+//   (DEMO_META=available: Meta Ads can be connected but isn't yet)
 //   open http://localhost:4000
 //
 // Development only. Nothing here is used by the real app.
@@ -79,24 +81,26 @@ for (let i = HISTORY_DAYS; i >= 1; i--) {
 
 // ---------- Meta Ads (DEMO_META=1) ----------
 const META_DEMO = process.env.DEMO_META === "1";
+const META_CONFIGURED = META_DEMO || process.env.DEMO_META === "available";
 const META_EVENTS = [
   ["purchase", "Purchases", true], ["lead", "Leads", true], ["messaging", "Messaging conversations", false], ["complete_registration", "Registrations", false],
   ["add_to_cart", "Adds to cart", false], ["initiate_checkout", "Checkouts started", false], ["subscribe", "Subscriptions", false], ["contact", "Contacts", false],
 ].map(([key, label, d]) => ({ key, label, default: d }));
 const metaState = {};
+const metaSignedIn = (picked) => ({ status: "connected", connected_at: addDays(iso(today), -12) + "T09:00:00Z", accounts: [
+  { customer_id: "101010101010101", name: "Northwind Outdoor (Meta)", business_name: null, level: 0, selected: picked, history_months: 12, conversion_events: null },
+  { customer_id: "202020202020202", name: "Lakeside Cafe", business_name: "Bright Ads Studio", level: 1, selected: false, history_months: 6, conversion_events: null },
+] });
 function metaOf(ws) {
   metaState[ws] ??= META_DEMO
-    ? { status: "connected", connected_at: addDays(iso(today), -12) + "T09:00:00Z", accounts: [
-        { customer_id: "101010101010101", name: "Northwind Outdoor (Meta)", business_name: null, level: 0, selected: true, history_months: 12, conversion_events: null },
-        { customer_id: "202020202020202", name: "Lakeside Cafe", business_name: "Bright Ads Studio", level: 1, selected: false, history_months: 6, conversion_events: null },
-      ] }
+    ? metaSignedIn(true)
     : { status: "not_connected", connected_at: null, accounts: [] };
   return metaState[ws];
 }
 function metaOut(ws) {
   const m = metaOf(ws);
   return {
-    workspace_id: ws, organization_id: orgOf(ws).id, platform: "meta_ads", configured: META_DEMO, missing_settings: META_DEMO ? [] : ["META_APP_ID", "META_APP_SECRET", "META_CONFIG_ID"],
+    workspace_id: ws, organization_id: orgOf(ws).id, platform: "meta_ads", configured: META_CONFIGURED, missing_settings: META_CONFIGURED ? [] : ["META_APP_ID", "META_APP_SECRET", "META_CONFIG_ID"],
     can_manage: CAPS.manage.includes(DEMO_ROLE), status: m.status, google_email: null, connected_at: m.connected_at, accounts_refreshed_at: m.connected_at, last_error: null,
     default_history_months: 6, max_daily_history_months: 37, max_history_months: 37,
     logins: m.status === "not_connected" ? [] : [{ id: "meta-login", google_email: "Sam Rivera (1029384756)", status: m.status, connected_at: m.connected_at, accounts_refreshed_at: m.connected_at, last_error: null, can_manage: true, expires_at: addDays(iso(today), 48) + "T09:00:00Z" }],
@@ -1393,6 +1397,11 @@ createServer(async (req, res) => {
       const product = url.searchParams.get("product");
       state.webConnected = { ...(state.webConnected ?? {}), [ws]: true };
       return redirect(res, `/app/workspace/?id=${ws}&tab=data&google_web=${product}:connected#${product}`);
+    }
+    if (url.pathname === "/integrations/meta-ads/connect") {
+      const ws = url.searchParams.get("workspace_id");
+      metaState[ws] = metaSignedIn(false);
+      return redirect(res, `/app/workspace/?id=${ws}&meta_ads=connected`);
     }
     if (url.pathname === "/integrations/google-ads/connect") {
       const ws = url.searchParams.get("workspace_id");

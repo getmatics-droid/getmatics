@@ -9,7 +9,7 @@
 import { useEffect, useState } from "react";
 import { api, WebAvailable, WebProduct, WebSource, WebSources, WebSyncState } from "@/lib/api";
 import { ago, fmtDay, historyLabel, num } from "@/lib/format";
-import { IconAlert, IconCheckCircle, IconCursor, IconGlobe, IconMore, IconPlus, IconRefresh, IconSearch, IconTarget } from "@/components/icons";
+import { IconAlert, IconGlobe, IconMore, IconPlus, IconRefresh, IconSearch } from "@/components/icons";
 import { Popover } from "@/components/Popover";
 import { Chip, Note, Tone } from "@/components/ui";
 
@@ -42,7 +42,7 @@ export const PRODUCT: Record<WebProduct, { name: string; item: string; items: st
   },
 };
 
-const RETURN: Record<string, { title: string; text: string; error: boolean }> = {
+export const WEB_RETURN: Record<string, { title: string; text: string; error: boolean }> = {
   connected: { title: "Google login connected", text: "Now add the {items} to import below.", error: false },
   cancelled: { title: "Google sign-in was cancelled", text: "Nothing was changed. Connect again when you are ready.", error: true },
   scope: { title: "Google didn't grant read access", text: "Connect again and tick the box that allows getmatics to view your {name} data.", error: true },
@@ -255,157 +255,63 @@ function AddSource({ workspaceId, product, busy, act, setWeb, onDone }: { worksp
   );
 }
 
-function ProductSection({ workspaceId, product, web, setWeb, busy, act, returned }: { workspaceId: string; product: WebProduct; web: WebSources; setWeb: (w: WebSources) => void; busy: boolean; act: Act; returned?: string }) {
+/** What opens under the Google Analytics or Search Console row. */
+export function WebPanel({ workspaceId, product, web, setWeb, busy, act, onClose }: { workspaceId: string; product: WebProduct; web: WebSources; setWeb: (w: WebSources) => void; busy: boolean; act: Act; onClose: () => void }) {
   const p = PRODUCT[product];
   const logins = web.logins.filter((l) => l.product === product);
   const sources = web.sources.filter((s) => s.product === product);
-  const connectedLogins = logins.filter((l) => l.status === "connected");
-  const [adding, setAdding] = useState(returned === "connected" && sources.length === 0);
-  const msg = returned ? RETURN[returned] : undefined;
-  const anyBad = sources.some((s) => s.status !== "connected") || logins.some((l) => l.status === "needs_reconnect");
-  const [label, tone]: [string, Tone] = sources.length === 0 ? (connectedLogins.length ? ["No " + p.item + " added", "neutral"] : ["Not connected", "neutral"]) : anyBad ? ["Needs attention", "warn"] : ["Connected", "good"];
+  const signedIn = logins.some((l) => l.status === "connected");
+  const [adding, setAdding] = useState(false);
+  const none = sources.length === 0;
   return (
     <>
-      <h2 className="section-title" id={product} style={{ scrollMarginTop: 160 }}>
-        {p.name} connection
-      </h2>
-      {msg && (
-        <Note tone={msg.error ? "bad" : "good"} icon={msg.error ? <IconAlert /> : <IconCheckCircle />} title={msg.title}>
-          {msg.text.replace("{items}", p.items).replace("{name}", p.name)}
-        </Note>
+      {signedIn && web.can_manage && (adding || none) && (
+        <AddSource workspaceId={workspaceId} product={product} busy={busy} act={act} setWeb={setWeb} onDone={() => (none ? onClose() : setAdding(false))} />
       )}
-      <section className="card">
-        <div className="card-pad" style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
-          <span className="icon-sq lg" style={{ color: p.color }}>
-            {p.icon(22)}
-          </span>
-          <div className="grow" style={{ minWidth: 220 }}>
-            <div className="row">
-              <h2>{p.name}</h2>
-              <Chip tone={tone} dot>
-                {label}
-              </Chip>
-            </div>
-            <div className="small muted">{p.provides}</div>
-            <div className="xsmall muted" style={{ marginTop: 2 }}>
-              Read-only access: getmatics can never change your {p.name} settings.
-            </div>
-          </div>
-          {web.can_manage && (
-            <div className="row wrap" style={{ gap: 8 }}>
-              {connectedLogins.length > 0 && !adding && (
-                <button className="btn btn-primary" disabled={busy} onClick={() => setAdding(true)}>
-                  <IconPlus /> Add {p.item}
-                </button>
-              )}
-              <a className={`btn ${connectedLogins.length ? "btn-secondary" : "btn-primary"}`} href={api.webConnectUrl(workspaceId, product)} aria-disabled={!web.configured}>
-                {connectedLogins.length ? "Connect another Google login" : `Connect ${p.name}`}
-              </a>
-            </div>
-          )}
+      {sources.map((s) => (
+        <SourceRow key={s.id} workspaceId={workspaceId} source={s} canManage={web.can_manage} busy={busy} act={act} setWeb={setWeb} />
+      ))}
+      {web.can_manage && !none && !adding && signedIn && (
+        <div className="platform-section platform-tools">
+          <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => setAdding(true)}>
+            <IconPlus /> Add another {p.item}
+          </button>
         </div>
-        {logins.length > 0 && (
-          <div className="card-pad" style={{ borderTop: "1px solid var(--line)", paddingTop: 10, paddingBottom: 10 }}>
+      )}
+      {logins.length > 0 && (
+        <div className="platform-section" style={{ padding: 0 }}>
+          <div className="card-head" style={{ paddingBottom: 6 }}>
+            <span className="small" style={{ fontWeight: 500 }}>
+              Google logins
+            </span>
+            {web.can_manage && web.configured && (
+              <a className="btn-link small" href={api.webConnectUrl(workspaceId, product)}>
+                Add another login
+              </a>
+            )}
+          </div>
+          <div className="login-list">
             {logins.map((l) => (
-              <div key={l.id} className="spread small" style={{ padding: "4px 0", gap: 10 }}>
-                <span className="truncate">
-                  <span className="muted">Google login:</span> {l.email ?? "Google account"}
-                </span>
-                <span className="row" style={{ gap: 8 }}>
-                  <Chip tone={l.status === "connected" ? "good" : l.status === "needs_reconnect" ? "bad" : "neutral"}>
-                    {l.status === "connected" ? "Connected" : l.status === "needs_reconnect" ? "Reconnect needed" : "Disconnected"}
-                  </Chip>
-                  {l.can_manage && l.status !== "connected" && (
-                    <a className="btn btn-secondary btn-sm" href={api.webConnectUrl(workspaceId, product)}>
-                      Reconnect
-                    </a>
-                  )}
-                  {l.can_manage && l.status === "connected" && (
-                    <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void act(async () => setWeb(await api.disconnectWebLogin(workspaceId, l.id)))} title="Revoke getmatics' access at Google. Imported figures stay.">
-                      Disconnect
-                    </button>
-                  )}
-                </span>
+              <div key={l.id} className="login-row">
+                <span className="grow truncate small">{l.email ?? "Google account"}</span>
+                <Chip tone={l.status === "connected" ? "good" : l.status === "needs_reconnect" ? "bad" : "neutral"} dot>
+                  {l.status === "connected" ? "Connected" : l.status === "needs_reconnect" ? "Reconnect needed" : "Disconnected"}
+                </Chip>
+                {l.can_manage && l.status !== "connected" && (
+                  <a className="btn btn-secondary btn-sm" href={api.webConnectUrl(workspaceId, product)}>
+                    Reconnect
+                  </a>
+                )}
+                {l.can_manage && l.status === "connected" && (
+                  <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void act(async () => setWeb(await api.disconnectWebLogin(workspaceId, l.id)))} title="Revoke getmatics' access at Google. Imported figures stay.">
+                    Disconnect
+                  </button>
+                )}
               </div>
             ))}
           </div>
-        )}
-        {adding && <AddSource workspaceId={workspaceId} product={product} busy={busy} act={act} setWeb={setWeb} onDone={() => setAdding(false)} />}
-        {sources.length > 0 ? (
-          <div>
-            <div className="status-row head" style={{ borderTop: "1px solid var(--line)" }}>
-              <span>{product === "analytics" ? "Property" : "Site"}</span>
-              <span>Imported</span>
-              <span>Last synced</span>
-              <span style={{ textAlign: "right" }}>State</span>
-            </div>
-            {sources.map((s) => (
-              <SourceRow key={s.id} workspaceId={workspaceId} source={s} canManage={web.can_manage} busy={busy} act={act} setWeb={setWeb} />
-            ))}
-          </div>
-        ) : (
-          !adding && (
-            <div className="empty" style={{ borderTop: "1px solid var(--line)" }}>
-              <p className="small muted">
-                {connectedLogins.length
-                  ? `Click "Add ${p.item}" to choose which ${p.items} this workspace imports.`
-                  : `Click Connect, sign in with the Google account that can see your ${p.name} data and allow read access. Then choose the ${p.items} to import.`}
-              </p>
-            </div>
-          )
-        )}
-      </section>
-    </>
-  );
-}
-
-export function GoogleWebSections({ workspaceId, web, setWeb, busy, act, returned }: { workspaceId: string; web: WebSources; setWeb: (w: WebSources) => void; busy: boolean; act: Act; returned?: string | null }) {
-  const [rp, rr] = (returned ?? "").split(":");
-  return (
-    <>
-      {(["analytics", "search_console"] as WebProduct[]).map((product) => (
-        <ProductSection key={product} workspaceId={workspaceId} product={product} web={web} setWeb={setWeb} busy={busy} act={act} returned={rp === product ? rr : undefined} />
-      ))}
-    </>
-  );
-}
-
-/** Summary tile in "Connected integrations". */
-export function WebCard({ workspaceId, product, sources, figures }: { workspaceId: string; product: WebProduct; sources: WebSource[]; figures: [string, string][] }) {
-  const p = PRODUCT[product];
-  const worst = sources.find((s) => s.sync_state !== "up_to_date") ?? sources[0];
-  const [label, tone] = WEB_STATE[worst.sync_state];
-  const icons = [<IconCursor key="a" />, <IconTarget key="b" />, <IconCheckCircle key="c" />];
-  return (
-    <div className={`conn-card ${sources.some((s) => s.status === "connected") ? "" : "off"}`}>
-      <div className="conn-card-head">
-        <span className="conn-logo" style={{ color: p.color }}>
-          {p.icon(26)}
-        </span>
-        <div className="grow" style={{ minWidth: 0 }}>
-          <strong>{p.name}</strong>
-          <span className="xsmall muted truncate" style={{ display: "block" }}>
-            {sources.length === 1 ? sources[0].name ?? sources[0].external_id : `${sources.length} ${p.items}`}
-          </span>
         </div>
-        <a className="btn btn-ghost btn-sm" href={`/app/workspace/?id=${encodeURIComponent(workspaceId)}&tab=data#${product}`}>
-          Manage
-        </a>
-      </div>
-      <div style={{ textAlign: "center" }}>
-        <Chip tone={tone} dot>
-          {label}
-        </Chip>
-      </div>
-      <div className="conn-stats" title="Last 30 days">
-        {figures.map(([value, name], i) => (
-          <div key={name}>
-            {icons[i]}
-            <strong className="tabular">{value}</strong>
-            <span className="xsmall muted">{name}</span>
-          </div>
-        ))}
-      </div>
-    </div>
+      )}
+    </>
   );
 }

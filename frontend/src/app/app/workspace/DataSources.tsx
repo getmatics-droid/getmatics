@@ -1,28 +1,25 @@
 "use client";
 
 /*
- * Data sources: "Is my data complete and fresh, and if not, what do I do?"
- * Layout: Status board (dashboard-design skill): overall state first, then one row per
- * account with a coverage bar (requested history vs imported days), colour only on problems.
+ * Integrations: "What do I connect next, and is what I connected working?"
+ * One row per platform, each with exactly one next step. Platforms that need something
+ * (connect, reconnect, choose accounts) come first, connected ones after. Everything
+ * else (accounts, logins, import status, conversions) opens in place under its row.
  */
 
 import { ReactNode, useEffect, useState } from "react";
-import { AccountSync, AdConnection, AdPlatform, api, Change, Envelope, GoogleAdsConnection, ShopifyConnection, StoreSales, SummaryRow, SyncStatus, WebSources, WebsiteSummary } from "@/lib/api";
-import { ago, daysBetween, fmtDateTime, fmtDay, historyLabel, iso, num, pct } from "@/lib/format";
+import { AccountSync, AdConnection, AdPlatform, api, GoogleAdsConnection, ShopifyConnection, SyncStatus, WebProduct, WebSources } from "@/lib/api";
+import { ago, daysBetween, fmtDateTime, fmtDay, historyLabel, iso } from "@/lib/format";
 import { handleError } from "@/lib/session";
 import { CONNECTION, HISTORY_STATE, RECENT_STATE, SYNC_STATE } from "@/lib/status";
-import { GoogleAdsMark, IconAlert, IconArrowRight, IconBars, IconCart, IconCheckCircle, IconChevronRight, IconClose, IconCursor, IconLink, IconMore, IconPlus, IconRefresh, IconTarget } from "@/components/icons";
-import { Popover } from "@/components/Popover";
-import { presetRange } from "@/components/RangePicker";
-import { METRICS } from "@/lib/metrics";
+import { GoogleAdsMark, IconAlert, IconCart, IconCheckCircle, IconChevronDown, IconChevronRight, IconRefresh, MetaAdsMark } from "@/components/icons";
 import { Chip, Note, Progress, Tone } from "@/components/ui";
-import { CATEGORY_LABEL, SourceCategory, sourcesFor } from "@/lib/modules";
+import { sourcesFor } from "@/lib/modules";
 import { AccountPicker } from "./AccountPicker";
 import { ServerSetupNote } from "./Setup";
-import { SHOPIFY_STATE, ShopifyCard, ShopifySection } from "./Shopify";
-import { GoogleWebSections, WEB_STATE, WebCard } from "./GoogleWeb";
-import { MetaAdsCard, MetaAdsSection, metaConnected } from "./MetaAds";
-import { MetaAdsMark } from "@/components/icons";
+import { SHOPIFY_RETURN, SHOPIFY_STATE, ShopifyPanel, storeLabel } from "./Shopify";
+import { PRODUCT, WEB_RETURN, WEB_STATE, WebPanel } from "./GoogleWeb";
+import { META_RETURN, MetaAdsPanel } from "./MetaAds";
 
 function Coverage({ a }: { a: AccountSync }) {
   const today = iso(new Date());
@@ -67,6 +64,26 @@ function AccountStatusRow({
   const [hLabel, hTone] = HISTORY_STATE[a.history.state];
   const open = a.queued + a.running;
   const historyOpen = a.history.state !== "complete" && a.history.state !== "waiting";
+  // Shown at once when something is unfinished; a healthy account keeps them under "Import details".
+  const lines = (
+    <div className="sync-lines">
+      <div>
+        <span className="xsmall muted">Recent data</span>
+        <Chip tone={rTone}>{rLabel}</Chip>
+        <span className="xsmall ink-2">{a.recent.detail}</span>
+      </div>
+      <div>
+        <span className="xsmall muted">Historical import</span>
+        <Chip tone={hTone}>{hLabel}</Chip>
+        <span className="xsmall ink-2">{a.history.detail}</span>
+        {canManage && historyOpen && (
+          <button className="btn-link xsmall" disabled={busy} onClick={() => onPause(!a.history.paused)}>
+            {a.history.paused ? "Resume history import" : "Pause history import"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
   return (
     <>
       <div className="status-row">
@@ -75,7 +92,6 @@ function AccountStatusRow({
             {a.name ?? a.customer_id}
           </div>
           <div className="xsmall muted tabular row" style={{ gap: 6 }}>
-            {a.platform === "meta_ads" ? <MetaAdsMark size={12} /> : <GoogleAdsMark size={12} />}
             {[a.customer_id, a.currency_code, a.time_zone].filter(Boolean).join(" · ")}
           </div>
         </div>
@@ -100,23 +116,7 @@ function AccountStatusRow({
           )}
         </div>
       </div>
-      <div className="sync-lines">
-        <div>
-          <span className="xsmall muted">Recent data</span>
-          <Chip tone={rTone}>{rLabel}</Chip>
-          <span className="xsmall ink-2">{a.recent.detail}</span>
-        </div>
-        <div>
-          <span className="xsmall muted">Historical import</span>
-          <Chip tone={hTone}>{hLabel}</Chip>
-          <span className="xsmall ink-2">{a.history.detail}</span>
-          {canManage && historyOpen && (
-            <button className="btn-link xsmall" disabled={busy} onClick={() => onPause(!a.history.paused)}>
-              {a.history.paused ? "Resume history import" : "Pause history import"}
-            </button>
-          )}
-        </div>
-      </div>
+      {a.state !== "up_to_date" && lines}
       {a.failed_jobs.length > 0 && (
         <div style={{ padding: "0 20px 14px" }}>
           <Note tone="warn" icon={<IconAlert />} title={`${a.failed_jobs.length} import${a.failed_jobs.length === 1 ? "" : "s"} failed`}>
@@ -143,8 +143,9 @@ function AccountStatusRow({
       )}
       <details className="disclose" style={{ padding: "0 20px 14px" }}>
         <summary>
-          <IconChevronRight size={14} /> Coverage by report ({a.history.complete_reports} of {a.history.applicable_reports} complete)
+          <IconChevronRight size={14} /> Import details
         </summary>
+        {a.state === "up_to_date" && <div style={{ margin: "10px -20px 0" }}>{lines}</div>}
         <div className="table-wrap" style={{ marginTop: 8 }}>
           <table className="data">
             <thead>
@@ -177,8 +178,8 @@ function AccountStatusRow({
         <p className="xsmall muted" style={{ marginTop: 6 }}>
           &quot;Not used&quot; reports don&apos;t apply to this account&apos;s campaign types. History is complete only when every used report reaches the requested start date.
         </p>
+        {onDelete && <DeleteData a={a} busy={busy} onDelete={onDelete} />}
       </details>
-      {onDelete && <DeleteData a={a} busy={busy} onDelete={onDelete} />}
     </>
   );
 }
@@ -190,7 +191,7 @@ function DeleteData({ a, busy, onDelete }: { a: AccountSync; busy: boolean; onDe
   const match = typed.replace(/-/g, "").trim() === a.customer_id.replace(/-/g, "");
   if (!open) {
     return (
-      <div style={{ padding: "0 20px 14px" }}>
+      <div style={{ marginTop: 10 }}>
         <button className="btn-link xsmall muted" onClick={() => setOpen(true)}>
           Delete imported data…
         </button>
@@ -198,7 +199,7 @@ function DeleteData({ a, busy, onDelete }: { a: AccountSync; busy: boolean; onDe
     );
   }
   return (
-    <div style={{ padding: "0 20px 14px" }}>
+    <div style={{ marginTop: 10 }}>
       <Note
         tone="bad"
         icon={<IconAlert />}
@@ -340,6 +341,251 @@ function Duplicates({ workspaceId, conn, busy, act, setConn }: { workspaceId: st
   );
 }
 
+/** One platform's ad accounts with their import state. */
+function ImportList({
+  workspaceId,
+  platform,
+  status,
+  isAdmin,
+  busy,
+  act,
+  reloadStatus,
+  onDeleted,
+}: {
+  workspaceId: string;
+  platform: AdPlatform;
+  status: SyncStatus | null;
+  isAdmin: boolean;
+  busy: boolean;
+  act: Act;
+  reloadStatus: (fn?: () => Promise<SyncStatus>) => Promise<void>;
+  onDeleted: (c: AdConnection) => void;
+}) {
+  const accounts = platformAccounts(status, platform);
+  if (accounts.length === 0) return null;
+  return (
+    <div className="platform-section" style={{ padding: 0 }}>
+      <div className="status-row head">
+        <span>Account</span>
+        <span>History imported</span>
+        <span>Last synced</span>
+        <span style={{ textAlign: "right" }}>State</span>
+      </div>
+      {accounts.map((a) => (
+        <div key={a.customer_id} style={{ borderTop: "1px solid var(--line)" }}>
+          <AccountStatusRow
+            a={a}
+            canManage={status?.can_manage ?? false}
+            busy={busy}
+            onRetry={(jobId) => act(() => reloadStatus(() => api.retrySyncJob(workspaceId, jobId)))}
+            onPause={(paused) => act(() => reloadStatus(() => api.setHistoryPaused(workspaceId, a.customer_id, paused)))}
+            onDelete={
+              isAdmin
+                ? (confirm) =>
+                    act(async () => {
+                      onDeleted(await api.deleteAccountData(workspaceId, a.customer_id, confirm, platform));
+                      await reloadStatus();
+                    })
+                : undefined
+            }
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function platformAccounts(status: SyncStatus | null, platform: AdPlatform): AccountSync[] {
+  return (status?.accounts ?? []).filter((a) => (a.platform ?? "google_ads") === platform);
+}
+
+/** What opens under the Google Ads row. */
+function GooglePanel({
+  workspaceId,
+  conn,
+  setConn,
+  status,
+  reloadStatus,
+  imports,
+  busy,
+  act,
+  onClose,
+}: {
+  workspaceId: string;
+  conn: GoogleAdsConnection;
+  setConn: (c: GoogleAdsConnection) => void;
+  status: SyncStatus | null;
+  reloadStatus: (fn?: () => Promise<SyncStatus>) => Promise<void>;
+  imports: ReactNode;
+  busy: boolean;
+  act: Act;
+  onClose: () => void;
+}) {
+  const [managing, setManaging] = useState(false);
+  const connected = conn.status === "connected" || conn.status === "error";
+  const none = !conn.accounts.some((a) => a.selected);
+  const picking = connected && conn.can_manage && (managing || none);
+  return (
+    <>
+      {conn.last_error && (
+        <div className="platform-section">
+          <Note tone="warn" icon={<IconAlert />} title="Last error from Google">
+            {conn.last_error}
+          </Note>
+        </div>
+      )}
+      {picking ? (
+        <div className="platform-section">
+          <AccountPicker
+            workspaceId={workspaceId}
+            conn={conn}
+            mode="manage"
+            onCancel={() => (none ? onClose() : setManaging(false))}
+            onSaved={(c) => {
+              setConn(c);
+              setManaging(false);
+              void reloadStatus();
+            }}
+          />
+        </div>
+      ) : (
+        connected &&
+        conn.can_manage && (
+          <div className="platform-section platform-tools">
+            <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => setManaging(true)}>
+              Choose accounts
+            </button>
+            <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act(() => reloadStatus(() => api.syncNow(workspaceId)))}>
+              <IconRefresh /> Sync now
+            </button>
+            {status?.next_run_at && <span className="xsmall muted">Next refresh {until(status.next_run_at)}</span>}
+          </div>
+        )
+      )}
+      {imports}
+      {conn.logins.length > 0 && <Logins workspaceId={workspaceId} conn={conn} busy={busy} act={act} setConn={setConn} />}
+      {status && status.operations_today > 0 && (
+        <div className="card-foot">
+          <span className="xsmall muted">Google Ads API use today</span>
+          <span className="xsmall tabular">
+            {status.operations_today.toLocaleString()} / {status.operation_limit.toLocaleString()}
+          </span>
+        </div>
+      )}
+    </>
+  );
+}
+
+type RowId = "google-ads" | "meta-ads" | "shopify" | "analytics" | "search_console";
+
+interface PlatformRow {
+  id: RowId;
+  name: string;
+  mark: ReactNode;
+  color?: string;
+  /** Lower comes first in "Next steps"; null = connected, nothing to do. */
+  todo: number | null;
+  chip: [string, Tone];
+  /** One sentence: the next step, or what is connected. */
+  line: string;
+  hint?: string;
+  /** The one next step. Without it the row only offers its details. */
+  step?: { label: string; href?: string; disabled?: boolean };
+  canManage: boolean;
+  note?: { title: string; text?: string; error: boolean };
+  panel?: ReactNode;
+}
+
+const FIX = 0;
+const FINISH = 1;
+const CONNECT = 2;
+
+function PlatformItem({ row, open, onToggle, error }: { row: PlatformRow; open: boolean; onToggle: () => void; error: string | null }) {
+  const attention = row.chip[1] === "warn" || row.chip[1] === "bad";
+  const panelId = `${row.id}-panel`;
+  const step = row.canManage ? row.step : undefined;
+  return (
+    <li className="platform" id={row.id}>
+      <div className="platform-row">
+        <span className="platform-logo" style={{ color: row.color }}>
+          {row.mark}
+        </span>
+        <div className="platform-text">
+          <div className="row wrap" style={{ gap: 8 }}>
+            <h3>{row.name}</h3>
+            <Chip tone={row.chip[1]} dot>
+              {row.chip[0]}
+            </Chip>
+          </div>
+          <p className="small ink-2">{row.line}</p>
+          {row.hint && <p className="xsmall muted">{row.hint}</p>}
+          {row.todo !== null && !row.canManage && <p className="xsmall muted">Ask an owner, admin or manager of this workspace to do this.</p>}
+        </div>
+        <div className="platform-actions">
+          {step?.href && (
+            <a className="btn btn-primary" href={step.href} aria-disabled={step.disabled}>
+              {step.label}
+              <span className="sr-only"> {row.name}</span>
+            </a>
+          )}
+          {step && !step.href && !open && (
+            <button className="btn btn-primary" disabled={step.disabled} aria-expanded={false} onClick={onToggle}>
+              {step.label}
+              <span className="sr-only"> {row.name}</span>
+            </button>
+          )}
+          {row.panel && (!step || step.href || open) && (
+            <button className="btn btn-secondary" aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={onToggle}>
+              {open ? "Close" : row.todo === null && attention ? "Review" : row.canManage ? "Manage" : "Details"}
+              <span className="sr-only"> {row.name}</span>
+              <IconChevronDown style={{ transform: open ? "rotate(180deg)" : undefined }} />
+            </button>
+          )}
+        </div>
+      </div>
+      {row.note && (
+        <div className="platform-note">
+          <Note tone={row.note.error ? "bad" : "good"} icon={row.note.error ? <IconAlert /> : <IconCheckCircle />} title={row.note.title}>
+            {row.note.text}
+          </Note>
+        </div>
+      )}
+      {open && row.panel && (
+        <div className="platform-panel" id={panelId}>
+          {error && (
+            <div className="platform-section">
+              <Note tone="bad" icon={<IconAlert />} title="That didn't work">
+                {error}
+              </Note>
+            </div>
+          )}
+          {row.panel}
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** Chip and sentence for an ad platform that is connected and has accounts. */
+function adState(accounts: AccountSync[], picked: number): { chip: [string, Tone]; line: string } {
+  const order = ["attention", "waiting", "importing", "partial", "up_to_date"] as const;
+  const worst = order.find((o) => accounts.some((a) => a.state === o));
+  const last = accounts.map((a) => a.last_synced_at).filter(Boolean).sort().reverse()[0] ?? null;
+  const count = `${picked} ad account${picked === 1 ? "" : "s"}`;
+  const n = accounts.filter((a) => a.state === worst).length;
+  const detail =
+    worst === "attention"
+      ? `${n} need${n === 1 ? "s" : ""} attention`
+      : worst === "waiting"
+        ? "the first import starts shortly"
+        : worst === "importing"
+          ? "importing recent days first, then older history"
+          : last
+            ? `synced ${ago(last)}`
+            : "";
+  return { chip: worst ? SYNC_STATE[worst] : CONNECTION.connected, line: [count, detail].filter(Boolean).join(" · ") };
+}
+
 export function DataSources({
   workspaceId,
   conn,
@@ -347,7 +593,7 @@ export function DataSources({
   setConn,
   reloadStatus,
   head,
-  returnedNote,
+  googleReturned,
   isAdmin = false,
   shop,
   setShop,
@@ -365,7 +611,7 @@ export function DataSources({
   setConn: (c: GoogleAdsConnection) => void;
   reloadStatus: (fn?: () => Promise<SyncStatus>) => Promise<void>;
   head: ReactNode;
-  returnedNote?: ReactNode;
+  googleReturned?: PlatformRow["note"];
   isAdmin?: boolean;
   shop: ShopifyConnection | null;
   setShop: (c: ShopifyConnection) => void;
@@ -377,23 +623,11 @@ export function DataSources({
   setMeta: (c: AdConnection) => void;
   metaReturned?: string | null;
 }) {
-  const [managing, setManaging] = useState(false);
-  // Back from Facebook with no account chosen yet: open the Meta account picker.
-  const [metaManaging, setMetaManaging] = useState(
-    () => metaReturned === "connected" && !!meta && !meta.accounts.some((a) => a.selected),
-  );
-  const metaOn = metaConnected(meta) || (meta?.accounts.some((a) => a.selected) ?? false);
-  const metaAccounts = meta?.accounts.filter((a) => a.selected).length ?? 0;
-  useEffect(() => {
-    if (metaReturned === "connected" && meta && !meta.accounts.some((a) => a.selected)) setMetaManaging(true);
-  }, [metaReturned, meta]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [label, tone] = CONNECTION[conn.status];
-  const accounts = status?.accounts ?? [];
-  const summary = status?.summary;
-  const lastSync = accounts.map((a) => a.last_synced_at).filter(Boolean).sort().reverse()[0] ?? null;
-  const needsConnect = conn.status === "needs_reconnect" || conn.status === "disconnected" || conn.status === "not_connected";
+  const [open, setOpen] = useState<RowId | null>(null);
+  // A row to open and scroll to: from a link (#shopify) or on the way back from signing in.
+  const [target, setTarget] = useState<string | null>(null);
 
   async function act(fn: () => Promise<void>) {
     setBusy(true);
@@ -406,632 +640,291 @@ export function DataSources({
       setBusy(false);
     }
   }
+  const toggle = (id: RowId | null) => {
+    setError(null);
+    setOpen(id);
+  };
+  const close = () => toggle(null);
 
-  let overall: ReactNode;
-  if (conn.status === "needs_reconnect") {
-    overall = (
-      <Note tone="bad" icon={<IconAlert />} title="Google Ads needs reconnecting" action={<a className="btn btn-primary btn-sm" href={api.googleAdsConnectUrl(workspaceId)}>Reconnect</a>}>
-        Google stopped accepting our access, so data is no longer refreshing.
-      </Note>
+  const rows: PlatformRow[] = [];
+
+  // ---------- Google Ads ----------
+  {
+    const picked = conn.accounts.filter((a) => a.selected).length;
+    const base = {
+      id: "google-ads" as const,
+      name: "Google Ads",
+      mark: <GoogleAdsMark size={24} />,
+      canManage: conn.can_manage,
+      note: googleReturned,
+    };
+    const panel = (
+      <GooglePanel
+        workspaceId={workspaceId}
+        conn={conn}
+        setConn={setConn}
+        status={status}
+        reloadStatus={reloadStatus}
+        busy={busy}
+        act={act}
+        onClose={close}
+        imports={<ImportList workspaceId={workspaceId} platform="google_ads" status={status} isAdmin={isAdmin} busy={busy} act={act} reloadStatus={reloadStatus} onDeleted={setConn} />}
+      />
     );
-  } else if (conn.status === "disconnected") {
-    overall = (
-      <Note tone="warn" icon={<IconAlert />} title="Google Ads is disconnected" action={conn.can_manage ? <a className="btn btn-primary btn-sm" href={api.googleAdsConnectUrl(workspaceId)}>Connect</a> : undefined}>
-        Imported data stays available, but nothing new is imported.
-      </Note>
-    );
-  } else if (summary?.state === "attention") {
-    overall = (
-      <Note tone="warn" icon={<IconAlert />} title="Needs attention">
-        {summary.message} See the account rows below.
-      </Note>
-    );
-  } else if (summary?.state === "importing" || summary?.state === "waiting") {
-    overall = (
-      <Note tone="busy" icon={<IconRefresh />} title="Importing">
-        {summary.message} Recent days first, then older history.
-      </Note>
-    );
-  } else if (summary?.state === "partial") {
-    overall = (
-      <Note tone="neutral" icon={<IconAlert />} title="Some data is incomplete">
-        {summary.message} See &quot;Recent data&quot; and &quot;Historical import&quot; below.
-      </Note>
-    );
-  } else if (summary?.state === "up_to_date") {
-    overall = (
-      <Note tone="good" icon={<IconCheckCircle />} title="Up to date">
-        {summary.message} Last refreshed {ago(lastSync)}.
-      </Note>
-    );
+    const signIn = { href: api.googleAdsConnectUrl(workspaceId), disabled: !conn.configured };
+    if (conn.status === "not_connected") {
+      rows.push({
+        ...base,
+        todo: CONNECT,
+        chip: CONNECTION.not_connected,
+        line: "Sign in with Google, then choose the ad accounts to import.",
+        step: { label: "Connect", ...signIn },
+        panel: picked ? panel : undefined,
+      });
+    } else if (conn.status === "needs_reconnect" || conn.status === "disconnected") {
+      rows.push({
+        ...base,
+        todo: FIX,
+        chip: CONNECTION[conn.status],
+        line:
+          conn.status === "disconnected"
+            ? "Imported data stays available, but nothing new is imported. Sign in with Google again to resume."
+            : "Google stopped accepting our access, so data is no longer refreshing. Sign in with Google again.",
+        step: { label: "Reconnect", ...signIn },
+        panel,
+      });
+    } else if (picked === 0) {
+      rows.push({ ...base, todo: FINISH, chip: ["One step left", "busy"], line: "You are signed in. Now choose the ad accounts to import.", step: { label: "Choose accounts" }, panel });
+    } else {
+      const st = adState(platformAccounts(status, "google_ads"), picked);
+      rows.push({ ...base, todo: null, ...st, chip: conn.status === "error" ? CONNECTION.error : st.chip, panel });
+    }
   }
 
-  const connected = conn.status === "connected" || conn.status === "error";
-  const [syncLabel, syncTone] = summary && summary.state !== "none" ? SYNC_STATE[summary.state] : [label, tone];
-  const hasStore = (shop?.stores.length ?? 0) > 0;
-  const [storeSales, setStoreSales] = useState<StoreSales | null>(null);
-  // Reload the card's figures when a store's test-order setting changes.
-  const testOrdersKey = shop?.stores.map((s) => s.include_test_orders).join(",") ?? "";
+  // ---------- Meta Ads ----------
+  const metaPicked = meta?.accounts.filter((a) => a.selected).length ?? 0;
+  // Without a Meta app on the server it is only listed as planned, except to the people who can set it up.
+  const metaListed = !!meta && (meta.configured || meta.status !== "not_connected" || metaPicked > 0 || meta.can_manage);
+  if (meta && metaListed) {
+    const m = metaReturned ? META_RETURN[metaReturned] : undefined;
+    const base = {
+      id: "meta-ads" as const,
+      name: "Meta Ads",
+      mark: <MetaAdsMark size={24} />,
+      canManage: meta.can_manage,
+      // Signed in with nothing chosen yet: the row itself says what to do next.
+      note: m && (m.error || metaPicked > 0) ? { ...m, text: m.error ? m.text : undefined } : undefined,
+    };
+    const panel = (
+      <MetaAdsPanel
+        workspaceId={workspaceId}
+        meta={meta}
+        setMeta={setMeta}
+        reloadStatus={reloadStatus}
+        busy={busy}
+        act={act}
+        onClose={close}
+        imports={<ImportList workspaceId={workspaceId} platform="meta_ads" status={status} isAdmin={isAdmin} busy={busy} act={act} reloadStatus={reloadStatus} onDeleted={setMeta} />}
+      />
+    );
+    const signIn = { href: api.metaAdsConnectUrl(workspaceId), disabled: !meta.configured };
+    if (meta.status === "not_connected") {
+      rows.push({
+        ...base,
+        todo: CONNECT,
+        chip: CONNECTION.not_connected,
+        line: "Facebook and Instagram ads. Sign in with Facebook, then choose the ad accounts to import.",
+        hint: meta.configured ? "While the getmatics Meta app is in development, only people added to it as testers can connect." : undefined,
+        step: { label: "Connect", ...signIn },
+        panel: !meta.configured || metaPicked ? panel : undefined,
+      });
+    } else if (meta.status === "needs_reconnect" || meta.status === "disconnected") {
+      rows.push({
+        ...base,
+        todo: FIX,
+        chip: CONNECTION[meta.status],
+        line:
+          meta.status === "disconnected"
+            ? "Imported data stays available, but nothing new is imported. Sign in with Facebook again to resume."
+            : "Meta stopped accepting our access, so data is no longer refreshing. Sign in with Facebook again.",
+        step: { label: "Reconnect", ...signIn },
+        panel,
+      });
+    } else if (metaPicked === 0) {
+      rows.push({ ...base, todo: FINISH, chip: ["One step left", "busy"], line: "You are signed in. Now choose the ad accounts to import.", step: { label: "Choose accounts" }, panel });
+    } else {
+      const st = adState(platformAccounts(status, "meta_ads"), metaPicked);
+      rows.push({ ...base, todo: null, ...st, chip: meta.status === "error" ? CONNECTION.error : st.chip, panel });
+    }
+  }
+
+  // ---------- Shopify ----------
+  if (shop) {
+    const stores = shop.stores;
+    const live = stores.filter((s) => s.status === "connected");
+    const m = shopifyReturned ? SHOPIFY_RETURN[shopifyReturned] : undefined;
+    const base = {
+      id: "shopify" as const,
+      name: "Shopify",
+      mark: <IconCart size={22} />,
+      color: "var(--c-growth)",
+      canManage: shop.can_manage,
+      note: m,
+      panel: <ShopifyPanel workspaceId={workspaceId} shop={shop} setShop={setShop} busy={busy} act={act} />,
+    };
+    if (stores.length === 0) {
+      rows.push({
+        ...base,
+        todo: CONNECT,
+        chip: CONNECTION.not_connected,
+        line: "Real sales, refunds and profit. Type your store address, then approve in Shopify.",
+        step: { label: "Connect" },
+      });
+    } else if (live.length === 0) {
+      const s = stores[0];
+      rows.push({
+        ...base,
+        todo: FIX,
+        chip: SHOPIFY_STATE[s.sync_state],
+        line: `${storeLabel(s)}: imported orders stay available, but nothing new is imported. Approve access in Shopify again.`,
+        step: { label: "Reconnect", href: api.shopifyConnectUrl(workspaceId, s.shop_domain), disabled: !shop.configured },
+      });
+    } else {
+      const worst = stores.find((s) => s.status !== "connected" || s.sync_state === "error" || s.sync_state === "needs_attention") ?? stores.find((s) => s.sync_state !== "up_to_date") ?? stores[0];
+      rows.push({
+        ...base,
+        todo: null,
+        chip: SHOPIFY_STATE[worst.sync_state],
+        line: [stores.length === 1 ? storeLabel(stores[0]) : `${stores.length} stores`, worst.orders_synced_at ? `synced ${ago(worst.orders_synced_at)}` : ""].filter(Boolean).join(" · "),
+      });
+    }
+  }
+
+  // ---------- Google Analytics 4 and Search Console ----------
+  if (web?.enabled) {
+    const [returnedProduct, result] = (webReturned ?? "").split(":");
+    for (const product of ["analytics", "search_console"] as WebProduct[]) {
+      const p = PRODUCT[product];
+      const sources = web.sources.filter((s) => s.product === product);
+      const logins = web.logins.filter((l) => l.product === product);
+      const signedIn = logins.some((l) => l.status === "connected");
+      const m = returnedProduct === product ? WEB_RETURN[result] : undefined;
+      const base = {
+        id: product,
+        name: p.name,
+        mark: p.icon(22),
+        color: p.color,
+        canManage: web.can_manage,
+        note:
+          m && (m.error || sources.length > 0)
+            ? { title: m.title, error: m.error, text: m.error ? m.text.replace("{name}", p.name) : undefined }
+            : undefined,
+      };
+      const panel = <WebPanel workspaceId={workspaceId} product={product} web={web} setWeb={setWeb} busy={busy} act={act} onClose={close} />;
+      const signIn = { href: api.webConnectUrl(workspaceId, product), disabled: !web.configured };
+      if (sources.length === 0 && signedIn) {
+        rows.push({ ...base, todo: FINISH, chip: ["One step left", "busy"], line: `You are signed in. Now choose the ${p.item} to import.`, step: { label: `Choose ${p.item}` }, panel });
+      } else if (sources.length === 0 && !logins.some((l) => l.status === "needs_reconnect")) {
+        rows.push({
+          ...base,
+          todo: CONNECT,
+          chip: CONNECTION.not_connected,
+          line: `${product === "analytics" ? "Website traffic and key events" : "Organic Google searches and rankings"}. Sign in with Google, then choose the ${p.item} to import.`,
+          step: { label: "Connect", ...signIn },
+        });
+      } else if (!sources.some((s) => s.status === "connected")) {
+        rows.push({
+          ...base,
+          todo: FIX,
+          chip: sources.length ? WEB_STATE[sources[0].sync_state] : CONNECTION.needs_reconnect,
+          line: "Imported figures stay available, but nothing new is imported. Sign in with Google again.",
+          step: { label: "Reconnect", ...signIn },
+          panel,
+        });
+      } else {
+        const worst = sources.find((s) => s.status !== "connected" || s.sync_state === "error" || s.sync_state === "needs_attention") ?? sources.find((s) => s.sync_state !== "up_to_date") ?? sources[0];
+        rows.push({
+          ...base,
+          todo: null,
+          chip: WEB_STATE[worst.sync_state],
+          line: [sources.length === 1 ? (sources[0].name ?? sources[0].external_id) : `${sources.length} ${p.items}`, worst.synced_at ? `synced ${ago(worst.synced_at)}` : ""].filter(Boolean).join(" · "),
+          panel,
+        });
+      }
+    }
+  }
+
+  const todo = rows.filter((r) => r.todo !== null).sort((a, b) => a.todo! - b.todo!);
+  const done = rows.filter((r) => r.todo === null);
+  const planned = sourcesFor(!!web?.enabled, metaListed).filter((s) => s.status === "planned");
+
+  // On arrival only.
   useEffect(() => {
-    if (!hasStore) return;
-    // Store orders refresh every 30 minutes, so the card's 30 days run to today.
-    const start = new Date();
-    start.setDate(start.getDate() - 29);
-    const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    api.sales(workspaceId, isoDay(start), isoDay(new Date()), 1).then(setStoreSales).catch(() => setStoreSales(null));
-  }, [workspaceId, hasStore, testOrdersKey]);
-  const shopState = hasStore ? SHOPIFY_STATE[shop!.stores[0].sync_state] : null;
-  const webOn = web?.enabled ? web.sources : [];
-  const gaSources = webOn.filter((s) => s.product === "analytics");
-  const scSources = webOn.filter((s) => s.product === "search_console");
-  const [site, setSite] = useState<WebsiteSummary | null>(null);
-  const webKey = web?.sources.map((s) => `${s.id}:${s.days}`).join(",") ?? "";
+    const fromHash = () => setTarget(window.location.hash.slice(1) || null);
+    if (googleReturned && !googleReturned.error) setTarget("google-ads");
+    else if (metaReturned) setTarget("meta-ads");
+    else if (shopifyReturned) setTarget("shopify");
+    else fromHash();
+    window.addEventListener("hashchange", fromHash);
+    return () => window.removeEventListener("hashchange", fromHash);
+  }, []);
+  // Each platform loads on its own, so wait until the wanted row is there.
   useEffect(() => {
-    if (!webKey) return;
-    const r = presetRange("last30");
-    api.website(workspaceId, r.start, r.end, 1).then(setSite).catch(() => setSite(null));
-  }, [workspaceId, webKey]);
-  const ga = site?.analytics.properties[0];
-  const sc = site?.search.sites[0];
-  const webState = (list: typeof gaSources) => {
-    if (!list.length) return null;
-    const worst = list.find((s) => s.sync_state !== "up_to_date") ?? list[0];
-    const [l, t] = WEB_STATE[worst.sync_state];
-    return { label: l, tone: t, connected: list.some((s) => s.status === "connected") };
-  };
-  const connectedCount = (connected ? 1 : 0) + (metaConnected(meta) ? 1 : 0) + (hasStore ? 1 : 0) + (gaSources.length ? 1 : 0) + (scSources.length ? 1 : 0);
+    if (!target) return;
+    let id = target;
+    if (target === "import-status") {
+      if (!status) return;
+      const bad = status.accounts.find((a) => a.state === "attention") ?? status.accounts[0];
+      id = bad?.platform === "meta_ads" ? "meta-ads" : "google-ads";
+    }
+    const row = rows.find((r) => r.id === id);
+    if (!row) return;
+    if (row.panel) setOpen(row.id);
+    setTarget(null);
+    requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: "start" }));
+  }, [target, rows, status]);
+
+  const list = (items: PlatformRow[]) => (
+    <ul className="platform-list">
+      {items.map((r) => (
+        <PlatformItem key={r.id} row={r} open={open === r.id} error={error} onToggle={() => toggle(open === r.id ? null : r.id)} />
+      ))}
+    </ul>
+  );
 
   return (
     <>
       {head}
       <div className="stack">
-        <ConnectBanner />
-        {returnedNote}
         <ServerSetupNote conn={conn} />
-        {overall}
         <Duplicates workspaceId={workspaceId} conn={conn} busy={busy} act={act} setConn={setConn} />
-        {error && (
+        {error && !open && (
           <Note tone="bad" icon={<IconAlert />} title="That didn't work">
             {error}
           </Note>
         )}
-
-        <div className="integ-top">
-          <section className="card">
+        {todo.length > 0 && (
+          <section className="card" aria-labelledby="next-steps">
             <div className="card-head">
-              <h2>Connected integrations ({connectedCount})</h2>
-              {connected && (
-                <Chip tone={syncTone} dot>
-                  {summary?.state === "up_to_date" ? "All systems syncing" : syncLabel}
-                </Chip>
-              )}
-            </div>
-            <div className="card-body">
-              <div className="connected-grid">
-                <GoogleAdsCard
-                  workspaceId={workspaceId}
-                  conn={conn}
-                  label={label}
-                  tone={tone}
-                  accounts={accounts.filter((a) => a.platform !== "meta_ads").length}
-                  busy={busy}
-                  onManage={() => setManaging(true)}
-                  onSync={() => act(() => reloadStatus(() => api.syncNow(workspaceId)))}
-                />
-                {meta && metaOn && <MetaAdsCard workspaceId={workspaceId} meta={meta} accounts={metaAccounts} onManage={() => setMetaManaging(true)} />}
-                {hasStore && <ShopifyCard workspaceId={workspaceId} shop={shop!} sales={storeSales} />}
-                {!hasStore && (
-                  <a className="connected-empty small muted" href="#shopify">
-                    <IconPlus size={20} />
-                    <span>
-                      <strong className="ink">Connect Shopify</strong> to see verified sales, profit and total ROAS next to your ad spend.
-                    </span>
-                  </a>
-                )}
-                {gaSources.length > 0 && (
-                  <WebCard
-                    workspaceId={workspaceId}
-                    product="analytics"
-                    sources={gaSources}
-                    figures={[
-                      [ga ? num(ga.totals.sessions, 0, { compact: true }) : "—", "Sessions (30d)"],
-                      [ga ? num(ga.totals.key_events, 0, { compact: true }) : "—", "Key events"],
-                      [ga?.totals.engagement_rate != null ? pct(ga.totals.engagement_rate, 0) : "—", "Engaged"],
-                    ]}
-                  />
-                )}
-                {scSources.length > 0 && (
-                  <WebCard
-                    workspaceId={workspaceId}
-                    product="search_console"
-                    sources={scSources}
-                    figures={[
-                      [sc ? num(sc.totals.clicks, 0, { compact: true }) : "—", "Clicks (30d)"],
-                      [sc ? num(sc.totals.impressions, 0, { compact: true }) : "—", "Impressions"],
-                      [sc?.totals.position != null ? sc.totals.position.toFixed(1) : "—", "Avg. position"],
-                    ]}
-                  />
-                )}
-                {web?.enabled && (gaSources.length === 0 || scSources.length === 0) && hasStore && (
-                  <a className="connected-empty small muted" href={gaSources.length === 0 ? "#analytics" : "#search_console"}>
-                    <IconPlus size={20} />
-                    <span>
-                      <strong className="ink">Connect {gaSources.length === 0 ? "Google Analytics" : "Search Console"}</strong> to see website traffic and organic search next to your ads.
-                    </span>
-                  </a>
-                )}
-              </div>
-            </div>
-          </section>
-          <IntegrationHealth
-            googleLabel={connected ? syncLabel : label}
-            googleTone={connected ? syncTone : tone}
-            connected={connected}
-            shopify={shopState ? { label: shopState[0], tone: shopState[1], connected: shop!.stores.some((x) => x.status === "connected") } : null}
-            ga4={webState(gaSources)}
-            searchConsole={webState(scSources)}
-            webEnabled={!!web?.enabled}
-            meta={meta?.configured || metaOn ? { label: CONNECTION[meta!.status][0], tone: CONNECTION[meta!.status][1], connected: metaConnected(meta) } : null}
-            metaEnabled={!!meta?.configured || metaOn}
-          />
-        </div>
-
-        {shop && <ShopifySection workspaceId={workspaceId} shop={shop} setShop={setShop} busy={busy} act={act} returned={shopifyReturned} />}
-
-        {web?.enabled && <GoogleWebSections workspaceId={workspaceId} web={web} setWeb={setWeb} busy={busy} act={act} returned={webReturned} />}
-
-        <IntegrationCatalog webEnabled={!!web?.enabled} metaEnabled={!!meta?.configured || metaOn} />
-
-        <h2 className="section-title" id="google-ads">
-          Google Ads connection
-        </h2>
-        <section className="card">
-          <div className="card-pad" style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
-            <span className="icon-sq lg">
-              <GoogleAdsMark size={22} />
-            </span>
-            <div className="grow" style={{ minWidth: 200 }}>
-              <div className="row">
-                <h2>Google Ads</h2>
-                <Chip tone={tone} dot>
-                  {label}
-                </Chip>
-              </div>
-              <div className="small muted">
-                {conn.google_email && conn.logins.length === 0 ? `${conn.google_email} · ` : ""}
-                {conn.connected_at ? `connected ${fmtDay(conn.connected_at.slice(0, 10), true)}` : "not connected"}
-                {conn.accounts_refreshed_at ? ` · list refreshed ${ago(conn.accounts_refreshed_at)}` : ""}
-              </div>
-              <div className="xsmall muted" style={{ marginTop: 2 }}>
-                Read-only: getmatics reads reports and settings and never changes your campaigns.
-                {status?.next_run_at && conn.status === "connected" ? ` Next refresh ${until(status.next_run_at)}.` : ""}
-              </div>
-            </div>
-            {conn.can_manage && (
-              <div className="row wrap">
-                {needsConnect ? (
-                  <a className="btn btn-primary" href={api.googleAdsConnectUrl(workspaceId)} aria-disabled={!conn.configured}>
-                    {conn.status === "not_connected" ? "Connect" : "Reconnect"}
-                  </a>
-                ) : (
-                  <>
-                    <button className="btn btn-secondary" disabled={busy || managing} onClick={() => setManaging(true)}>
-                      Manage accounts
-                    </button>
-                    <button
-                      className="btn btn-secondary"
-                      disabled={busy || accounts.length === 0}
-                      onClick={() => act(() => reloadStatus(() => api.syncNow(workspaceId)))}
-                    >
-                      <IconRefresh /> Sync now
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-          {conn.last_error && (
-            <div style={{ padding: "0 22px 18px" }}>
-              <Note tone="warn" icon={<IconAlert />} title="Last error from Google">
-                {conn.last_error}
-              </Note>
-            </div>
-          )}
-          {conn.logins.length > 0 && (
-            <Logins workspaceId={workspaceId} conn={conn} busy={busy} act={act} setConn={setConn} />
-          )}
-        </section>
-
-        {managing && (
-          <AccountPicker
-            workspaceId={workspaceId}
-            conn={conn}
-            mode="manage"
-            onCancel={() => setManaging(false)}
-            onSaved={(c) => {
-              setConn(c);
-              setManaging(false);
-              void reloadStatus();
-            }}
-          />
-        )}
-
-        {meta && (
-          <MetaAdsSection
-            workspaceId={workspaceId}
-            meta={meta}
-            setMeta={setMeta}
-            managing={metaManaging}
-            setManaging={setMetaManaging}
-            reloadStatus={() => reloadStatus()}
-            busy={busy}
-            act={act}
-            returned={metaReturned}
-          />
-        )}
-
-        <section className="card" style={{ overflow: "hidden", scrollMarginTop: 90 }} id="import-status">
-          <div className="card-head" style={{ paddingBottom: 12 }}>
-            <h2>Import status</h2>
-            <span className="xsmall muted">Last 3 days every 6 h · last 30 days daily · last 90 days weekly</span>
-          </div>
-          {accounts.length === 0 ? (
-            <div className="empty" style={{ borderTop: "1px solid var(--line)" }}>
-              <p>No accounts are being imported. Choose accounts to start.</p>
-              {conn.can_manage && !needsConnect && (
-                <button className="btn btn-primary" onClick={() => setManaging(true)}>
-                  Choose accounts
-                </button>
-              )}
-            </div>
-          ) : (
-            <div style={{ borderTop: "1px solid var(--line)" }}>
-              <div className="status-row head">
-                <span>Account</span>
-                <span>History imported</span>
-                <span>Last synced</span>
-                <span style={{ textAlign: "right" }}>State</span>
-              </div>
-              {accounts.map((a) => (
-                <div key={a.customer_id} style={{ borderTop: "1px solid var(--line)" }}>
-                  <AccountStatusRow
-                    a={a}
-                    canManage={status?.can_manage ?? false}
-                    busy={busy}
-                    onRetry={(jobId) => act(() => reloadStatus(() => api.retrySyncJob(workspaceId, jobId)))}
-                    onPause={(paused) => act(() => reloadStatus(() => api.setHistoryPaused(workspaceId, a.customer_id, paused)))}
-                    onDelete={
-                      isAdmin
-                        ? (confirm) =>
-                            act(async () => {
-                              const platform: AdPlatform = a.platform ?? "google_ads";
-                              const c = await api.deleteAccountData(workspaceId, a.customer_id, confirm, platform);
-                              if (platform === "meta_ads") setMeta(c);
-                              else setConn(c);
-                              await reloadStatus();
-                            })
-                        : undefined
-                    }
-                  />
-                </div>
-              ))}
-            </div>
-          )}
-          {status && (
-            <div className="card-foot">
-              <span className="xsmall muted">Google Ads API use today (Meta is counted separately)</span>
-              <span className="row" style={{ gap: 12, minWidth: 260 }}>
-                <span className="grow">
-                  <div className="meter" title={`${status.operations_today} of ${status.operation_limit} operations`}>
-                    <div style={{ width: `${Math.min(100, (status.operations_today / Math.max(1, status.operation_limit)) * 100)}%` }} />
-                  </div>
-                </span>
-                <span className="xsmall tabular">
-                  {status.operations_today.toLocaleString()} / {status.operation_limit.toLocaleString()}
-                </span>
+              <h2 id="next-steps">Next steps</h2>
+              <span className="small muted">
+                {done.length} of {rows.length} connected
               </span>
             </div>
-          )}
-        </section>
+            {list(todo)}
+          </section>
+        )}
+        {done.length > 0 && (
+          <section className="card" aria-labelledby="connected-platforms">
+            <div className="card-head">
+              <h2 id="connected-platforms">Connected</h2>
+              {todo.length === 0 && <span className="small muted">Every available platform is connected</span>}
+            </div>
+            {list(done)}
+          </section>
+        )}
+        {planned.length > 0 && <p className="small muted">Planned, not available yet: {planned.map((s) => s.name).join(", ")}.</p>}
       </div>
     </>
-  );
-}
-
-/** Dismissible intro banner (remembered per browser). */
-function ConnectBanner() {
-  const [hidden, setHidden] = useState(true);
-  useEffect(() => setHidden(localStorage.getItem("gm-hide-connect-banner") === "1"), []);
-  if (hidden) return null;
-  return (
-    <section className="hero-banner">
-      <span className="hero-icon">
-        <IconLink size={26} />
-      </span>
-      <div className="grow">
-        <h2>Connect your tools</h2>
-        <p className="ink-2">Bring your ads, store, analytics and SEO data together in one place. Google Ads, Meta Ads, Shopify, Google Analytics and Search Console work today; the others are on the way.</p>
-      </div>
-      <div className="hero-art" aria-hidden="true">
-        <span className="hero-tile t1">
-          <GoogleAdsMark size={26} />
-        </span>
-        <span className="hero-tile t2">
-          <IconCart size={22} />
-        </span>
-        <span className="hero-tile t3">
-          <IconBars size={22} />
-        </span>
-        <span className="hero-hub">
-          <IconLink size={24} />
-        </span>
-      </div>
-      <button
-        className="btn btn-ghost btn-sm icon-btn hero-close"
-        aria-label="Hide this banner"
-        onClick={() => {
-          localStorage.setItem("gm-hide-connect-banner", "1");
-          setHidden(true);
-        }}
-      >
-        <IconClose />
-      </button>
-    </section>
-  );
-}
-
-/** Google Ads summary card: connection state and the last 30 days' key figures. */
-function GoogleAdsCard({
-  workspaceId,
-  conn,
-  label,
-  tone,
-  accounts,
-  busy,
-  onManage,
-  onSync,
-}: {
-  workspaceId: string;
-  conn: GoogleAdsConnection;
-  label: string;
-  tone: Tone;
-  accounts: number;
-  busy: boolean;
-  onManage: () => void;
-  onSync: () => void;
-}) {
-  const [t, setT] = useState<{ totals: Record<string, Change> | null; currency: string | null } | null>(null);
-  const connected = conn.status === "connected" || conn.status === "error";
-  useEffect(() => {
-    if (!connected) return;
-    const r = presetRange("last30");
-    api
-      .metrics<Envelope<SummaryRow, Record<string, Change>>>(workspaceId, "summary", { start: r.start, end: r.end })
-      .then((e) => setT({ totals: e.totals, currency: e.currency }))
-      .catch(() => setT({ totals: null, currency: null }));
-  }, [workspaceId, connected]);
-  const v = (k: "clicks" | "conversions" | "roas") => (t?.totals ? METRICS[k].fmt(t.totals[k]?.current, t.currency) : "—");
-  return (
-    <div className={`conn-card ${connected ? "" : "off"}`}>
-      <div className="conn-card-head">
-        <span className="conn-logo">
-          <GoogleAdsMark size={28} />
-        </span>
-        <div className="grow" style={{ minWidth: 0 }}>
-          <strong>Google Ads</strong>
-          <span className="xsmall muted truncate" style={{ display: "block" }}>
-            {accounts ? `${accounts} ad account${accounts === 1 ? "" : "s"}` : "No accounts chosen"}
-          </span>
-        </div>
-        {conn.can_manage && (
-          <Popover
-            trigger={(open, toggle) => (
-              <button className="btn btn-ghost btn-sm icon-btn" aria-expanded={open} onClick={toggle} aria-label="Google Ads actions">
-                <IconMore />
-              </button>
-            )}
-          >
-            {(close) => (
-              <div style={{ minWidth: 200 }}>
-                {connected ? (
-                  <>
-                    <button className="menu-item" onClick={() => { onManage(); close(); }}>
-                      Manage accounts
-                    </button>
-                    <button className="menu-item" disabled={busy || accounts === 0} onClick={() => { onSync(); close(); }}>
-                      <IconRefresh /> Sync now
-                    </button>
-                  </>
-                ) : (
-                  <a className="menu-item" href={api.googleAdsConnectUrl(workspaceId)}>
-                    {conn.status === "not_connected" ? "Connect" : "Reconnect"}
-                  </a>
-                )}
-                <a className="menu-item" href="#import-status" onClick={close}>
-                  Import status
-                </a>
-              </div>
-            )}
-          </Popover>
-        )}
-      </div>
-      <div style={{ textAlign: "center" }}>
-        <Chip tone={tone} dot>
-          {label}
-        </Chip>
-      </div>
-      {connected ? (
-        <div className="conn-stats" title="Last 30 days, Google-reported">
-          <div>
-            <IconCursor />
-            <strong className="tabular">{v("clicks")}</strong>
-            <span className="xsmall muted">Clicks (30d)</span>
-          </div>
-          <div>
-            <IconTarget />
-            <strong className="tabular">{v("conversions")}</strong>
-            <span className="xsmall muted">Conversions</span>
-          </div>
-          <div>
-            <IconBars />
-            <strong className="tabular">{v("roas")}</strong>
-            <span className="xsmall muted">ROAS</span>
-          </div>
-        </div>
-      ) : (
-        conn.can_manage && (
-          <a className="btn btn-primary btn-block" href={api.googleAdsConnectUrl(workspaceId)} aria-disabled={!conn.configured}>
-            {conn.status === "not_connected" ? "Connect Google Ads" : "Reconnect"}
-          </a>
-        )
-      )}
-    </div>
-  );
-}
-
-/** How many sources are connected, and the state of each. */
-function IntegrationHealth({
-  googleLabel,
-  googleTone,
-  connected,
-  shopify,
-  ga4,
-  searchConsole,
-  webEnabled,
-  meta,
-  metaEnabled,
-}: {
-  meta: { label: string; tone: Tone; connected: boolean } | null;
-  metaEnabled: boolean;
-  googleLabel: string;
-  googleTone: Tone;
-  connected: boolean;
-  shopify: { label: string; tone: Tone; connected: boolean } | null;
-  ga4: { label: string; tone: Tone; connected: boolean } | null;
-  searchConsole: { label: string; tone: Tone; connected: boolean } | null;
-  webEnabled: boolean;
-}) {
-  const other: Record<string, { state: { label: string; tone: Tone; connected: boolean } | null; anchor: string }> = {
-    meta_ads: { state: meta, anchor: "#meta-ads" },
-    shopify: { state: shopify, anchor: "#shopify" },
-    ga4: { state: ga4, anchor: "#analytics" },
-    search_console: { state: searchConsole, anchor: "#search_console" },
-  };
-  // Planned sources can't be connected yet, so they don't count towards the total.
-  const SOURCES = sourcesFor(webEnabled, metaEnabled);
-  const total = SOURCES.filter((s) => s.status !== "planned").length;
-  const n = (connected ? 1 : 0) + Object.values(other).filter((o) => o.state?.connected).length;
-  const r = 52;
-  const c = 2 * Math.PI * r;
-  return (
-    <aside className="card health-card">
-      <div className="card-head">
-        <h2>Integration health</h2>
-      </div>
-      <div className="card-body stack" style={{ gap: 14 }}>
-        <div className="health-ring">
-          <svg width={128} height={128} viewBox="0 0 128 128" role="img" aria-label={`${n} of ${total} integrations connected`}>
-            <circle cx={64} cy={64} r={r} fill="none" stroke="var(--soft)" strokeWidth={10} />
-            <circle cx={64} cy={64} r={r} fill="none" stroke="var(--c-growth)" strokeWidth={10} strokeLinecap="round" strokeDasharray={`${(n / total) * c} ${c}`} transform="rotate(-90 64 64)" />
-          </svg>
-          <div>
-            <strong>
-              {n}/{total}
-            </strong>
-            <span className="xsmall muted">Connected</span>
-          </div>
-        </div>
-        <ul className="health-list">
-          {SOURCES.map((src) => (
-            <li key={src.id}>
-              {(src.id === "google_ads" && connected) || other[src.id]?.state?.connected ? (
-                <IconCheckCircle style={{ color: "var(--c-growth)" }} />
-              ) : (
-                <span className="ring-dot" />
-              )}
-              <span className="grow truncate">{src.name}</span>
-              {src.id === "google_ads" ? (
-                <Chip tone={googleTone}>{googleLabel}</Chip>
-              ) : other[src.id] && (src.status !== "planned" || other[src.id].state) ? (
-                other[src.id].state ? (
-                  <Chip tone={other[src.id].state!.tone}>{other[src.id].state!.label}</Chip>
-                ) : (
-                  <a className="xsmall" href={other[src.id].anchor}>
-                    Connect
-                  </a>
-                )
-              ) : (
-                <span className="xsmall muted">Planned</span>
-              )}
-            </li>
-          ))}
-        </ul>
-        <div className="help-box">
-          <strong className="small">Need help?</strong>
-          <span className="xsmall muted">See what is imported for each account and retry anything that failed.</span>
-          <a className="btn btn-secondary btn-sm" href="#import-status">
-            View import status <IconArrowRight />
-          </a>
-        </div>
-      </div>
-    </aside>
-  );
-}
-
-const CAT_COLOR: Record<SourceCategory, string> = {
-  ads: "var(--c-conv)",
-  commerce: "var(--c-growth)",
-  analytics: "var(--c-traffic)",
-  crm: "var(--c-spend)",
-};
-
-/** Every planned source, filterable by category. Planned ones are labelled and have no buttons. */
-function IntegrationCatalog({ webEnabled, metaEnabled }: { webEnabled: boolean; metaEnabled: boolean }) {
-  const [cat, setCat] = useState<SourceCategory | "all">("all");
-  const cats = Object.keys(CATEGORY_LABEL) as SourceCategory[];
-  const items = sourcesFor(webEnabled, metaEnabled).filter((s) => s.status === "planned" && (cat === "all" || s.category === cat));
-  return (
-    <section className="card">
-      <div className="card-head" style={{ flexWrap: "wrap", gap: 10 }}>
-        <div>
-          <h2>Available integrations</h2>
-          <span className="xsmall muted">Planned sources are not available yet and feed no numbers.</span>
-        </div>
-        <div className="filter-pills" role="group" aria-label="Category">
-          {(["all", ...cats] as const).map((c) => (
-            <button key={c} type="button" aria-pressed={cat === c} onClick={() => setCat(c)}>
-              {c === "all" ? "All" : CATEGORY_LABEL[c]}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="card-body">
-        <div className="source-grid">
-          {items.map((src) => (
-            <div key={src.id} className="source-card">
-              <div className="row" style={{ gap: 12, alignItems: "flex-start" }}>
-                <span className="source-logo" style={{ ["--tint" as string]: CAT_COLOR[src.category] }}>
-                  {src.name
-                    .split(/\s+/)
-                    .slice(0, 2)
-                    .map((w) => w[0])
-                    .join("")}
-                </span>
-                <div className="grow" style={{ minWidth: 0 }}>
-                  <strong style={{ display: "block" }}>{src.name}</strong>
-                  <span className="cat-chip">{CATEGORY_LABEL[src.category]}</span>
-                  <span className="small muted" style={{ display: "block", marginTop: 6 }}>
-                    {src.provides}
-                  </span>
-                </div>
-              </div>
-              <button className="btn btn-secondary btn-sm btn-block" disabled title="Not available yet">
-                Planned
-              </button>
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
   );
 }
