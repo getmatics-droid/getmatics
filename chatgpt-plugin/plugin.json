@@ -63,41 +63,31 @@
             {
               "description": "Period comparison of the main metrics",
               "prompt": "How did my Google Ads perform in the last 30 days compared with the 30 days before?",
-              "tools_triggered": [
-                "get_performance_summary"
-              ],
+              "tools_triggered": "get_performance_summary",
               "expected_behavior": "Gives spend, clicks, conversions, conversion value, cost per conversion and ROAS for both periods with the change, names the dates, and mentions that the last days' conversions may still change."
             },
             {
               "description": "Wasted spend on search terms",
               "prompt": "Which search terms spent money in the last 30 days without any conversions?",
-              "tools_triggered": [
-                "get_performance_report"
-              ],
+              "tools_triggered": "get_performance_report",
               "expected_behavior": "Lists search terms with cost and zero conversions, highest cost first (in the sample account, terms such as 'how to clean hiking boots' and 'tent rental'), and says the spend is observed, not a guaranteed saving."
             },
             {
               "description": "What to review first",
               "prompt": "What should I look at first in my Google Ads account?",
-              "tools_triggered": [
-                "get_insights"
-              ],
+              "tools_triggered": "get_insights",
               "expected_behavior": "Returns prioritised insights with the evidence for each, judged against the workspace's target ROAS of 4.0 (in the sample account, 'Search - Hiking Boots & Tents' is flagged below target), and says the figures are Google-reported."
             },
             {
               "description": "Trend over time",
               "prompt": "Show me weekly spend and conversions for the last 3 months.",
-              "tools_triggered": [
-                "get_performance_trend"
-              ],
+              "tools_triggered": "get_performance_trend",
               "expected_behavior": "Returns a week-by-week series of spend and conversions for the period and describes the direction of the trend without inventing numbers."
             },
             {
               "description": "Device breakdown",
               "prompt": "How do mobile and desktop compare on cost per conversion this month?",
-              "tools_triggered": [
-                "get_performance_breakdown"
-              ],
+              "tools_triggered": "get_performance_breakdown",
               "expected_behavior": "Breaks performance down by device (mobile, desktop, tablet) with cost per conversion for each, for the current month to date."
             }
           ],
