@@ -131,14 +131,14 @@ export function MetaAdsCard({ workspaceId, meta, accounts, onManage }: { workspa
   );
 }
 
-/** The organization's Facebook logins, with when each one stops working. */
+/** This workspace's own Facebook logins, with when each one stops working. */
 function MetaLogins({ workspaceId, meta, setMeta, busy, act }: { workspaceId: string; meta: AdConnection; setMeta: (c: AdConnection) => void; busy: boolean; act: Act }) {
   const [confirm, setConfirm] = useState<string | null>(null);
   return (
     <div style={{ borderTop: "1px solid var(--line)" }}>
       <div className="card-head" style={{ paddingBottom: 6 }}>
         <span className="small" style={{ fontWeight: 500 }}>
-          Facebook logins <span className="muted" style={{ fontWeight: 400 }}>· shared by every workspace in this organization</span>
+          Facebook logins <span className="muted" style={{ fontWeight: 400 }}>· for this workspace only</span>
         </span>
         {meta.can_manage && meta.configured && (
           <a className="btn-link small" href={api.metaAdsConnectUrl(workspaceId)}>
@@ -189,7 +189,7 @@ function MetaLogins({ workspaceId, meta, setMeta, busy, act }: { workspaceId: st
                         })
                       }
                     >
-                      Disconnect everywhere
+                      Disconnect
                     </button>
                     <button className="btn btn-ghost btn-sm" onClick={() => setConfirm(null)}>
                       Keep
@@ -206,7 +206,7 @@ function MetaLogins({ workspaceId, meta, setMeta, busy, act }: { workspaceId: st
       </div>
       {confirm && (
         <p className="xsmall muted" style={{ padding: "0 22px 14px" }}>
-          Every workspace that uses this login stops importing its Meta accounts. Data already imported stays. Access is removed at Meta.
+          This workspace stops importing the login&apos;s Meta accounts. Data already imported stays, and other workspaces keep their own connections.
         </p>
       )}
     </div>

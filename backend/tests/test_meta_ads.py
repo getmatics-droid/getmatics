@@ -65,6 +65,8 @@ class FakeMeta:
 
     def __init__(self):
         self.request_count = 0
+        # Each fake Meta has its own user: connections of one user affect each other.
+        self.user_id = str(uuid.uuid4().int % 10**15)
         self.scopes = frozenset({ADS_READ, BUSINESS_MANAGEMENT})
         self.fail: Exception | None = None
         self.revoked: list[str] = []
@@ -77,7 +79,7 @@ class FakeMeta:
         return MetaGrant(
             access_token=f"token-{code}",
             expires_at=None,
-            user_id="9001",
+            user_id=self.user_id,
             name="Ads Owner",
             scopes=self.scopes,
             token_type="SYSTEM_USER",
@@ -237,7 +239,7 @@ async def test_connect_lists_accounts_and_portfolios(client, meta):
     assert r.status_code == 302
     conn = (await client.get(f"/api/workspaces/{ws_id}/meta-ads")).json()
     assert conn["status"] == "connected"
-    assert conn["logins"][0]["google_email"] == "Ads Owner (9001)"
+    assert conn["logins"][0]["google_email"] == f"Ads Owner ({meta.user_id})"
     accounts = {a["customer_id"]: a for a in conn["accounts"]}
     assert set(accounts) == {str(OWN), str(CLIENT)}
     assert accounts[str(CLIENT)]["business_name"] == "Agency portfolio"

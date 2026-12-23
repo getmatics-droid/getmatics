@@ -237,7 +237,8 @@ class ConnectionOut(BaseModel):
     max_daily_history_months: int = MAX_DAILY_HISTORY_MONTHS
     max_history_months: int = MAX_HISTORY_MONTHS
     accounts: list[AdAccountOut]
-    # The organization's logins on this platform (shared by all its workspaces).
+    # Google: the organization's logins (shared by all its workspaces). Meta: this
+    # workspace's own.
     logins: list[LoginOut] = []
     # Meta: the events that can count as conversions.
     conversion_event_options: list[EventOption] = []

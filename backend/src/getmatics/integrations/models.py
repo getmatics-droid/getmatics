@@ -1,6 +1,7 @@
-"""Integration tables: an organization's connection to a platform (one per Google
-login), its encrypted credential, and the ad accounts it can reach. Each ad account
-belongs to at most one workspace (``workspace_id``; NULL while unassigned)."""
+"""Integration tables: a connection to a platform (Google logins are shared by an
+organization's workspaces, a Meta login belongs to one workspace), its encrypted
+credential, and the ad accounts it can reach. Each ad account belongs to at most one
+workspace (``workspace_id``; NULL while unassigned)."""
 
 from __future__ import annotations
 
@@ -60,6 +61,11 @@ class Integration(Timestamps, Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     organization_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    # Meta Ads logins belong to the workspace they were connected in. NULL: shared by
+    # the organization's workspaces (Google logins) or tied to one by its own table.
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
     )
     provider: Mapped[str] = mapped_column(String(32))
     status: Mapped[IntegrationStatus] = mapped_column(integration_status_enum)

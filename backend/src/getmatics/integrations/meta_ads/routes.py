@@ -5,7 +5,7 @@ Browser redirects (not JSON):
   GET /integrations/meta-ads/callback                    Meta returns here
 
 Portal API (JSON):
-  GET    /api/workspaces/{id}/meta-ads                       state, ad accounts, org logins
+  GET    /api/workspaces/{id}/meta-ads                       state, ad accounts, its logins
   POST   /api/workspaces/{id}/meta-ads/refresh               re-read the ad account lists
   PUT    /api/workspaces/{id}/meta-ads/accounts              choose (or move in) accounts
   POST   /api/workspaces/{id}/meta-ads/accounts/{id}/keep-here     resolve a duplicate
@@ -172,7 +172,7 @@ async def callback(
     except MetaError:
         return done(meta_ads_error="failed")
     if ADS_READ not in grant.scopes:
-        await gateway.revoke(grant.access_token)
+        await meta_service.discard(gateway, grant)
         return done(meta_ads_error="scope")
 
     try:
@@ -182,11 +182,11 @@ async def callback(
                 session, "meta_ads.connected", actor=user_id, workspace_id=workspace_id
             )
     except (service.NotFound, service.Forbidden):
-        await gateway.revoke(grant.access_token)
+        await meta_service.discard(gateway, grant)
         return done(meta_ads_error="forbidden")
     except crypto.CredentialKeyError:
         log.exception("credential encryption failed")
-        await gateway.revoke(grant.access_token)
+        await meta_service.discard(gateway, grant)
         return done(meta_ads_error="failed")
 
     log.info("meta ads connected", extra={"workspace_id": str(workspace_id)})
@@ -365,27 +365,28 @@ async def set_conversion_events(
 async def disconnect(
     workspace_id: uuid.UUID, integration_id: uuid.UUID, user_id: UserId, gateway: Gateway
 ) -> ConnectionOut:
-    """Disconnect one of the organization's Meta logins (every workspace using it stops
-    importing its accounts; imported data stays)."""
+    """Disconnect one of this workspace's Meta logins (it stops importing the login's
+    accounts; imported data stays). Other workspaces' connections keep working."""
     try:
         async with tenant_session(user_id) as session:
             if not await service.can_read(session, workspace_id):
                 raise service.NotFound("workspace")
             org = await service.organization_of(session, workspace_id)
             login = await session.get(Integration, integration_id)
-            if login is None or login.organization_id != org or login.provider != META:
+            if login is None or login.workspace_id != workspace_id or login.provider != META:
                 raise service.NotFound("meta ads connection")
-            affected = await service.disconnect(session, user_id, gateway, integration_id)
+            meta_user_id = (login.external_user_email or "").rpartition("(")[2].rstrip(")")
+            shared = await meta_service.used_elsewhere(meta_user_id, integration_id)
+            await service.disconnect(session, user_id, gateway, integration_id, revoke=not shared)
             await audit.record(
                 session,
                 "meta_ads.disconnected",
                 actor=user_id,
                 organization_id=org,
                 workspace_id=workspace_id,
-                details={"workspaces_affected": len(affected)},
             )
     except service.NotFound as exc:
-        raise HTTPException(404, "No such Meta login in this organization") from exc
+        raise HTTPException(404, "No such Meta login in this workspace") from exc
     except service.Forbidden as exc:
         raise HTTPException(403, str(exc)) from exc
     return await _out(user_id, workspace_id)
