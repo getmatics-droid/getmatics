@@ -10,7 +10,7 @@ export default function Terms() {
     <LegalPage title="Terms of Service">
       <p>
         These terms apply to your use of getmatics, including the getmatics web app and the getmatics plugin for
-        AI assistants such as ChatGPT and Claude. getmatics is a product of <Operator />, the company that operates it (&quot;we&quot;). By creating an
+        AI assistants such as ChatGPT and Claude. getmatics is a product of <Operator /> (&quot;we&quot;). By creating an
         account or connecting getmatics you agree to them.
       </p>
 

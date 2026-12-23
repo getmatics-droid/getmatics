@@ -10,7 +10,7 @@ export default function Privacy() {
     <LegalPage title="Privacy Policy">
       <p>
         This policy explains what getmatics collects, why, who it is shared with, how long it is kept, and the
-        choices you have. getmatics is a product of <Operator />, the company that operates it (&quot;we&quot;). Questions:{" "}
+        choices you have. getmatics is a product of <Operator /> (&quot;we&quot;). Questions:{" "}
         <a href={`mailto:${email}`}>{email}</a>.
       </p>
 
