@@ -2,19 +2,21 @@
 
 /*
  * Integrations: "What do I connect next, and is what I connected working?"
- * One row per platform, each with exactly one next step. Platforms that need something
- * (connect, reconnect, choose accounts) come first, connected ones after. Everything
- * else (accounts, logins, import status, conversions) opens in place under its row.
+ * "Next steps" comes first: one row per platform that needs something (connect,
+ * reconnect, choose accounts) with one button. Below it, a card per platform with data,
+ * with its last 30 days; Manage opens its accounts, logins and import status under the
+ * cards. Beside them, Integration health lists the state of every platform once.
  */
 
 import { ReactNode, useEffect, useState } from "react";
-import { AccountSync, AdConnection, AdPlatform, api, GoogleAdsConnection, ShopifyConnection, SyncStatus, WebProduct, WebSources } from "@/lib/api";
-import { ago, daysBetween, fmtDateTime, fmtDay, historyLabel, iso } from "@/lib/format";
+import { AccountSync, AdConnection, AdPlatform, api, GoogleAdsConnection, Change, Envelope, ShopifyConnection, StoreSales, SummaryRow, SyncStatus, WebProduct, WebsiteSummary, WebSources } from "@/lib/api";
+import { ago, daysBetween, fmtDateTime, fmtDay, historyLabel, iso, money, num, pct } from "@/lib/format";
 import { handleError } from "@/lib/session";
 import { CONNECTION, HISTORY_STATE, RECENT_STATE, SYNC_STATE } from "@/lib/status";
-import { GoogleAdsMark, IconAlert, IconCart, IconCheckCircle, IconChevronDown, IconChevronRight, IconRefresh, MetaAdsMark } from "@/components/icons";
+import { GoogleAdsMark, IconAlert, IconArrowRight, IconBars, IconCart, IconCheckCircle, IconChevronDown, IconChevronRight, IconClose, IconCursor, IconLink, IconRefresh, IconTarget, MetaAdsMark } from "@/components/icons";
+import { presetRange } from "@/components/RangePicker";
 import { Chip, Note, Progress, Tone } from "@/components/ui";
-import { sourcesFor } from "@/lib/modules";
+import { SourceId, sourcesFor } from "@/lib/modules";
 import { AccountPicker } from "./AccountPicker";
 import { ServerSetupNote } from "./Setup";
 import { SHOPIFY_RETURN, SHOPIFY_STATE, ShopifyPanel, storeLabel } from "./Shopify";
@@ -494,16 +496,21 @@ interface PlatformRow {
   canManage: boolean;
   note?: { title: string; text?: string; error: boolean };
   panel?: ReactNode;
+  /** The last 30 days: set when the platform has data here, which gives it a card. */
+  figures?: ReactNode;
 }
+
+const SOURCE_ROW: Partial<Record<SourceId, RowId>> = { google_ads: "google-ads", meta_ads: "meta-ads", shopify: "shopify", ga4: "analytics", search_console: "search_console" };
 
 const FIX = 0;
 const FINISH = 1;
 const CONNECT = 2;
 
-function PlatformItem({ row, open, onToggle, error }: { row: PlatformRow; open: boolean; onToggle: () => void; error: string | null }) {
-  const attention = row.chip[1] === "warn" || row.chip[1] === "bad";
-  const panelId = `${row.id}-panel`;
+/** A platform that needs something: what to do, and the one button that does it. */
+function NextStep({ row, open, onToggle, error }: { row: PlatformRow; open: boolean; onToggle: () => void; error: string | null }) {
   const step = row.canManage ? row.step : undefined;
+  // A platform with a card keeps its details there.
+  const details = row.panel && !row.figures;
   return (
     <li className="platform" id={row.id}>
       <div className="platform-row">
@@ -513,13 +520,15 @@ function PlatformItem({ row, open, onToggle, error }: { row: PlatformRow; open: 
         <div className="platform-text">
           <div className="row wrap" style={{ gap: 8 }}>
             <h3>{row.name}</h3>
-            <Chip tone={row.chip[1]} dot>
-              {row.chip[0]}
-            </Chip>
+            {row.todo !== CONNECT && (
+              <Chip tone={row.chip[1]} dot>
+                {row.chip[0]}
+              </Chip>
+            )}
           </div>
           <p className="small ink-2">{row.line}</p>
           {row.hint && <p className="xsmall muted">{row.hint}</p>}
-          {row.todo !== null && !row.canManage && <p className="xsmall muted">Ask an owner, admin or manager of this workspace to do this.</p>}
+          {!row.canManage && <p className="xsmall muted">Ask an owner, admin or manager of this workspace to do this.</p>}
         </div>
         <div className="platform-actions">
           {step?.href && (
@@ -534,35 +543,226 @@ function PlatformItem({ row, open, onToggle, error }: { row: PlatformRow; open: 
               <span className="sr-only"> {row.name}</span>
             </button>
           )}
-          {row.panel && (!step || step.href || open) && (
-            <button className="btn btn-secondary" aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={onToggle}>
-              {open ? "Close" : row.todo === null && attention ? "Review" : row.canManage ? "Manage" : "Details"}
+          {details && (!step || step.href || open) && (
+            <button className="btn btn-secondary" aria-expanded={open} aria-controls={open ? `${row.id}-panel` : undefined} onClick={onToggle}>
+              {open ? "Close" : row.canManage ? "Manage" : "Details"}
               <span className="sr-only"> {row.name}</span>
               <IconChevronDown style={{ transform: open ? "rotate(180deg)" : undefined }} />
             </button>
           )}
         </div>
       </div>
-      {row.note && (
-        <div className="platform-note">
-          <Note tone={row.note.error ? "bad" : "good"} icon={row.note.error ? <IconAlert /> : <IconCheckCircle />} title={row.note.title}>
-            {row.note.text}
+      <ReturnNote row={row} />
+      {open && details && <PlatformPanel row={row} error={error} />}
+    </li>
+  );
+}
+
+/** How a sign-in went, on the way back from Google, Meta or Shopify. */
+function ReturnNote({ row }: { row: PlatformRow }) {
+  if (!row.note) return null;
+  return (
+    <div className="platform-note">
+      <Note tone={row.note.error ? "bad" : "good"} icon={row.note.error ? <IconAlert /> : <IconCheckCircle />} title={row.note.title}>
+        {row.note.text}
+      </Note>
+    </div>
+  );
+}
+
+function PlatformPanel({ row, error }: { row: PlatformRow; error: string | null }) {
+  return (
+    <div className="platform-panel" id={`${row.id}-panel`}>
+      {error && (
+        <div className="platform-section">
+          <Note tone="bad" icon={<IconAlert />} title="That didn't work">
+            {error}
           </Note>
         </div>
       )}
-      {open && row.panel && (
-        <div className="platform-panel" id={panelId}>
-          {error && (
-            <div className="platform-section">
-              <Note tone="bad" icon={<IconAlert />} title="That didn't work">
-                {error}
-              </Note>
-            </div>
-          )}
-          {row.panel}
+      {row.panel}
+    </div>
+  );
+}
+
+/** A platform with data: its state and the last 30 days. */
+function PlatformCard({ row, open, onToggle }: { row: PlatformRow; open: boolean; onToggle: () => void }) {
+  const attention = row.todo === null && (row.chip[1] === "warn" || row.chip[1] === "bad");
+  return (
+    <div className={`conn-card ${row.todo === null ? "" : "off"} ${open ? "open" : ""}`} id={row.todo === null ? row.id : undefined}>
+      <div className="conn-card-head">
+        <span className="conn-logo" style={{ color: row.color }}>
+          {row.mark}
+        </span>
+        <div className="grow" style={{ minWidth: 0 }}>
+          <strong>{row.name}</strong>
+          <span className="xsmall muted">{row.todo === null ? row.line : "Not refreshing"}</span>
         </div>
-      )}
-    </li>
+      </div>
+      <div className="spread">
+        <Chip tone={row.chip[1]} dot>
+          {row.chip[0]}
+        </Chip>
+        <button className="btn btn-secondary btn-sm" aria-expanded={open} aria-controls={open ? `${row.id}-panel` : undefined} onClick={onToggle}>
+          {open ? "Close" : attention ? "Review" : row.canManage ? "Manage" : "Details"}
+          <span className="sr-only"> {row.name}</span>
+        </button>
+      </div>
+      {row.figures}
+    </div>
+  );
+}
+
+function Figures({ title, items }: { title: string; items: [ReactNode, string, string][] }) {
+  return (
+    <div className="conn-stats" title={title}>
+      {items.map(([icon, value, label]) => (
+        <div key={label}>
+          {icon}
+          <strong className="tabular">{value}</strong>
+          <span className="xsmall muted">{label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function AdFigures({ workspaceId, platform }: { workspaceId: string; platform: AdPlatform }) {
+  const [t, setT] = useState<Record<string, Change> | null>(null);
+  useEffect(() => {
+    const r = presetRange("last30");
+    api
+      .metrics<Envelope<SummaryRow, Record<string, Change>>>(workspaceId, "summary", { start: r.start, end: r.end, platform })
+      .then((e) => setT(e.totals))
+      .catch(() => setT(null));
+  }, [workspaceId, platform]);
+  const v = (k: string, f: (n: number) => string) => (t?.[k]?.current != null ? f(Number(t[k].current)) : "—");
+  const count = (n: number) => num(n, 0, { compact: true });
+  const meta = platform === "meta_ads";
+  return (
+    <Figures
+      title={`Last 30 days, ${meta ? "Meta" : "Google"}-reported`}
+      items={[
+        [<IconCursor key="i" />, v("clicks", count), meta ? "Link clicks (30d)" : "Clicks (30d)"],
+        [<IconTarget key="i" />, v("conversions", count), "Conversions"],
+        [<IconBars key="i" />, v("roas", (n) => `${n.toFixed(2)}×`), "ROAS"],
+      ]}
+    />
+  );
+}
+
+function StoreFigures({ workspaceId }: { workspaceId: string }) {
+  const [sales, setSales] = useState<StoreSales | null>(null);
+  useEffect(() => {
+    // Store orders refresh every 30 minutes, so these 30 days run to today.
+    const start = new Date();
+    start.setDate(start.getDate() - 29);
+    const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    api.sales(workspaceId, isoDay(start), isoDay(new Date()), 1).then(setSales).catch(() => setSales(null));
+  }, [workspaceId]);
+  const cur = sales?.currencies[0];
+  return (
+    <Figures
+      title="Last 30 days, from Shopify"
+      items={[
+        [<IconCart key="i" />, cur ? num(cur.totals.orders, 0, { compact: true }) : "—", "Orders (30d)"],
+        [<IconCheckCircle key="i" />, cur ? money(cur.totals.net_sales, cur.currency, { compact: true }) : "—", "Net sales"],
+        [<IconBars key="i" />, cur?.blended.total_roas != null ? `${cur.blended.total_roas.toFixed(2)}×` : "—", "Total ROAS"],
+      ]}
+    />
+  );
+}
+
+function WebFigures({ workspaceId, product }: { workspaceId: string; product: WebProduct }) {
+  const [site, setSite] = useState<WebsiteSummary | null>(null);
+  useEffect(() => {
+    const r = presetRange("last30");
+    api.website(workspaceId, r.start, r.end, 1).then(setSite).catch(() => setSite(null));
+  }, [workspaceId]);
+  const ga = site?.analytics.properties[0]?.totals;
+  const sc = site?.search.sites[0]?.totals;
+  return (
+    <Figures
+      title="Last 30 days"
+      items={
+        product === "analytics"
+          ? [
+              [<IconCursor key="i" />, ga ? num(ga.sessions, 0, { compact: true }) : "—", "Sessions (30d)"],
+              [<IconTarget key="i" />, ga ? num(ga.key_events, 0, { compact: true }) : "—", "Key events"],
+              [<IconCheckCircle key="i" />, ga?.engagement_rate != null ? pct(ga.engagement_rate, 0) : "—", "Engaged"],
+            ]
+          : [
+              [<IconCursor key="i" />, sc ? num(sc.clicks, 0, { compact: true }) : "—", "Clicks (30d)"],
+              [<IconTarget key="i" />, sc ? num(sc.impressions, 0, { compact: true }) : "—", "Impressions"],
+              [<IconBars key="i" />, sc?.position != null ? sc.position.toFixed(1) : "—", "Avg. position"],
+            ]
+      }
+    />
+  );
+}
+
+/** How many platforms are connected, and the state of each, planned ones included. */
+function IntegrationHealth({ rows, webEnabled, metaListed, onOpen, onImportStatus }: { rows: PlatformRow[]; webEnabled: boolean; metaListed: boolean; onOpen: (id: RowId) => void; onImportStatus?: () => void }) {
+  const total = rows.length;
+  const n = rows.filter((r) => r.todo === null).length;
+  const r = 52;
+  const c = 2 * Math.PI * r;
+  return (
+    <aside className="card" aria-labelledby="integration-health">
+      <div className="card-head">
+        <h2 id="integration-health">Integration health</h2>
+      </div>
+      <div className="card-body stack" style={{ gap: 14 }}>
+        <div className="health-ring">
+          <svg width={128} height={128} viewBox="0 0 128 128" role="img" aria-label={`${n} of ${total} platforms connected`}>
+            <circle cx={64} cy={64} r={r} fill="none" stroke="var(--soft)" strokeWidth={10} />
+            {n > 0 && <circle cx={64} cy={64} r={r} fill="none" stroke="var(--c-growth)" strokeWidth={10} strokeLinecap="round" strokeDasharray={`${(n / total) * c} ${c}`} transform="rotate(-90 64 64)" />}
+          </svg>
+          <div aria-hidden="true">
+            <strong>
+              {n}/{total}
+            </strong>
+            <span className="xsmall muted">Connected</span>
+          </div>
+        </div>
+        <ul className="health-list">
+          {sourcesFor(webEnabled, metaListed).map((src) => {
+            const row = src.status === "planned" ? undefined : rows.find((x) => x.id === SOURCE_ROW[src.id]);
+            const step = row?.canManage && row.todo !== FIX ? row.step : undefined;
+            return (
+              <li key={src.id}>
+                {row?.todo === null ? <IconCheckCircle style={{ color: "var(--c-growth)" }} /> : <span className="ring-dot" />}
+                <span className="grow truncate">{src.name}</span>
+                {!row ? (
+                  <span className="xsmall muted">{src.status === "planned" ? "Planned" : "—"}</span>
+                ) : step?.href ? (
+                  <a className="xsmall" href={step.href} aria-disabled={step.disabled}>
+                    {step.label}
+                    <span className="sr-only"> {row.name}</span>
+                  </a>
+                ) : step ? (
+                  <button className="link-btn xsmall" onClick={() => onOpen(row.id)}>
+                    {step.label}
+                    <span className="sr-only"> {row.name}</span>
+                  </button>
+                ) : (
+                  <Chip tone={row.chip[1]}>{row.chip[0]}</Chip>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {onImportStatus && (
+          <div className="help-box">
+            <strong className="small">Need help?</strong>
+            <span className="xsmall muted">See what is imported for each account and retry anything that failed.</span>
+            <button className="btn btn-secondary btn-sm" onClick={onImportStatus}>
+              View import status <IconArrowRight />
+            </button>
+          </div>
+        )}
+      </div>
+    </aside>
   );
 }
 
@@ -628,6 +828,7 @@ export function DataSources({
   const [open, setOpen] = useState<RowId | null>(null);
   // A row to open and scroll to: from a link (#shopify) or on the way back from signing in.
   const [target, setTarget] = useState<string | null>(null);
+  const [pinned, setPinned] = useState<string | null>(null);
 
   async function act(fn: () => Promise<void>) {
     setBusy(true);
@@ -642,6 +843,7 @@ export function DataSources({
   }
   const toggle = (id: RowId | null) => {
     setError(null);
+    setPinned(null);
     setOpen(id);
   };
   const close = () => toggle(null);
@@ -672,6 +874,7 @@ export function DataSources({
       />
     );
     const signIn = { href: api.googleAdsConnectUrl(workspaceId), disabled: !conn.configured };
+    const figures = picked ? <AdFigures workspaceId={workspaceId} platform="google_ads" /> : undefined;
     if (conn.status === "not_connected") {
       rows.push({
         ...base,
@@ -680,6 +883,7 @@ export function DataSources({
         line: "Sign in with Google, then choose the ad accounts to import.",
         step: { label: "Connect", ...signIn },
         panel: picked ? panel : undefined,
+        figures,
       });
     } else if (conn.status === "needs_reconnect" || conn.status === "disconnected") {
       rows.push({
@@ -692,12 +896,13 @@ export function DataSources({
             : "Google stopped accepting our access, so data is no longer refreshing. Sign in with Google again.",
         step: { label: "Reconnect", ...signIn },
         panel,
+        figures,
       });
     } else if (picked === 0) {
       rows.push({ ...base, todo: FINISH, chip: ["One step left", "busy"], line: "You are signed in. Now choose the ad accounts to import.", step: { label: "Choose accounts" }, panel });
     } else {
       const st = adState(platformAccounts(status, "google_ads"), picked);
-      rows.push({ ...base, todo: null, ...st, chip: conn.status === "error" ? CONNECTION.error : st.chip, panel });
+      rows.push({ ...base, todo: null, ...st, chip: conn.status === "error" ? CONNECTION.error : st.chip, panel, figures });
     }
   }
 
@@ -728,6 +933,7 @@ export function DataSources({
       />
     );
     const signIn = { href: api.metaAdsConnectUrl(workspaceId), disabled: !meta.configured };
+    const figures = metaPicked ? <AdFigures workspaceId={workspaceId} platform="meta_ads" /> : undefined;
     if (meta.status === "not_connected") {
       rows.push({
         ...base,
@@ -737,6 +943,7 @@ export function DataSources({
         hint: meta.configured ? "While the getmatics Meta app is in development, only people added to it as testers can connect." : undefined,
         step: { label: "Connect", ...signIn },
         panel: !meta.configured || metaPicked ? panel : undefined,
+        figures,
       });
     } else if (meta.status === "needs_reconnect" || meta.status === "disconnected") {
       rows.push({
@@ -749,12 +956,13 @@ export function DataSources({
             : "Meta stopped accepting our access, so data is no longer refreshing. Sign in with Facebook again.",
         step: { label: "Reconnect", ...signIn },
         panel,
+        figures,
       });
     } else if (metaPicked === 0) {
       rows.push({ ...base, todo: FINISH, chip: ["One step left", "busy"], line: "You are signed in. Now choose the ad accounts to import.", step: { label: "Choose accounts" }, panel });
     } else {
       const st = adState(platformAccounts(status, "meta_ads"), metaPicked);
-      rows.push({ ...base, todo: null, ...st, chip: meta.status === "error" ? CONNECTION.error : st.chip, panel });
+      rows.push({ ...base, todo: null, ...st, chip: meta.status === "error" ? CONNECTION.error : st.chip, panel, figures });
     }
   }
 
@@ -771,6 +979,8 @@ export function DataSources({
       canManage: shop.can_manage,
       note: m,
       panel: <ShopifyPanel workspaceId={workspaceId} shop={shop} setShop={setShop} busy={busy} act={act} />,
+      // Reloads when a store's test-order setting changes.
+      figures: stores.length ? <StoreFigures key={stores.map((s) => s.include_test_orders).join()} workspaceId={workspaceId} /> : undefined,
     };
     if (stores.length === 0) {
       rows.push({
@@ -822,6 +1032,7 @@ export function DataSources({
       };
       const panel = <WebPanel workspaceId={workspaceId} product={product} web={web} setWeb={setWeb} busy={busy} act={act} onClose={close} />;
       const signIn = { href: api.webConnectUrl(workspaceId, product), disabled: !web.configured };
+      const figures = sources.length ? <WebFigures key={sources.map((s) => `${s.id}:${s.days}`).join()} workspaceId={workspaceId} product={product} /> : undefined;
       if (sources.length === 0 && signedIn) {
         rows.push({ ...base, todo: FINISH, chip: ["One step left", "busy"], line: `You are signed in. Now choose the ${p.item} to import.`, step: { label: `Choose ${p.item}` }, panel });
       } else if (sources.length === 0 && !logins.some((l) => l.status === "needs_reconnect")) {
@@ -840,6 +1051,7 @@ export function DataSources({
           line: "Imported figures stay available, but nothing new is imported. Sign in with Google again.",
           step: { label: "Reconnect", ...signIn },
           panel,
+          figures,
         });
       } else {
         const worst = sources.find((s) => s.status !== "connected" || s.sync_state === "error" || s.sync_state === "needs_attention") ?? sources.find((s) => s.sync_state !== "up_to_date") ?? sources[0];
@@ -849,14 +1061,15 @@ export function DataSources({
           chip: WEB_STATE[worst.sync_state],
           line: [sources.length === 1 ? (sources[0].name ?? sources[0].external_id) : `${sources.length} ${p.items}`, worst.synced_at ? `synced ${ago(worst.synced_at)}` : ""].filter(Boolean).join(" · "),
           panel,
+          figures,
         });
       }
     }
   }
 
   const todo = rows.filter((r) => r.todo !== null).sort((a, b) => a.todo! - b.todo!);
-  const done = rows.filter((r) => r.todo === null);
-  const planned = sourcesFor(!!web?.enabled, metaListed).filter((s) => s.status === "planned");
+  const cards = rows.filter((r) => r.figures);
+  const managed = cards.find((r) => r.id === open);
 
   // On arrival only.
   useEffect(() => {
@@ -881,21 +1094,31 @@ export function DataSources({
     if (!row) return;
     if (row.panel) setOpen(row.id);
     setTarget(null);
-    requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: "start" }));
+setPinned(row.figures && row.panel ? `${id}-panel` : id);
   }, [target, rows, status]);
+  // Cards of platforms that load a moment later push the row down: stay on it meanwhile.
+  useEffect(() => {
+    if (!pinned) return;
+    document.getElementById(pinned)?.scrollIntoView({ block: "start" });
+    const t = setTimeout(() => setPinned(null), 2000);
+    return () => clearTimeout(t);
+  }, [pinned, rows.length]);
 
-  const list = (items: PlatformRow[]) => (
-    <ul className="platform-list">
-      {items.map((r) => (
-        <PlatformItem key={r.id} row={r} open={open === r.id} error={error} onToggle={() => toggle(open === r.id ? null : r.id)} />
-      ))}
-    </ul>
-  );
+  const manage = (id: RowId) => {
+    toggle(open === id ? null : id);
+    if (open === id) return;
+    // The details open under the cards: bring them into view when they start below the fold.
+    requestAnimationFrame(() => {
+      const panel = document.getElementById(`${id}-panel`);
+      if (panel && panel.getBoundingClientRect().top > window.innerHeight - 200) panel.scrollIntoView({ block: "start", behavior: "smooth" });
+    });
+  };
 
   return (
     <>
       {head}
       <div className="stack">
+        <ConnectBanner done={rows.length > 0 && todo.length === 0} />
         <ServerSetupNote conn={conn} />
         <Duplicates workspaceId={workspaceId} conn={conn} busy={busy} act={act} setConn={setConn} />
         {error && !open && (
@@ -903,28 +1126,100 @@ export function DataSources({
             {error}
           </Note>
         )}
-        {todo.length > 0 && (
-          <section className="card" aria-labelledby="next-steps">
-            <div className="card-head">
-              <h2 id="next-steps">Next steps</h2>
-              <span className="small muted">
-                {done.length} of {rows.length} connected
-              </span>
-            </div>
-            {list(todo)}
-          </section>
-        )}
-        {done.length > 0 && (
-          <section className="card" aria-labelledby="connected-platforms">
-            <div className="card-head">
-              <h2 id="connected-platforms">Connected</h2>
-              {todo.length === 0 && <span className="small muted">Every available platform is connected</span>}
-            </div>
-            {list(done)}
-          </section>
-        )}
-        {planned.length > 0 && <p className="small muted">Planned, not available yet: {planned.map((s) => s.name).join(", ")}.</p>}
+        <div className="integ-top">
+          <div className="stack">
+            {todo.length > 0 && (
+              <section className="card" aria-labelledby="next-steps">
+                <div className="card-head">
+                  <h2 id="next-steps">Next steps</h2>
+                </div>
+                <ul className="platform-list">
+                  {todo.map((r) => (
+                    <NextStep key={r.id} row={r} open={open === r.id} error={error} onToggle={() => toggle(open === r.id ? null : r.id)} />
+                  ))}
+                </ul>
+              </section>
+            )}
+            {cards.length > 0 && (
+              <section className="card" aria-labelledby="connected-platforms">
+                <div className="card-head">
+                  <h2 id="connected-platforms">Connected integrations</h2>
+                </div>
+                {cards.filter((r) => r.todo === null).map((r) => (
+                  <ReturnNote key={r.id} row={r} />
+                ))}
+                <div className="card-body">
+                  <div className="connected-grid">
+                    {cards.map((r) => (
+                      <PlatformCard key={r.id} row={r} open={open === r.id} onToggle={() => manage(r.id)} />
+                    ))}
+                  </div>
+                </div>
+                {managed && (
+                  <div className="conn-panel">
+                    <div className="conn-panel-head">
+                      <h3>{managed.name}</h3>
+                      <button className="btn btn-ghost btn-sm" onClick={close}>
+                        Close
+                      </button>
+                    </div>
+                    <PlatformPanel row={managed} error={error} />
+                  </div>
+                )}
+              </section>
+            )}
+          </div>
+          <IntegrationHealth
+            rows={rows}
+            webEnabled={!!web?.enabled}
+            metaListed={metaListed}
+            onOpen={(id) => setTarget(id)}
+            onImportStatus={status?.accounts.length ? () => setTarget("import-status") : undefined}
+          />
+        </div>
       </div>
     </>
+  );
+}
+
+/** Dismissible intro banner (remembered per browser). */
+function ConnectBanner({ done }: { done: boolean }) {
+  const [hidden, setHidden] = useState(true);
+  useEffect(() => setHidden(localStorage.getItem("gm-hide-connect-banner") === "1"), []);
+  if (hidden) return null;
+  return (
+    <section className="hero-banner">
+      <span className="hero-icon">
+        <IconLink size={26} />
+      </span>
+      <div className="grow">
+        <h2>Connect your tools</h2>
+        <p className="ink-2">Bring your ads, store, analytics and SEO data together in one place. {done ? "Every available platform is connected." : "Each platform takes one sign-in: start with the next steps below."}</p>
+      </div>
+      <div className="hero-art" aria-hidden="true">
+        <span className="hero-tile t1">
+          <GoogleAdsMark size={26} />
+        </span>
+        <span className="hero-tile t2">
+          <IconCart size={22} />
+        </span>
+        <span className="hero-tile t3">
+          <IconBars size={22} />
+        </span>
+        <span className="hero-hub">
+          <IconLink size={24} />
+        </span>
+      </div>
+      <button
+        className="btn btn-ghost btn-sm icon-btn hero-close"
+        aria-label="Hide this banner"
+        onClick={() => {
+          localStorage.setItem("gm-hide-connect-banner", "1");
+          setHidden(true);
+        }}
+      >
+        <IconClose />
+      </button>
+    </section>
   );
 }
