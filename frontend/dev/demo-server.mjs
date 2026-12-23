@@ -89,6 +89,8 @@ for (const campaigns of [CAMPAIGNS, META_CAMPAIGNS]) for (let i = HISTORY_DAYS; 
 
 // ---------- Meta Ads (DEMO_META=1) ----------
 const META_DEMO = process.env.DEMO_META === "1";
+// DEMO_META=available: Meta Ads can be connected but is not yet.
+const META_CONFIGURED = META_DEMO || process.env.DEMO_META === "available";
 const META_EVENTS = [
   ["purchase", "Purchases", true], ["lead", "Leads", true], ["messaging", "Messaging conversations", false], ["complete_registration", "Registrations", false],
   ["add_to_cart", "Adds to cart", false], ["initiate_checkout", "Checkouts started", false], ["subscribe", "Subscriptions", false], ["contact", "Contacts", false],
@@ -106,7 +108,7 @@ function metaOf(ws) {
 function metaOut(ws) {
   const m = metaOf(ws);
   return {
-    workspace_id: ws, organization_id: orgOf(ws).id, platform: "meta_ads", configured: META_DEMO, missing_settings: META_DEMO ? [] : ["META_APP_ID", "META_APP_SECRET", "META_CONFIG_ID"],
+    workspace_id: ws, organization_id: orgOf(ws).id, platform: "meta_ads", configured: META_CONFIGURED, missing_settings: META_CONFIGURED ? [] : ["META_APP_ID", "META_APP_SECRET", "META_CONFIG_ID"],
     can_manage: CAPS.manage.includes(DEMO_ROLE), status: m.status, google_email: null, connected_at: m.connected_at, accounts_refreshed_at: m.connected_at, last_error: null,
     default_history_months: 6, max_daily_history_months: 37, max_history_months: 37,
     logins: m.status === "not_connected" ? [] : [{ id: "meta-login", google_email: "Sam Rivera (1029384756)", status: m.status, connected_at: m.connected_at, accounts_refreshed_at: m.connected_at, last_error: null, can_manage: true, expires_at: addDays(iso(today), 48) + "T09:00:00Z" }],
@@ -1405,6 +1407,12 @@ createServer(async (req, res) => {
       const product = url.searchParams.get("product");
       state.webConnected = { ...(state.webConnected ?? {}), [ws]: true };
       return redirect(res, `/app/workspace/?id=${ws}&tab=data&google_web=${product}:connected#${product}`);
+    }
+    if (url.pathname === "/integrations/meta-ads/connect") {
+      const ws = url.searchParams.get("workspace_id");
+      const account = (customer_id, name) => ({ customer_id, name, business_name: null, level: 0, selected: false, history_months: 6, conversion_events: null });
+      metaState[ws] = { status: "connected", connected_at: new Date().toISOString(), accounts: [account("101010101010101", "Northwind Outdoor (Meta)"), account("202020202020202", "Lakeside Cafe")] };
+      return redirect(res, `/app/workspace/?id=${ws}&meta_ads=connected`);
     }
     if (url.pathname === "/integrations/google-ads/connect") {
       const ws = url.searchParams.get("workspace_id");

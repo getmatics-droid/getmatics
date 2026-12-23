@@ -464,7 +464,7 @@ export function SettingsView({
                   </div>
                 )}
                 <p className="xsmall muted" style={{ marginTop: 10 }}>
-                  Change how much history to import with Manage accounts on <Link href={integrationsHref}>Integrations</Link>. Days not imported are shown as missing, never as zero.
+                  Change how much history to import under Manage &gt; Choose accounts on <Link href={integrationsHref}>Integrations</Link>. Days not imported are shown as missing, never as zero.
                 </p>
               </Section>
             </>

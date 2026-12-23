@@ -21,7 +21,7 @@ One Shopify app (made in the Shopify Dev Dashboard) serves every store.
 
 A user connects a store in two ways, both ending on Shopify's approval page:
 
-1. In getmatics: **Integrations > Shopify**, type the store's myshopify.com address
+1. In getmatics: **Integrations > Shopify > Connect**, type the store's myshopify.com address
    (`your-store` or `your-store.myshopify.com`) and press **Connect**. That address
    can differ from the store's name (new stores often get a generated one such as
    `ab12cd-3x.myshopify.com`): find it in Shopify admin under **Settings > Domains**,

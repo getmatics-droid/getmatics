@@ -6,7 +6,7 @@ import { AdConnection, api, GoogleAdsConnection, ShopifyConnection, SyncStatus, 
 import { ago } from "@/lib/format";
 import { handleError, useMe } from "@/lib/session";
 import { AppShell, FullPageLoading, PageHead, Tab, TABS, visibleTabs, workspaceHref } from "@/components/AppShell";
-import { GoogleAdsMark, IconAlert, IconCheckCircle, MetaAdsMark } from "@/components/icons";
+import { GoogleAdsMark, IconAlert, MetaAdsMark } from "@/components/icons";
 import { presetRange, Preset, Range, RangePicker } from "@/components/RangePicker";
 import { AccountFilter, Note } from "@/components/ui";
 import { NeedsConnectionState, ReconnectState, StaleState } from "@/components/states";
@@ -295,7 +295,7 @@ function WorkspacePage() {
     insights: "What's working, what's not and what to do next.",
     campaigns: advLevel.description,
     reports: "Download reports, track progress and share figures with your team or clients.",
-    data: "Connect your business tools to see marketing and performance in one place.",
+    data: "Connect the platforms this workspace uses. Access is read-only: getmatics never changes your ads, store or website.",
     ai: "Ask questions in plain English and get answers from this workspace's data.",
     settings: "Manage your workspace, goals, team and connections.",
   };
@@ -307,7 +307,7 @@ function WorkspacePage() {
   const connPill = pillTabs ? (
     <>
       {conn.status !== "not_connected" && (
-        <a className="conn-pill" href={workspaceHref(workspace.id, "data")} title={pillTitle}>
+        <a className="conn-pill" href={`${workspaceHref(workspace.id, "data")}#google-ads`} title={pillTitle}>
           <GoogleAdsMark />
           Google Ads · {pillState(conn)}
         </a>
@@ -369,11 +369,11 @@ function WorkspacePage() {
     ) : null;
 
   const message = returned ? RETURN_MESSAGES[returned] : undefined;
-  const returnedNote = message ? (
-    <Note tone={message.error ? "bad" : "good"} icon={message.error ? <IconAlert /> : <IconCheckCircle />} title={message.error ? message.title : "Google Ads reconnected"}>
-      {message.error ? message.text : "Data refreshes on the next sync."}
-    </Note>
-  ) : null;
+  const googleReturned = message && {
+    error: message.error,
+    title: message.error ? message.title : "Google Ads reconnected",
+    text: message.error ? message.text : "Data refreshes on the next sync.",
+  };
 
   return (
     <AppShell me={me} workspace={ws} tab={tab} attention={{ data: needsAttention }} wide sub={{ level, available }}>
@@ -444,7 +444,7 @@ function WorkspacePage() {
           setConn={setConn}
           reloadStatus={loadStatus}
           head={head}
-          returnedNote={returnedNote}
+          googleReturned={googleReturned}
           isAdmin={workspace.role === "owner" || workspace.role === "admin"}
           shop={shop}
           setShop={setShop}

@@ -56,7 +56,7 @@ Optional: `META_API_VERSION` (default `v25.0`) and `META_SCOPES`
 
 ## 3. Connect
 
-Integrations > **Meta Ads connection** > **Connect with Facebook**. Pick the business
+Integrations > **Meta Ads** > **Connect**. Pick the business
 portfolio and ad accounts in Meta's window, then choose which accounts to import and
 how much history (up to 37 months). Per ad account, "What counts as a conversion" sets
 the events used for Conversions, cost per conversion and ROAS (default purchases and
