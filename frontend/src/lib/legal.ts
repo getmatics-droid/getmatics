@@ -19,7 +19,7 @@ export const LEGAL = {
   // Public contact address for support, privacy and deletion requests.
   email: "getmatics@gmail.com",
   // Country or state whose laws govern the Terms, e.g. "Pakistan" or "Delaware, USA".
-  jurisdiction: "Pakistan",
+  jurisdiction: "the State of Florida, USA",
   // Date these texts take effect (update when they change).
   effective: "23 December 2026",
 };
