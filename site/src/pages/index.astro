@@ -72,11 +72,11 @@ const tabs: Tab[] = [
   },
   {
     id: "reports", name: "Profit & reports", sub: "Cost and contribution", title: "Profit & reporting",
-    kpis: [["Net sales", "$48,293", "24.8%", "up"], ["Product cost", "$18,400", "38.1% of sales", "flat"], ["Ad spend", "$11,709", "6.2%", "down"], ["Contribution", "$14,284", "29.6% margin", "flat"]],
+    kpis: [["Net sales", "$48,293", "24.8%", "up"], ["Product cost", "$18,400", "38.1% of sales", "flat"], ["Ad spend", "$11,709", "6.2%", "down"], ["Contribution", "$18,184", "37.7% margin", "flat"]],
     chart: { name: "Contribution profit trend", vals: [22, 30, 28, 36, 31, 44, 47, 42, 52, 56, 53, 64] },
-    side: { name: "Revenue allocation", donut: [["#075cf3", 38, "Product cost"], ["#7c5cff", 24, "Advertising"], ["#1fb39a", 30, "Contribution"], ["#f0a530", 8, "Other costs"]] },
-    table: [["Item", "Amount", "Share", "Type"], ["Net sales", "$48,293", "100%", "Revenue"], ["Product cost", "$18,400", "38.1%", "Cost"], ["Contribution", "$14,284", "29.6%", "Profit"]],
-    sum: { k: "Profit & reporting · Last 30 days", t: "Revenue alone is not the result.", p: "Product cost from Shopify and ad spend come off the top. Contribution is what is left before fixed costs and tax.", big: ["Contribution margin", "29.6%", "$14,284 after product and ad costs"], ev: [["Product cost", "$18,400"], ["Ad spend", "$11,709"]] },
+    side: { name: "Revenue allocation", donut: [["#075cf3", 38, "Product cost"], ["#7c5cff", 24, "Advertising"], ["#1fb39a", 38, "Contribution"]] },
+    table: [["Item", "Amount", "Share", "Type"], ["Net sales", "$48,293", "100%", "Revenue"], ["Product cost", "$18,400", "38.1%", "Cost"], ["Contribution", "$18,184", "37.7%", "Profit"]],
+    sum: { k: "Profit & reporting · Last 30 days", t: "Revenue alone is not the result.", p: "Product cost from Shopify and ad spend come off the top. Contribution is what is left before fixed costs and tax.", big: ["Contribution margin", "37.7%", "$18,184 after product and ad costs"], ev: [["Product cost", "$18,400"], ["Ad spend", "$11,709"]] },
   },
 ];
 
@@ -342,12 +342,12 @@ const cursor = `<svg class="dm-cursor" viewBox="0 0 22 22" aria-hidden="true"><p
           </article>
           <article class="gm-q__tile">
             <h3 class="gm-q__ask">What profit is left after ads?</h3>
-            <div class="gm-q__ans" role="img" aria-label="Answer: 14,284 dollars contribution, a 29.6 percent margin after product cost and ad spend">
+            <div class="gm-q__ans" role="img" aria-label="Answer: 18,184 dollars contribution, a 37.7 percent margin after product cost and ad spend">
               <span class="gm-q__src"><img src="/icon.svg" alt="" />Sales, costs and ads</span>
-              <div class="gm-ratio"><i style="width:38%"></i><i style="width:24%;background:#7c5cff"></i><i style="width:30%"></i></div>
+              <div class="gm-ratio"><i style="width:38%"></i><i style="width:24%;background:#7c5cff"></i><i style="width:38%"></i></div>
               <div class="gm-row"><span>Product cost</span><b>$18,400</b></div>
               <div class="gm-row"><span>Ad spend</span><b>$11,709</b></div>
-              <p><b>$14,284</b> left, a 29.6% margin.</p>
+              <p><b>$18,184</b> left, a 37.7% margin.</p>
             </div>
           </article>
           <article class="gm-q__tile gm-q__tile--low">
@@ -486,22 +486,28 @@ const cursor = `<svg class="dm-cursor" viewBox="0 0 22 22" aria-hidden="true"><p
       </div>
     </section>
 
-    <!-- COUNTED ONCE -->
+    <!-- REAL MONEY: what is left after product cost and ads, then what to fix. The sample sums must add up. -->
     <section class="section" id="truth" aria-labelledby="truth-h">
       <div class="wrap">
         <div class="split">
           <div>
-            <h2 id="truth-h">Every sale, counted once</h2>
-            <p class="t-lead">Each ad platform claims its own share of the same sale. getmatics keeps those claims separate and uses the orders your store recorded as the real total.</p>
-            <p style="color:var(--muted)">So the return you see is store revenue divided by all ad spend, not every platform adding up its own credit.</p>
+            <h2 id="truth-h">Know if you’re really making money, and what to fix this week</h2>
+            <p class="t-lead">Ad platforms report the sales they claim. getmatics starts with the sales your store recorded, then takes off product cost and ad spend to show what is left.</p>
+            <p style="color:var(--muted)">You also see which problems to fix first and how much ad spend each one involves. Estimated profit doesn’t include shipping, payment fees or other costs.</p>
           </div>
-          <div class="gm-attr" role="img" aria-label="Example: 11,720 dollars of Google Ads spend claims 41 purchases; the store recorded 52 orders worth 48,293 dollars, so getmatics shows 4.12 dollars of store sales per ad dollar">
-            <div class="gm-attr__row"><span><img src="/assets/icons/google-ads.svg" alt="" />Google Ads <em>ad spend this month</em></span><b>$11,720</b></div>
-            <div class="gm-attr__row"><span><img src="/assets/icons/google-ads.svg" alt="" />Google Ads <em>purchases it claims</em></span><b>41</b></div>
-            <div class="gm-attr__row"><span><img src="/assets/icons/meta.svg" alt="" />Meta Ads <em>coming soon</em></span><b>—</b></div>
-            <div class="gm-attr__row"><span><img src="/assets/icons/shopify.svg" alt="" />Shopify <em>orders recorded</em></span><b>52</b></div>
-            <div class="gm-attr__row"><span><img src="/assets/icons/shopify.svg" alt="" />Shopify <em>revenue from those orders</em></span><b>$48,293</b></div>
-            <div class="gm-attr__row gm-attr__row--total"><span><img src="/icon.svg" alt="" />getmatics <em>store sales per ad dollar</em></span><b>$4.12</b></div>
+          <div class="gm-attr" role="img" aria-label="Example for the last 7 days: 11,268 dollars of Shopify net sales, minus 4,293 dollars of product cost and 2,732 dollars of ad spend, leaves 4,243 dollars of estimated profit. To fix this week: the search “cheap tents” spent 210 dollars with no purchases, a product spent 96 dollars on clicks with no purchases, and the Brand search campaign meets its target but is capped by its budget.">
+            <div class="gm-attr__row"><span><img src="/assets/icons/shopify.svg" alt="" />Net sales <em>last 7 days</em></span><b>$11,268</b></div>
+            <div class="gm-attr__row"><span><img src="/assets/icons/shopify.svg" alt="" />Product cost</span><b>−$4,293</b></div>
+            <div class="gm-attr__row"><span><img src="/assets/icons/google-ads.svg" alt="" />Ad spend</span><b>−$2,732</b></div>
+            <div class="gm-attr__row gm-attr__row--total"><span><img src="/icon.svg" alt="" />Estimated profit</span><b>$4,243</b></div>
+            <div class="gm-fix">
+              <h3>Fix this week</h3>
+              <ol>
+                <li><span><b>Block the search “cheap tents”</b><small>Clicks, but no purchases</small></span><em>$210 spent</em></li>
+                <li><span><b>Check price and stock on Rain poncho</b><small>Clicks, but no purchases</small></span><em>$96 spent</em></li>
+                <li><span><b>Raise the Brand search budget</b><small>Meets its target, but the budget caps it</small></span><em>Room to grow</em></li>
+              </ol>
+            </div>
           </div>
         </div>
       </div>
