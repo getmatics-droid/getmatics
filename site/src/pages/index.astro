@@ -39,7 +39,7 @@ const icons: Record<string, string> = {
 const navName: Record<string, string> = { overview: "Overview", marketing: "Marketing", organic: "Organic", reports: "Reports" };
 
 type Tab = {
-  id: string; name: string; sub: string; title: string; soon?: boolean;
+  id: string; name: string; sub: string; title: string;
   kpis: string[][]; chart: { name: string; vals: number[] };
   side: { name: string; bars?: [string, string, number][]; donut?: [string, number, string][] };
   table: string[][];
@@ -63,12 +63,12 @@ const tabs: Tab[] = [
     sum: { k: "Marketing · Last 30 days", t: "$3,473 spent with no conversions.", p: "One display campaign took 8% of spend and recorded nothing. Shopping for tents returns well below the account average.", big: ["Spend at issue", "$3,473", "across 2 campaigns"], ev: [["Display, prospecting", "$3,473"], ["Shopping, tents ROAS", "0.22×"]] },
   },
   {
-    id: "organic", name: "Organic growth", sub: "Search and website", title: "Organic growth", soon: true,
+    id: "organic", name: "Organic growth", sub: "Search and website", title: "Organic growth",
     kpis: [["Organic clicks", "18,420", "12.4%", "up"], ["Impressions", "412K", "8.0%", "up"], ["Avg. position", "14.2", "1.3", "up"], ["Sessions", "9,870", "4.1%", "up"]],
     chart: { name: "Organic clicks by day", vals: [40, 44, 43, 46, 48, 47, 52, 50, 55, 53, 58, 57, 60, 59, 63, 62, 66, 64, 68, 70, 69, 73, 71, 75, 78, 77, 80] },
     side: { name: "Top search queries", bars: [["2 person tent", "2,140", 90], ["lightweight tent", "1,610", 68], ["down vest men", "1,180", 50], ["camp mug", "640", 27]] },
-    table: [["Page", "Clicks", "Position", "Sales"], ["/tents", "6,210", "6.4", "$8,120"], ["/vests", "3,880", "9.1", "$3,540"], ["/blog/packing-list", "2,940", "4.2", "$610"]],
-    sum: { k: "Organic growth · Preview", t: "Search brings buyers you don’t pay for.", p: "With Search Console and GA4 connected, getmatics will show which pages and queries lead to sales, next to your paid traffic.", big: ["Organic share of sales", "29%", "sample data"], ev: [["Organic clicks", "18,420"], ["Sales from organic", "$14,013"]] },
+    table: [["Page", "Clicks", "Impressions", "Position"], ["/tents", "6,210", "118K", "6.4"], ["/vests", "3,880", "96K", "9.1"], ["/blog/packing-list", "2,940", "51K", "4.2"]],
+    sum: { k: "Organic growth · Last 30 days", t: "Search brings buyers you don’t pay for.", p: "Organic clicks rose 12.4%. Search Console shows the queries and pages behind them, and GA4 shows what those visitors did on your site, next to your paid traffic.", big: ["Organic clicks", "18,420", "up 12.4% on the previous period"], ev: [["Top query", "2 person tent"], ["Sessions", "9,870"]] },
   },
   {
     id: "reports", name: "Profit & reports", sub: "Cost and contribution", title: "Profit & reporting",
@@ -83,10 +83,10 @@ const tabs: Tab[] = [
 
 const faq = [
   { q: "What does getmatics do?", a: "It brings your sales, advertising, organic search and cost data into one workspace, checks it every day for what changed and what is wasting money, and answers questions about it in plain English, in the app, in ChatGPT or in Claude." },
-  { q: "Which platforms can I connect?", a: "Google Ads and Shopify are live today. Meta Ads, Google Analytics 4 and Google Search Console are being built now, and more sources follow." },
+  { q: "Which platforms can I connect?", a: "Google Ads, Meta Ads (Facebook and Instagram), Shopify, Google Analytics 4 and Google Search Console. Some connections open to new accounts in stages while the platforms finish their access reviews. If one isn’t available to you yet, write to support." },
   { q: "Can I use getmatics inside ChatGPT or Claude?", a: "Yes, both. In Claude, add getmatics as a custom connector. In ChatGPT, add it as a custom MCP server, on plans that allow it. Sign in, pick a workspace, and the assistant answers from your own synced numbers. Gemini is planned." },
   { q: "Will getmatics change my campaigns or store?", a: "No. It only reads your data. You review the evidence and make any change yourself." },
-  { q: "How fresh is the data?", a: "Numbers refresh every 6 hours and full reports run once a day. You choose how much history to import, from 6 months up to 4 years." },
+  { q: "How fresh is the data?", a: "Shopify orders come in every 30 minutes, and the other platforms refresh every 6 hours. You choose how much history to import: up to 4 years from Google Ads, Shopify and GA4, 37 months from Meta Ads and 16 months from Search Console." },
   { q: "Can agencies use getmatics for client reporting?", a: "Yes. Each client gets its own workspace, one overview shows which clients need attention, and clients can be invited as viewers." },
 ];
 const faqLd = {
@@ -103,12 +103,15 @@ const compare = [
 ];
 const compareCols = [["ads", "Google Ads", "/assets/icons/google-ads.svg"], ["shop", "Shopify", "/assets/icons/shopify.svg"], ["gm", "Joined in getmatics", "/icon.svg"]] as const;
 
+// the line from a source to the middle; "from" starts it beside the label instead of behind it
+const hubLine = ({ x, y, from = [x, y] }: { x: number; y: number; from?: number[] }) => `M${from[0]} ${from[1] * 0.82} L50 41`;
+// what each integration imports, checked against backend/src/getmatics/integrations
 const sources = [
-  { id: "google-ads", name: "Google Ads", x: 50, y: 12, live: true, note: "Campaigns, keywords, search terms and products, refreshed every 6 hours." },
-  { id: "shopify", name: "Shopify", x: 88, y: 34, live: true, note: "Orders, refunds, products and cost per item from your store." },
-  { id: "meta", name: "Meta Ads", x: 76, y: 86, live: false, note: "Facebook and Instagram campaigns. Being built now." },
-  { id: "google-analytics", name: "GA4", x: 24, y: 86, live: false, note: "Website sessions and conversions. Being built now." },
-  { id: "google-search-console", name: "Search Console", x: 12, y: 34, live: false, note: "Organic queries, clicks and positions. Being built now." },
+  { id: "google-ads", name: "Google Ads", kind: "Ads", x: 50, y: 12, from: [50, 23], note: "Campaigns, keywords, search terms and products, with up to 4 years of history." },
+  { id: "shopify", name: "Shopify", kind: "Sales", x: 88, y: 34, from: [80, 37.4], note: "Orders, refunds, products and cost per item. New orders come in every 30 minutes." },
+  { id: "meta", name: "Meta Ads", kind: "Ads", x: 76, y: 86, note: "Facebook and Instagram campaigns, ad sets and ads, with up to 37 months of history." },
+  { id: "google-analytics", name: "GA4", kind: "Website", x: 24, y: 86, note: "Website sessions, channels, landing pages and key events." },
+  { id: "google-search-console", name: "Search Console", kind: "Search", x: 12, y: 34, from: [20.5, 37.6], note: "Organic queries, clicks and positions, with up to 16 months of history." },
 ];
 // the two assistants of the AI section, with sample answers that match the rest of the page
 type Conv = { q: string; tool: string; text: string; rows: [string, string][] };
@@ -278,7 +281,7 @@ const cursor = `<svg class="dm-cursor" viewBox="0 0 22 22" aria-hidden="true"><p
             {tabs.map((t, i) => (
               <button class="ws-tab dm-hit" type="button" role="tab" id={`wst-${t.id}`} aria-controls={`wsp-${t.id}`} aria-selected={i === 0 ? "true" : "false"} tabindex={i === 0 ? 0 : -1}>
                 <span class="ws-tab__ico"><svg viewBox="0 0 24 24" aria-hidden="true" set:html={icons[t.id]} /></span>
-                <span><b>{t.name}{t.soon && <small>Soon</small>}</b><span>{t.sub}</span></span>
+                <span><b>{t.name}</b><span>{t.sub}</span></span>
               </button>
             ))}
           </div>
@@ -300,7 +303,7 @@ const cursor = `<svg class="dm-cursor" viewBox="0 0 22 22" aria-hidden="true"><p
                       <div class="app__main" aria-hidden="true">
                         <div class="app__top">
                           <div><div class="app__crumb">Northwind Outdoor</div><p class="app__title">{t.title}</p></div>
-                          <div class="app__pills">{t.soon ? <span class="preview">Preview · coming soon</span> : <span class="pill">Last 30 days</span>}</div>
+                          <div class="app__pills"><span class="pill">Last 30 days</span></div>
                         </div>
                         <div class="kpis">
                           {t.kpis.map(([l, v, d, dir]) => <div class="kpi"><div class="kpi__l">{l}</div><div class="kpi__v">{v}</div><div class={`kpi__d ${dir}`}>{d}</div></div>)}
@@ -327,7 +330,7 @@ const cursor = `<svg class="dm-cursor" viewBox="0 0 22 22" aria-hidden="true"><p
                   </div>
                 )}
                 <aside class="sum" aria-label={`${t.name} summary`}>
-                  <div class="sum__h"><i>✦</i>Intelligence summary<small>{t.soon ? "Preview" : "Sample"}</small></div>
+                  <div class="sum__h"><i>✦</i>Intelligence summary<small>Sample</small></div>
                   <div class="sum__k">{t.sum.k}</div>
                   <p class="sum__t">{t.sum.t}</p>
                   <p class="sum__p">{t.sum.p}</p>
@@ -340,7 +343,7 @@ const cursor = `<svg class="dm-cursor" viewBox="0 0 22 22" aria-hidden="true"><p
           })}
           <Fragment set:html={cursor} /><Fragment set:html={pause} />
         </div>
-        <p class="ws-note">Sample data from the Northwind Outdoor demo workspace. Organic growth is a preview until GA4 and Search Console are connected.</p>
+        <p class="ws-note">Sample data from the Northwind Outdoor demo workspace.</p>
       </div>
     </section>
 
@@ -470,8 +473,8 @@ const cursor = `<svg class="dm-cursor" viewBox="0 0 22 22" aria-hidden="true"><p
             <h2 id="connect-h">Connect your data once. getmatics does the rest.</h2>
             <p class="cx__lead">Sign in to each platform with one click. History imports in the background and every source lands in the same workspace.</p>
             <ol class="cx__steps">
-              <li class="cx__step is-on" data-step><span>1</span><b>Connect</b><p>Google Ads and Shopify today. Meta Ads, GA4 and Search Console are being built now.</p></li>
-              <li class="cx__step" data-step><span>2</span><b>Analyze</b><p>6 months of history on day one, then a refresh every 6 hours.</p></li>
+              <li class="cx__step is-on" data-step><span>1</span><b>Connect</b><p>Google Ads, Meta Ads, Shopify, GA4 and Search Console. Start with one and add the rest when you like.</p></li>
+              <li class="cx__step" data-step><span>2</span><b>Analyze</b><p>You choose how much history to import. After that, new data comes in through the day.</p></li>
               <li class="cx__step" data-step><span>3</span><b>Decide</b><p>Each insight shows the numbers behind it. You make the change yourself.</p></li>
             </ol>
           </div>
@@ -480,27 +483,26 @@ const cursor = `<svg class="dm-cursor" viewBox="0 0 22 22" aria-hidden="true"><p
             <svg class="hub__lines" viewBox="0 0 100 82" preserveAspectRatio="none" aria-hidden="true">
               <ellipse class="hub__ring" cx="50" cy="41" rx="20" ry="16.4" vector-effect="non-scaling-stroke" />
               <ellipse class="hub__ring" cx="50" cy="41" rx="36" ry="29.5" vector-effect="non-scaling-stroke" />
-              {sources.map((s) => <path class={`hub__line${s.live ? "" : " is-soon"}`} d={`M${s.x} ${s.y * 0.82} L50 41`} vector-effect="non-scaling-stroke" />)}
-              {sources.filter((s) => s.live).map((s) => <path class="hub__flow" d={`M${s.x} ${s.y * 0.82} L50 41`} pathLength="200" vector-effect="non-scaling-stroke" />)}
-              {sources.filter((s) => s.live).map((s) => <path class="hub__flow hub__flow--2" d={`M${s.x} ${s.y * 0.82} L50 41`} pathLength="200" vector-effect="non-scaling-stroke" />)}
+              {sources.map((s) => <path class="hub__line" d={hubLine(s)} vector-effect="non-scaling-stroke" />)}
+              {sources.map((s, i) => <path class="hub__flow" style={`animation-delay:${i * -0.5}s`} d={hubLine(s)} pathLength="200" vector-effect="non-scaling-stroke" />)}
             </svg>
             <div class="hub__core"><div><img src="/icon.svg" alt="" /><b>getmatics</b></div></div>
             {sources.map((s, i) => (
-              <button class={`hub__node dm-hit${s.live ? "" : " is-soon"}${i === 0 ? " is-on" : ""}`} type="button" style={`left:${s.x}%;top:${s.y}%`} data-node data-note={s.note} data-name={s.name} data-icon={s.id} data-live={s.live ? "1" : "0"} aria-label={`${s.name}, ${s.live ? "live" : "coming soon"}`}>
+              <button class={`hub__node dm-hit${i === 0 ? " is-on" : ""}`} type="button" style={`left:${s.x}%;top:${s.y}%`} data-node data-note={s.note} data-name={s.name} data-icon={s.id} data-kind={s.kind} aria-label={`${s.name}, ${s.kind.toLowerCase()} data`}>
                 <span class="hub__tile"><img src={`/assets/icons/${s.id}.svg`} alt="" /></span>
                 <b>{s.name}</b>
-                <em>{s.live ? "Live" : "Soon"}</em>
+                <em>{s.kind}</em>
               </button>
             ))}
           </div>
-            <div class="hub__card" aria-live="polite"><img src="/assets/icons/google-ads.svg" alt="" data-card-icon /><div><b data-card-name>Google Ads · Live</b><span data-card-note>{sources[0].note}</span></div></div>
+            <div class="hub__card" aria-live="polite"><img src="/assets/icons/google-ads.svg" alt="" data-card-icon /><div><b data-card-name>Google Ads · Ads data</b><span data-card-note>{sources[0].note}</span></div></div>
           </div>
           <Fragment set:html={cursor} /><Fragment set:html={pause} />
         </div>
         <div class="facts">
-          <div><b>2</b><span>sources live today, 3 more being built</span></div>
-          <div><b>6 hours</b><span>between data refreshes</span></div>
-          <div><b>4 years</b><span>of history you can import</span></div>
+          <div><b>5</b><span>platforms in one workspace</span></div>
+          <div><b>6 hours</b><span>or less between data refreshes</span></div>
+          <div><b>4 years</b><span>of history, where the platform keeps it</span></div>
           <div><b>0</b><span>changes made to your accounts</span></div>
         </div>
       </div>
@@ -576,7 +578,7 @@ const cursor = `<svg class="dm-cursor" viewBox="0 0 22 22" aria-hidden="true"><p
                 <div class="ag__row dm-hit" data-s="bad" data-open><span class="ag__av" style="background:#c03a44">B</span><span><b>Bloom &amp; Co. Florist</b><small>Google Ads</small></span><span class="ag__st ag__st--bad">Needs attention</span><span class="ag__sp">$4.2k</span></div>
                 <div class="ag__row" data-s="ok"><span class="ag__av" style="background:#1fb39a">P</span><span><b>Peak Coffee Roasters</b><small>Google Ads · Shopify</small></span><span class="ag__st ag__st--ok">On track</span><span class="ag__sp">$2.9k</span></div>
                 <div class="ag__row" data-s="bad"><span class="ag__av" style="background:#f0a530">H</span><span><b>Harbor Dental</b><small>Google Ads</small></span><span class="ag__st ag__st--warn">Over budget pace</span><span class="ag__sp">$6.8k</span></div>
-                <div class="ag__row" data-s="ok"><span class="ag__av" style="background:#7c5cff">L</span><span><b>Lumen Skincare</b><small>Shopify</small></span><span class="ag__st ag__st--ok">On track</span><span class="ag__sp">$3.1k</span></div>
+                <div class="ag__row" data-s="ok"><span class="ag__av" style="background:#7c5cff">L</span><span><b>Lumen Skincare</b><small>Meta Ads · Shopify</small></span><span class="ag__st ag__st--ok">On track</span><span class="ag__sp">$3.1k</span></div>
               </div>
               <div class="ag__detail" data-detail aria-hidden="true"><b>Bloom &amp; Co. Florist:</b> conversions down 34% this week. “Same day delivery” lost its top position after a bid cap change on Monday.</div>
             </div>

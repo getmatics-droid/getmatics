@@ -130,7 +130,7 @@ if (cx) {
   const show = (n) => {
     nodes.forEach((x) => x.classList.toggle("is-on", x === n));
     cx.querySelector("[data-card-icon]").src = `/assets/icons/${n.dataset.icon}.svg`;
-    cx.querySelector("[data-card-name]").textContent = `${n.dataset.name} · ${n.dataset.live === "1" ? "Live" : "Coming soon"}`;
+    cx.querySelector("[data-card-name]").textContent = `${n.dataset.name} · ${n.dataset.kind} data`;
     cx.querySelector("[data-card-note]").textContent = n.dataset.note;
   };
   demo(cx, async ({ click, wait }) => {

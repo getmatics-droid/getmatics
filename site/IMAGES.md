@@ -26,8 +26,7 @@ summary on the right stays. Save the file in `site/public/images/`, commit it an
 | Profit & reports | `workspace-reports.webp` | about 2000 × 1500 px |
 
 `.png` and `.jpg` also work. Use the sample workspace or made-up data, with no real client names,
-emails or account IDs, and crop to the app without the browser bar. Don't show Meta Ads, GA4 or
-Search Console as connected until they are live.
+emails or account IDs, and crop to the app without the browser bar.
 
 ## Link preview
 
