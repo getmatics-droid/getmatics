@@ -149,7 +149,7 @@ const cursor = `<svg class="dm-cursor" viewBox="0 0 22 22" aria-hidden="true"><p
   <header class="nav nav--centre">
     <div class="wrap nav__bar">
       <a class="skip-link" href="#top">Skip to content</a>
-      <a class="nav__logo gm-logo" href="#top"><img src="/icon.svg" alt="" width="28" height="28" />getmatics</a>
+      <a class="nav__logo gm-logo" href="#top"><img src="/logo.svg" alt="getmatics" width="146" height="26" /></a>
       <nav class="nav__links" aria-label="Main">
         <div class="nav__item"><a class="nav__link" href="#workspace">Product</a></div>
         <div class="nav__item"><a class="nav__link" href="#connect">Integrations</a></div>
@@ -182,7 +182,7 @@ const cursor = `<svg class="dm-cursor" viewBox="0 0 22 22" aria-hidden="true"><p
         <div class="hx__stage dm" data-demo="hero" role="img" aria-label="The getmatics dashboard: the Overview leads with 18,184 dollars of estimated profit, then 48,293 dollars of net sales, 11,709 dollars of ad spend and the top fix, a display campaign that spent 3,473 dollars with no conversions. The date range changes, the trend switches to ad spend, and a business question gets an answer. Sample data.">
           <div class="ov" aria-hidden="true">
             <aside class="ov__side">
-              <div class="ov__brand"><img src="/icon.svg" alt="" />getmatics<span class="ov__collapse"></span></div>
+              <div class="ov__brand"><img src="/logo.svg" alt="getmatics" /><span class="ov__collapse"></span></div>
               <div class="ov__ws"><span class="ov__av">NO</span><span><b>Northwind Outdoor</b><small>Business · Owner</small></span><span class="ov__chev">⌃⌄</span></div>
               <span class="ov__label">Analyse</span>
               <span class="ov__nav is-on"><svg viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5" rx="1" /><rect x="9" y="2" width="5" height="5" rx="1" /><rect x="2" y="9" width="5" height="5" rx="1" /><rect x="9" y="9" width="5" height="5" rx="1" /></svg>Overview</span>
@@ -296,7 +296,7 @@ const cursor = `<svg class="dm-cursor" viewBox="0 0 22 22" aria-hidden="true"><p
                   <div class="app" role="img" aria-label={`The getmatics ${t.name} view with sample data`}>
                     <div class="app__body">
                       <div class="app__side" aria-hidden="true">
-                        <div class="app__brand"><img src="/icon.svg" alt="" />getmatics</div>
+                        <div class="app__brand"><img src="/logo.svg" alt="getmatics" /></div>
                         <span class="app__label">Workspace</span>
                         {tabs.map((o) => <span class={`app__nav${o.id === t.id ? " is-on" : ""}`}><svg viewBox="0 0 24 24" set:html={icons[o.id]} />{navName[o.id]}</span>)}
                       </div>
@@ -486,7 +486,7 @@ const cursor = `<svg class="dm-cursor" viewBox="0 0 22 22" aria-hidden="true"><p
               {sources.map((s) => <path class="hub__line" d={hubLine(s)} vector-effect="non-scaling-stroke" />)}
               {sources.map((s, i) => <path class="hub__flow" style={`animation-delay:${i * -0.5}s`} d={hubLine(s)} pathLength="200" vector-effect="non-scaling-stroke" />)}
             </svg>
-            <div class="hub__core"><div><img src="/icon.svg" alt="" /><b>getmatics</b></div></div>
+            <div class="hub__core"><img src="/logo.svg" alt="getmatics" /></div>
             {sources.map((s, i) => (
               <button class={`hub__node dm-hit${i === 0 ? " is-on" : ""}`} type="button" style={`left:${s.x}%;top:${s.y}%`} data-node data-note={s.note} data-name={s.name} data-icon={s.id} data-kind={s.kind} aria-label={`${s.name}, ${s.kind.toLowerCase()} data`}>
                 <span class="hub__tile"><img src={`/assets/icons/${s.id}.svg`} alt="" /></span>
@@ -625,7 +625,7 @@ const cursor = `<svg class="dm-cursor" viewBox="0 0 22 22" aria-hidden="true"><p
       <div class="closing__links">
         <div class="grid">
           <div class="span-4 stack-4">
-            <a class="nav__logo gm-logo" href="#top"><img src="/icon.svg" alt="" width="28" height="28" />getmatics</a>
+            <a class="nav__logo gm-logo" href="#top"><img src="/logo.svg" alt="getmatics" width="146" height="26" /></a>
             <p class="footer__lede">AI analytics for your online business, in the app, in ChatGPT and in Claude.</p>
           </div>
           <div class="span-2 start-7 footer__col"><h3>Product</h3><ul><li><a href="#workspace">Workspace</a></li><li><a href="#signals">Insights</a></li><li><a href="#connect">Integrations</a></li></ul></div>
