@@ -486,22 +486,28 @@ const cursor = `<svg class="dm-cursor" viewBox="0 0 22 22" aria-hidden="true"><p
       </div>
     </section>
 
-    <!-- COUNTED ONCE -->
+    <!-- REAL MONEY: what is left after product cost and ads, then what to fix. The sample sums must add up. -->
     <section class="section" id="truth" aria-labelledby="truth-h">
       <div class="wrap">
         <div class="split">
           <div>
-            <h2 id="truth-h">Every sale, counted once</h2>
-            <p class="t-lead">Each ad platform claims its own share of the same sale. getmatics keeps those claims separate and uses the orders your store recorded as the real total.</p>
-            <p style="color:var(--muted)">So the return you see is store revenue divided by all ad spend, not every platform adding up its own credit.</p>
+            <h2 id="truth-h">Know if you’re really making money, and what to fix this week</h2>
+            <p class="t-lead">Ad platforms report the sales they claim. getmatics starts with the sales your store recorded, then takes off product cost and ad spend to show what is left.</p>
+            <p style="color:var(--muted)">You also see which problems to fix first and how much ad spend each one involves. Estimated profit doesn’t include shipping, payment fees or other costs.</p>
           </div>
-          <div class="gm-attr" role="img" aria-label="Example: 11,720 dollars of Google Ads spend claims 41 purchases; the store recorded 52 orders worth 48,293 dollars, so getmatics shows 4.12 dollars of store sales per ad dollar">
-            <div class="gm-attr__row"><span><img src="/assets/icons/google-ads.svg" alt="" />Google Ads <em>ad spend this month</em></span><b>$11,720</b></div>
-            <div class="gm-attr__row"><span><img src="/assets/icons/google-ads.svg" alt="" />Google Ads <em>purchases it claims</em></span><b>41</b></div>
-            <div class="gm-attr__row"><span><img src="/assets/icons/meta.svg" alt="" />Meta Ads <em>coming soon</em></span><b>—</b></div>
-            <div class="gm-attr__row"><span><img src="/assets/icons/shopify.svg" alt="" />Shopify <em>orders recorded</em></span><b>52</b></div>
-            <div class="gm-attr__row"><span><img src="/assets/icons/shopify.svg" alt="" />Shopify <em>revenue from those orders</em></span><b>$48,293</b></div>
-            <div class="gm-attr__row gm-attr__row--total"><span><img src="/icon.svg" alt="" />getmatics <em>store sales per ad dollar</em></span><b>$4.12</b></div>
+          <div class="gm-attr" role="img" aria-label="Example for the last 7 days: 11,268 dollars of Shopify net sales, minus 4,293 dollars of product cost and 2,732 dollars of ad spend, leaves 4,243 dollars of estimated profit. To fix this week: the search “cheap tents” spent 210 dollars with no purchases, a product spent 96 dollars on clicks with no purchases, and the Brand search campaign meets its target but is capped by its budget.">
+            <div class="gm-attr__row"><span><img src="/assets/icons/shopify.svg" alt="" />Net sales <em>last 7 days</em></span><b>$11,268</b></div>
+            <div class="gm-attr__row"><span><img src="/assets/icons/shopify.svg" alt="" />Product cost</span><b>−$4,293</b></div>
+            <div class="gm-attr__row"><span><img src="/assets/icons/google-ads.svg" alt="" />Ad spend</span><b>−$2,732</b></div>
+            <div class="gm-attr__row gm-attr__row--total"><span><img src="/icon.svg" alt="" />Estimated profit</span><b>$4,243</b></div>
+            <div class="gm-fix">
+              <h3>Fix this week</h3>
+              <ol>
+                <li><span><b>Block the search “cheap tents”</b><small>Clicks, but no purchases</small></span><em>$210 spent</em></li>
+                <li><span><b>Check price and stock on Rain poncho</b><small>Clicks, but no purchases</small></span><em>$96 spent</em></li>
+                <li><span><b>Raise the Brand search budget</b><small>Meets its target, but the budget caps it</small></span><em>Room to grow</em></li>
+              </ol>
+            </div>
           </div>
         </div>
       </div>

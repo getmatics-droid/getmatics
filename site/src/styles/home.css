@@ -442,7 +442,7 @@ html main > section.h-hero.hx { position: relative; overflow: hidden; padding: c
 .gpt__in i { width: 30px; height: 30px; border-radius: 50%; background: #111; flex: none; display: grid; place-items: center; }
 .gpt__in i svg { width: 14px; height: 14px; stroke: #fff; fill: none; stroke-width: 2; }
 
-/* ---------- truth table ---------- */
+/* ---------- profit sum and fix list ---------- */
 .gm-attr { display: grid; border-radius: 20px; background: #fff; box-shadow: 0 0 0 1px var(--line), 0 30px 60px -36px rgb(16 26 57 / .35); overflow: hidden; }
 .gm-attr__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 20px 24px; border-top: 1px solid var(--line); }
 .gm-attr__row:first-child { border-top: 0; }
@@ -452,6 +452,16 @@ html main > section.h-hero.hx { position: relative; overflow: hidden; padding: c
 .gm-attr__row b { font: 500 24px/1 var(--font-display); font-variant-numeric: tabular-nums; }
 .gm-attr__row--total { background: #eef4ff; }
 .gm-attr__row--total b { color: var(--accent); }
+.gm-fix { padding: 22px 24px 10px; border-top: 1px solid var(--line); }
+.gm-fix h3 { margin: 0 0 6px; font: 600 17px/1.3 var(--font-display); }
+.gm-fix ol { list-style: none; margin: 0; padding: 0; counter-reset: fix; }
+.gm-fix li { counter-increment: fix; display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 0; }
+.gm-fix li + li { border-top: 1px solid var(--line); }
+.gm-fix li::before { content: counter(fix); width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: #eef4ff; color: var(--accent); font-size: 13px; font-weight: 600; }
+.gm-fix li b { display: block; font-size: 15px; font-weight: 600; line-height: 1.35; }
+.gm-fix li small { color: var(--muted); font-size: 13.5px; }
+.gm-fix li em { font-style: normal; font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 559px) { .gm-attr__row { padding: 16px 18px; } .gm-attr__row b { font-size: 21px; } .gm-fix { padding: 18px 18px 6px; } }
 
 /* ---------- agency mock ---------- */
 .ag { border-radius: 18px; background: #fff; box-shadow: 0 0 0 1px var(--line), 0 50px 100px -50px rgb(16 26 57 / .45); overflow: hidden; font-size: 13px; }
