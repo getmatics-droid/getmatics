@@ -62,7 +62,7 @@ const hero = document.querySelector('[data-demo="hero"]');
 if (hero) demo(hero, async ({ $, $$, click, wait, type }) => {
   const range = $("[data-range]"), menu = $("[data-menu]"), chart = $("[data-chart]");
   const ask = $("[data-ask]"), answer = $("[data-answer]");
-  let ri = 0, metric = "conv";
+  let ri = 0, metric = "sales";
   const trend = () => $$("[data-trend], [data-trend-d]").forEach((el) => { el.textContent = JSON.parse(el.dataset[metric])[ri]; });
   const setRange = (i) => {
     ri = i;
@@ -76,6 +76,7 @@ if (hero) demo(hero, async ({ $, $$, click, wait, type }) => {
     metric = m;
     $$("[data-tab]").forEach((t) => t.classList.toggle("is-on", t.dataset.tab === m));
     chart.classList.toggle("is-spend", m === "spend");
+    $("[data-trend-d]").classList.toggle("is-less", m === "spend");
     trend();
   };
   await click(range); menu.classList.add("is-open"); await wait(500);
@@ -83,7 +84,7 @@ if (hero) demo(hero, async ({ $, $$, click, wait, type }) => {
   await click($('[data-tab="spend"]')); setMetric("spend"); await wait(2200);
   await click(ask); await type(ask, ask.dataset.text); await click($("[data-go]")); answer.classList.add("is-on"); await wait(4200);
   answer.classList.remove("is-on"); ask.textContent = "Ask a business question"; ask.classList.remove("is-typed");
-  await click($('[data-tab="conv"]')); setMetric("conv"); await wait(600);
+  await click($('[data-tab="sales"]')); setMetric("sales"); await wait(600);
   await click(range); menu.classList.add("is-open"); await wait(500);
   await click(menu.querySelector('[data-opt="30"]')); menu.classList.remove("is-open"); setRange(0); await wait(2400);
 });
@@ -141,31 +142,28 @@ if (cx) {
   }, { setup: ({ stop }) => nodes.forEach((n) => n.addEventListener("click", (e) => { if (e.isTrusted) stop(); show(n); })) });
 }
 
-// ChatGPT: a question, the getmatics call, the answer
-const gpt = document.querySelector('[data-demo="gpt"]');
-// the first answer is in place before anything moves (and stays for reduced motion)
-const fillGpt = (root, c) => {
-  root.querySelector('[data-m="q"]').textContent = c.dataset.q;
-  root.querySelector("[data-tool-t]").textContent = c.dataset.tool;
-  root.querySelector('[data-m="a"]').innerHTML = c.innerHTML;
-  root.querySelectorAll(".msg, .tool").forEach((x) => x.classList.add("is-on"));
-  root.querySelector(".tool").classList.add("is-done");
-};
-if (gpt) fillGpt(gpt, gpt.querySelector("template[data-conv]").content.children[0]);
-if (gpt) demo(gpt, async ({ $, click, wait, type }) => {
-  const convs = [...$("template[data-conv]").content.children];
-  const q = $('[data-m="q"]'), tool = $('[data-m="tool"]'), a = $('[data-m="a"]'), input = $("[data-gpt-in]");
-  await wait(3500);
-  for (const c of convs) {
-    [q, tool, a].forEach((x) => x.classList.remove("is-on", "is-done"));
-    await click(input); await type(input, c.dataset.q); await click($("[data-send]"));
-    input.textContent = "Message ChatGPT"; input.classList.remove("is-typed");
-    q.textContent = c.dataset.q; q.classList.add("is-on"); await wait(600);
-    $("[data-tool-t]").textContent = "Reading getmatics…"; tool.classList.add("is-on"); await wait(1400);
-    $("[data-tool-t]").textContent = c.dataset.tool; tool.classList.add("is-done"); await wait(400);
-    a.innerHTML = c.innerHTML; a.classList.add("is-on"); await wait(5200);
-  }
-});
+// ChatGPT and Claude: a question in one, then in the other. The first answers are in the page already
+// (and stay for reduced motion).
+const ai = document.querySelector('[data-demo="ai"]');
+if (ai) {
+  let round = 0;
+  demo(ai, async ({ $$, click, wait, type }) => {
+    if (!round) { await wait(3500); round = 1; }
+    for (const chat of $$("[data-chat]")) {
+      const get = (s) => chat.querySelector(s);
+      const convs = get("template[data-conv]").content.children, c = convs[round % convs.length];
+      const q = get('[data-m="q"]'), tool = get('[data-m="tool"]'), a = get('[data-m="a"]'), input = get("[data-gpt-in]"), label = get("[data-tool-t]");
+      await click(input); await type(input, c.dataset.q); await click(get("[data-send]"));
+      [q, tool, a].forEach((x) => x.classList.remove("is-on", "is-done"));
+      input.textContent = `Message ${chat.dataset.name}`; input.classList.remove("is-typed");
+      q.textContent = c.dataset.q; q.classList.add("is-on"); await wait(600);
+      label.textContent = "Reading getmatics…"; tool.classList.add("is-on"); await wait(1400);
+      label.textContent = c.dataset.tool; tool.classList.add("is-done"); await wait(400);
+      a.innerHTML = c.innerHTML; a.classList.add("is-on"); await wait(3600);
+    }
+    round++;
+  });
+}
 
 // agency: filter to who needs attention, open one
 const ag = document.querySelector('[data-demo="agency"]');
