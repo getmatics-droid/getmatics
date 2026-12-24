@@ -72,11 +72,11 @@ const tabs: Tab[] = [
   },
   {
     id: "reports", name: "Profit & reports", sub: "Cost and contribution", title: "Profit & reporting",
-    kpis: [["Net sales", "$48,293", "24.8%", "up"], ["Product cost", "$18,400", "38.1% of sales", "flat"], ["Ad spend", "$11,709", "6.2%", "down"], ["Contribution", "$14,284", "29.6% margin", "flat"]],
+    kpis: [["Net sales", "$48,293", "24.8%", "up"], ["Product cost", "$18,400", "38.1% of sales", "flat"], ["Ad spend", "$11,709", "6.2%", "down"], ["Contribution", "$18,184", "37.7% margin", "flat"]],
     chart: { name: "Contribution profit trend", vals: [22, 30, 28, 36, 31, 44, 47, 42, 52, 56, 53, 64] },
-    side: { name: "Revenue allocation", donut: [["#075cf3", 38, "Product cost"], ["#7c5cff", 24, "Advertising"], ["#1fb39a", 30, "Contribution"], ["#f0a530", 8, "Other costs"]] },
-    table: [["Item", "Amount", "Share", "Type"], ["Net sales", "$48,293", "100%", "Revenue"], ["Product cost", "$18,400", "38.1%", "Cost"], ["Contribution", "$14,284", "29.6%", "Profit"]],
-    sum: { k: "Profit & reporting · Last 30 days", t: "Revenue alone is not the result.", p: "Product cost from Shopify and ad spend come off the top. Contribution is what is left before fixed costs and tax.", big: ["Contribution margin", "29.6%", "$14,284 after product and ad costs"], ev: [["Product cost", "$18,400"], ["Ad spend", "$11,709"]] },
+    side: { name: "Revenue allocation", donut: [["#075cf3", 38, "Product cost"], ["#7c5cff", 24, "Advertising"], ["#1fb39a", 38, "Contribution"]] },
+    table: [["Item", "Amount", "Share", "Type"], ["Net sales", "$48,293", "100%", "Revenue"], ["Product cost", "$18,400", "38.1%", "Cost"], ["Contribution", "$18,184", "37.7%", "Profit"]],
+    sum: { k: "Profit & reporting · Last 30 days", t: "Revenue alone is not the result.", p: "Product cost from Shopify and ad spend come off the top. Contribution is what is left before fixed costs and tax.", big: ["Contribution margin", "37.7%", "$18,184 after product and ad costs"], ev: [["Product cost", "$18,400"], ["Ad spend", "$11,709"]] },
   },
 ];
 
@@ -342,12 +342,12 @@ const cursor = `<svg class="dm-cursor" viewBox="0 0 22 22" aria-hidden="true"><p
           </article>
           <article class="gm-q__tile">
             <h3 class="gm-q__ask">What profit is left after ads?</h3>
-            <div class="gm-q__ans" role="img" aria-label="Answer: 14,284 dollars contribution, a 29.6 percent margin after product cost and ad spend">
+            <div class="gm-q__ans" role="img" aria-label="Answer: 18,184 dollars contribution, a 37.7 percent margin after product cost and ad spend">
               <span class="gm-q__src"><img src="/icon.svg" alt="" />Sales, costs and ads</span>
-              <div class="gm-ratio"><i style="width:38%"></i><i style="width:24%;background:#7c5cff"></i><i style="width:30%"></i></div>
+              <div class="gm-ratio"><i style="width:38%"></i><i style="width:24%;background:#7c5cff"></i><i style="width:38%"></i></div>
               <div class="gm-row"><span>Product cost</span><b>$18,400</b></div>
               <div class="gm-row"><span>Ad spend</span><b>$11,709</b></div>
-              <p><b>$14,284</b> left, a 29.6% margin.</p>
+              <p><b>$18,184</b> left, a 37.7% margin.</p>
             </div>
           </article>
           <article class="gm-q__tile gm-q__tile--low">
