@@ -21,6 +21,7 @@ import {
   IconReports,
   IconSelector,
   IconSettings,
+  Logo,
   LogoMark,
 } from "./icons";
 import { Popover } from "./Popover";
@@ -134,11 +135,12 @@ export function workspaceHref(id: string, tab?: Tab, extra = ""): string {
 
 export function Brand() {
   return (
-    <Link className="brand" href="/app/">
+    <Link className="brand" href="/app/" aria-label="getmatics">
+      <Logo />
+      {/* Only shown in the collapsed sidebar, where the full logo does not fit. */}
       <span className="brand-mark">
         <LogoMark />
       </span>
-      getmatics
     </Link>
   );
 }
