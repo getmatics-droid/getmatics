@@ -8,7 +8,7 @@ report_notes: the summary and next steps written for one workspace and month. Re
 the workspace can read them; owners, admins and managers write them.
 
 Revision ID: 0019_client_reports
-Revises: 0017_meta_per_workspace
+Revises: 0018_fixes
 Create Date: 2026-12-25
 """
 
@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "0019_client_reports"
-down_revision: str | None = "0017_meta_per_workspace"
+down_revision: str | None = "0018_fixes"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

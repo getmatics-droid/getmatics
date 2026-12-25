@@ -10,6 +10,7 @@
 //   DEMO=ready DEMO_WEB=1 node dev/demo-server.mjs       # ... plus Google Analytics and Search Console
 //   DEMO=ready DEMO_META=1 node dev/demo-server.mjs      # ... plus a Meta Ads account
 //   DEMO=ready DEMO_BRAND=1 node dev/demo-server.mjs     # ... plus report branding (logo, color)
+//   DEMO=ready DEMO_FIXES=1 node dev/demo-server.mjs     # ... plus finished fixes with results
 //   open http://localhost:4000
 //
 // Development only. Nothing here is used by the real app.
@@ -1194,6 +1195,50 @@ function runInsights(inputs, module = "getmatics.metrics.insights") {
   });
 }
 
+// Fix this week: the real rules (python -m getmatics.metrics.fixes) on the demo figures.
+// DEMO_FIXES=1 starts with four fixes already done, one per kind of result.
+const fixActs = {};
+function fixInputs(ws, q) {
+  const yesterday = addDays(iso(today), -1);
+  const iq = { ...q, start: addDays(yesterday, -27), end: yesterday };
+  const sc = scope(ws, iq);
+  const base = insightInputs(ws, iq);
+  if (!base.totals) return base;
+  const zero = (level, id) => rank(sc, level, { limit: "200" }).results.filter((r) => r.conversions === 0 && r.cost > 0 && (r.status ?? "ENABLED") === "ENABLED").map((r) => ({ ...r, ...id(r) }));
+  const group = (r) => ({ ad_group_ids: [r.campaign_id * 10 + (r.ad_group.endsWith("Broad") ? 1 : 0)] });
+  const products = new Map();
+  for (const r of zero("products", () => ({})).filter((r) => r.campaign_id !== 104)) {
+    const k = `${r.account}|${r.product_title}`;
+    const p = products.get(k) ?? { account: r.account, product_item_id: r.product_title, product_title: r.product_title, cost: 0, clicks: 0 };
+    products.set(k, { ...p, cost: p.cost + r.cost, clicks: p.clicks + r.clicks });
+  }
+  return {
+    ...base,
+    account_platforms: Object.fromEntries(sc.accounts.map((a) => [a.customer_id, a.platform])),
+    account_names: Object.fromEntries(sc.accounts.map((a) => [a.customer_id, a.name])),
+    account_daily: [],
+    zero_terms: zero("search_terms", group),
+    zero_keywords: zero("keywords", (r) => ({ ad_group_id: group(r).ad_group_ids[0] })),
+    zero_products: [...products.values()],
+  };
+}
+const demoFix = (days, kind, title, amount, bar, before, after) => ({
+  id: `demo-${kind}`, status: "done", acted_on: addDays(iso(today), -days), measured: [before && { days: 28, conversions: 0, value: 0, ...before }, after && { conversions: 0, value: 0, ...after }],
+  snapshot: { kind, title, amount, amount_note: "", currency: "USD", bar, tokens: [`demo-${kind}`] },
+});
+if (process.env.DEMO_FIXES === "1")
+  fixActs.ws1 = [
+    demoFix(5, "keywords", "Pause the keyword “trail shoes”", 240, {}, { cost: 240 }, { days: 4, cost: 0 }),
+    demoFix(15, "search_terms", "Block the search “free hiking maps”", 212, {}, { cost: 212 }, { days: 14, cost: 3 }),
+    demoFix(29, "campaign_low", "Rein in “Shopping – Tents”", 1140, { efficiency: 1.6, value: true }, { cost: 4200, conversions: 60, value: 5040 }, { days: 28, cost: 3900, conversions: 66, value: 5850 }),
+    demoFix(23, "products", "Check price and stock on Camp Mug", 131, {}, { cost: 131 }, { days: 22, cost: 99 }),
+  ];
+const fixesOut = async (ws, q) => {
+  const acts = fixActs[ws] ?? [];
+  const out = await runInsights({ inputs: fixInputs(ws, q), acts, measured: Object.fromEntries(acts.map((a) => [a.id, a.measured])) }, "getmatics.metrics.fixes");
+  return { ...out, can_edit: CAPS.manage.includes(DEMO_ROLE) };
+};
+
 // AI connections (one ChatGPT connection, used an hour ago).
 let aiConnections = [
   {
@@ -1368,6 +1413,18 @@ async function api(req, res, url) {
     for (const { move, ...choice } of accounts) Object.assign(state.conns[ws].accounts.find((a) => a.customer_id === choice.customer_id) ?? {}, choice);
     state.imports[ws] ??= Date.now();
     return json(res, connOut(ws));
+  }
+  if (rest === "/fixes" && req.method === "POST") {
+    const b = await body(req);
+    const c = (await runInsights({ candidates: true, inputs: fixInputs(ws, q) }, "getmatics.metrics.fixes")).find((x) => x.key === b.key);
+    if (!c) return json(res, { detail: "The list has changed. Reload the page and try again." }, 409);
+    (fixActs[ws] ??= []).unshift({ id: `f${Date.now()}`, status: b.action, acted_on: iso(today), snapshot: c, measured: [{ days: 28, cost: c.amount ?? 0, conversions: 0, value: 0 }, { days: 0, cost: 0, conversions: 0, value: 0 }] });
+    return json(res, await fixesOut(ws, q));
+  }
+  if (rest === "/fixes") return json(res, await fixesOut(ws, q));
+  if ((m = rest.match(/^\/fixes\/([^/]+)$/))) {
+    fixActs[ws] = (fixActs[ws] ?? []).filter((a) => a.id !== m[1]);
+    return json(res, await fixesOut(ws, q));
   }
   if (rest === "/targets" && req.method === "PUT") {
     const b = await body(req);
