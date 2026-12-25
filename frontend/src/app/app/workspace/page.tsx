@@ -9,7 +9,7 @@ import { AppShell, FullPageLoading, PageHead, Tab, TABS, visibleTabs, workspaceH
 import { GoogleAdsMark, IconAlert, MetaAdsMark } from "@/components/icons";
 import { presetRange, Preset, Range, RangePicker } from "@/components/RangePicker";
 import { AccountFilter, Note } from "@/components/ui";
-import { NeedsConnectionState, ReconnectState, StaleState } from "@/components/states";
+import { NeedsConnectionState, ReconnectManyState, ReconnectState, StaleState } from "@/components/states";
 
 const STALE_AFTER_MS = 30 * 3600 * 1000;
 import { AiConnections } from "./AiConnections";
@@ -134,12 +134,21 @@ function WorkspacePage() {
     const check = async () => {
       if (document.visibilityState !== "visible") return;
       try {
-        if (!(await api.checkConnections(id)).changed || stopped) return;
-        const [c, m, w] = await Promise.all([api.googleAds(id), api.metaAds(id).catch(() => null), api.webSources(id).catch(() => null)]);
+        await api.checkConnections(id);
+        const [c, m, w, st] = await Promise.all([
+          api.googleAds(id),
+          api.metaAds(id).catch(() => null),
+          api.webSources(id).catch(() => null),
+          api.shopify(id).catch(() => null),
+        ]);
         if (stopped) return;
-        setConn(c);
-        if (m) setMeta(m);
-        if (w) setWeb(w);
+        // Replace only what changed, so nobody loses choices they are making on the page.
+        const states = (items: { id: string; status: string }[]) => items.map((x) => `${x.id}:${x.status}`).join();
+        const web = (x: WebSources) => states([...x.logins, ...x.sources]);
+        setConn((old) => (old?.status === c.status ? old : c));
+        if (m) setMeta((old) => (old?.status === m.status ? old : m));
+        if (w) setWeb((old) => (old && web(old) === web(w) ? old : w));
+        if (st) setShop((old) => (old && states(old.stores) === states(st.stores) ? old : st));
         void loadStatus();
       } catch {
         // The page keeps showing the last known state.
@@ -394,11 +403,14 @@ function WorkspacePage() {
       }
     }
   }
+  // Always one note, however many were lost: several are fixed one by one on Integrations.
   const reconnectNote = lost.length > 0 && (
-    <div className="stack" style={{ marginBottom: 16, gap: 10 }}>
-      {lost.map((l) => (
-        <ReconnectState key={l.source} {...l} canManage={canManage} />
-      ))}
+    <div style={{ marginBottom: 16 }}>
+      {lost.length === 1 ? (
+        <ReconnectState {...lost[0]} canManage={canManage} />
+      ) : (
+        <ReconnectManyState sources={lost.map((l) => l.source)} href={workspaceHref(workspace.id, "data")} canManage={canManage} />
+      )}
     </div>
   );
 

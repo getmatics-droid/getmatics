@@ -121,6 +121,27 @@ export function ReconnectState({ source = "Google Ads", href, canManage, since, 
   );
 }
 
+/** Several platforms lost their connection: one note that names them all. */
+export function ReconnectManyState({ sources, href, canManage }: { sources: string[]; href: string; canManage: boolean }) {
+  const names = `${sources.slice(0, -1).join(", ")} and ${sources[sources.length - 1]}`;
+  return (
+    <Note
+      tone="bad"
+      icon={<IconAlert />}
+      title={`${sources.length} tools need reconnecting`}
+      action={
+        canManage ? (
+          <a className="btn btn-primary btn-sm" href={href}>
+            Review and reconnect
+          </a>
+        ) : undefined
+      }
+    >
+      {names} are no longer refreshing.{canManage ? "" : " Ask a manager or admin to reconnect them."}
+    </Note>
+  );
+}
+
 /** The module needs a source that is not connected to this workspace. */
 export function NeedsConnectionState({ source = "Google Ads", href, canManage }: { source?: string; href: string; canManage: boolean }) {
   return (

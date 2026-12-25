@@ -482,6 +482,11 @@ table.data tr.flagged td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
 .note.busy { background: color-mix(in srgb, var(--info) 6%, var(--card)); border-color: color-mix(in srgb, var(--info) 22%, transparent); }
 .note .icon-sq { flex: none; }
 .note .grow p { color: var(--ink-2); }
+/* On phones the button goes under the text instead of squeezing it. */
+@media (max-width: 560px) {
+  .note:has(> .btn) { flex-wrap: wrap; }
+  .note:has(> .btn) > .grow { flex-basis: calc(100% - 60px); }
+}
 
 .icon-sq {
   width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; flex: none;
