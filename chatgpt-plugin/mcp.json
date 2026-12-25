@@ -1,0 +1,23 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "getmatics": {
+      "type": "streamable-http",
+      "url": "${MCP_URL}/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "authorizationUrl": "${APP_URL}/oauth/authorize",
+            "tokenUrl": "${APP_URL}/oauth/token",
+            "client": {
+              "mode": "cimd"
+            },
+            "baseScopes": ["analytics.read"],
+            "resource": "${MCP_URL}/mcp"
+          }
+        }
+      }
+    }
+  }
+}
