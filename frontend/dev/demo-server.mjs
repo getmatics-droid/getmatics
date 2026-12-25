@@ -10,8 +10,8 @@
 //   DEMO=ready DEMO_WEB=1 node dev/demo-server.mjs       # ... plus Google Analytics and Search Console
 //   (DEMO_DROP=1 with DEMO_SHOPIFY and DEMO_WEB: fewer visits and orders in the last 30 days)
 //   DEMO=ready DEMO_META=1 node dev/demo-server.mjs      # ... plus a Meta Ads account
-//   DEMO=ready DEMO_FIXES=1 node dev/demo-server.mjs     # ... plus finished fixes with results
 //   DEMO=ready DEMO_BRAND=1 node dev/demo-server.mjs     # ... plus report branding (logo, color)
+//   DEMO=ready DEMO_FIXES=1 node dev/demo-server.mjs     # ... plus finished fixes with results
 //   DEMO=ready DEMO_SHOPIFY=1 DEMO_COSTS=1 ...           # ... with "Your costs" filled in
 //   (DEMO_COSTS=missing: most products have no cost per item in Shopify)
 //   open http://localhost:4000
