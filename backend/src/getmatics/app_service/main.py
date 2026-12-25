@@ -29,6 +29,7 @@ from getmatics.integrations.routes import oauth_router as google_ads_oauth_route
 from getmatics.integrations.shopify import routes as shopify_routes
 from getmatics.integrations.shopify.gateway import ShopifyGateway, ShopifyRest
 from getmatics.logging_setup import configure_logging
+from getmatics.metrics.client_report import router as client_report_router
 from getmatics.metrics.portfolio import router as portfolio_router
 from getmatics.metrics.routes import router as metrics_router
 from getmatics.oauth.routes import api_router as ai_connections_router
@@ -160,6 +161,7 @@ def create_app(
     app.include_router(ai_connections_router)
     app.include_router(team_router)
     app.include_router(portfolio_router)
+    app.include_router(client_report_router)
     app.include_router(ask_router)
 
     portal = settings.portal_path

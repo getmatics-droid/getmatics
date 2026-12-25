@@ -9,7 +9,7 @@ earlier days. A NULL start date means "from the beginning". Kinds:
 Every member of the workspace can read them; owners, admins and managers change them.
 
 Revision ID: 0020_business_costs
-Revises: 0017_meta_per_workspace
+Revises: 0019_client_reports
 Create Date: 2026-12-25
 """
 
@@ -18,7 +18,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "0020_business_costs"
-down_revision: str | None = "0017_meta_per_workspace"
+down_revision: str | None = "0019_client_reports"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

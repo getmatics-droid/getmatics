@@ -598,6 +598,66 @@ export interface WebsiteSummary {
   warnings: string[];
 }
 
+/** Monthly client report (backend metrics/client_report.py). */
+export interface Figure {
+  value: number | null;
+  previous: number | null;
+  change_pct: number | null;
+}
+
+export interface ReportBranding {
+  name: string | null;
+  default_name: string | null;
+  logo: string | null;
+  color: string | null;
+  contact: string | null;
+  is_set: boolean;
+}
+
+export interface ReportNotes {
+  summary: string | null;
+  next_steps: string | null;
+  updated_at: string | null;
+}
+
+export type AdFigure = "cost" | "impressions" | "clicks" | "ctr" | "avg_cpc" | "conversions" | "conversion_rate" | "cost_per_conversion" | "conversions_value" | "roas";
+
+export interface ClientReport {
+  workspace: { id: string; name: string; organization_id: string };
+  month: string;
+  period: { start: string; end: string };
+  previous_period: { start: string; end: string };
+  complete: boolean;
+  branding: ReportBranding;
+  notes: ReportNotes;
+  can_edit: boolean;
+  can_brand: boolean;
+  sales: {
+    currency: string;
+    figures: Record<
+      "net_sales" | "orders" | "average_order_value" | "new_customers" | "returning_customers" | "refunds" | "ad_spend" | "total_roas" | "cost_per_new_customer",
+      Figure
+    >;
+    daily: { date: string; net_sales: number; orders: number }[];
+    products: { name: string; units: number; orders: number; net_sales: number }[];
+  }[];
+  ads: {
+    currency: string | null;
+    /** null when accounts use different currencies; no conversions when platforms are mixed. */
+    totals: Partial<Record<AdFigure, Figure>> | null;
+    platforms: { platform: string; name: string; currency: string | null; figures: Record<AdFigure, Figure> }[];
+    daily: { date: string; cost: number; clicks: number; conversions?: number }[] | null;
+    campaigns: { name: string; platform: string; currency: string | null; cost: number | null; conversions: number | null; cost_per_conversion: number | null; conversions_value: number | null; roas: number | null }[];
+    campaign_count: number;
+  } | null;
+  website: {
+    analytics: { name: string; figures: Record<"sessions" | "new_users" | "engagement_rate" | "key_events", Figure>; channels: { name: string; sessions: number }[] }[];
+    search: { name: string; figures: Record<"clicks" | "impressions" | "ctr" | "position", Figure>; queries: { name: string; clicks: number; position: number | null }[] }[];
+  } | null;
+  highlights: string[];
+  checks: string[];
+}
+
 export class NotSignedIn extends Error {}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -651,6 +711,13 @@ export const api = {
     }),
   updateOrganization: (organizationId: string, body: { name?: string; account_type?: AccountType; onboarding_complete?: boolean }) =>
     request<Organization>(`/api/organizations/${organizationId}`, { method: "PATCH", body: JSON.stringify(body) }),
+  reportBranding: (organizationId: string) => request<ReportBranding>(`/api/organizations/${organizationId}/report-branding`),
+  saveReportBranding: (organizationId: string, body: Pick<ReportBranding, "name" | "logo" | "color" | "contact">) =>
+    request<ReportBranding>(`/api/organizations/${organizationId}/report-branding`, { method: "PUT", body: JSON.stringify(body) }),
+  clientReport: (workspaceId: string, month: string) =>
+    request<ClientReport>(`/api/workspaces/${encodeURIComponent(workspaceId)}/client-report?month=${month}`),
+  saveReportNotes: (workspaceId: string, body: { month: string; summary: string | null; next_steps: string | null }) =>
+    request<ReportNotes>(`/api/workspaces/${encodeURIComponent(workspaceId)}/client-report/notes`, { method: "PUT", body: JSON.stringify(body) }),
   createWorkspace: (organizationId: string, name: string, profile?: Partial<Profile>) =>
     request<Workspace>(`/api/organizations/${organizationId}/workspaces`, {
       method: "POST",

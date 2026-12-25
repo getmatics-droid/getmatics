@@ -1562,3 +1562,87 @@ button.count-card:hover { border-color: color-mix(in srgb, var(--tint) 50%, var(
   .fix-result { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px; }
   .fix-result .chip { grid-column: 1 / -1; }
 }
+
+.agency-table td.num .xsmall { max-width: 150px; margin-left: auto; white-space: normal; }
+.agency-table .btn-ghost { padding: 0 7px; }
+
+/* ---------- Monthly client report ---------- */
+.rb-logo { display: grid; place-items: center; min-width: 160px; height: 64px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line-strong); background: #fff; color: #5a6884; }
+.rb-logo img { max-width: 220px; max-height: 44px; display: block; }
+.rb-color { width: 44px; height: 36px; padding: 3px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--card); cursor: pointer; }
+
+.rp-page { max-width: 860px; margin: 0 auto; padding: 16px 16px 48px; }
+.rp-bar-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.rp-side { display: grid; gap: 12px; margin-bottom: 14px; }
+.rp-side:empty { display: none; }
+.rp-text { height: auto; padding: 10px 12px; line-height: 1.5; resize: vertical; }
+.rp-checks { margin: 4px 0; padding-left: 18px; }
+
+/* The sheet is paper: always light, whatever the theme of the portal around it. */
+.rp-sheet { --p-ink: #1b2430; --p-soft: #596474; --p-line: #dfe4ea; color-scheme: light; width: 100%; border-collapse: collapse; background: #fff; color: var(--p-ink); border: 1px solid var(--line); border-radius: 12px; font-size: 13px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.rp-sheet, .rp-sheet > thead, .rp-sheet > tfoot, .rp-sheet > tbody, .rp-sheet > tbody > tr, .rp-body { display: block; }
+.rp-sheet > thead, .rp-sheet > tfoot { display: none; }
+.rp-body { padding: 44px 48px; }
+.rp-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 16px; border-bottom: 3px solid var(--rp-brand); color: var(--p-soft); }
+.rp-head > span { flex: none; }
+.rp-head img { display: block; min-width: 0; max-width: min(220px, 60%); max-height: 52px; }
+.rp-name { font-size: 18px; color: var(--p-ink); overflow-wrap: anywhere; }
+.rp-sheet h1 { margin-top: 28px; font-size: 28px; line-height: 1.2; color: var(--p-ink); overflow-wrap: anywhere; }
+.rp-period { margin-top: 4px; font-size: 16px; color: var(--p-soft); }
+.rp-section { margin-top: 30px; }
+.rp-section h2 { font-size: 17px; margin-bottom: 10px; color: var(--p-ink); }
+.rp-section h3 { font-size: 13.5px; font-weight: 600; margin: 18px 0 8px; color: var(--p-ink); }
+.rp-list { margin: 0; padding-left: 18px; display: grid; gap: 5px; font-size: 14px; }
+.rp-list li { overflow-wrap: anywhere; }
+.rp-list li::marker { color: var(--rp-brand); }
+.rp-kpis, .rp-facts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 16px; }
+.rp-kpis { margin-top: 28px; padding: 18px 0; border-top: 1px solid var(--p-line); border-bottom: 1px solid var(--p-line); }
+.rp-kpi { display: grid; align-content: start; justify-items: start; }
+.rp-kpi > span:first-child { color: var(--p-soft); }
+.rp-kpi strong { font-size: 16px; font-weight: 600; }
+.rp-kpis .rp-kpi strong { font-size: 24px; letter-spacing: -0.02em; line-height: 1.35; }
+.rp-facts { margin: 14px 0; }
+.rp-move { font-size: 12px; color: var(--p-soft); white-space: nowrap; }
+.rp-move.good { color: #14734f; }
+.rp-move.bad { color: #b3323c; }
+.rp-chart { margin: 0 0 14px; }
+.rp-chart figcaption { font-weight: 600; margin-bottom: 4px; }
+.rp-chart svg { display: block; width: 100%; height: auto; }
+.rp-chart text { font-size: 10.5px; fill: var(--p-soft); }
+.rp-grid { stroke: var(--p-line); stroke-width: 1; }
+.rp-bar { fill: var(--rp-brand); }
+.rp-table { width: 100%; border-collapse: collapse; margin-top: 14px; }
+.rp-table th { text-align: right; font-weight: 600; padding: 6px 0 6px 12px; border-bottom: 1px solid var(--p-ink); vertical-align: bottom; }
+.rp-table td { text-align: right; padding: 7px 0 7px 12px; border-bottom: 1px solid var(--p-line); vertical-align: top; }
+.rp-table th:first-child, .rp-table td:first-child { text-align: left; padding-left: 0; overflow-wrap: anywhere; }
+.rp-table small { display: block; font-size: 12px; color: var(--p-soft); }
+.rp-table .rp-move { display: block; }
+.rp-block + .rp-block { margin-top: 20px; }
+.rp-empty { margin-top: 28px; color: var(--p-soft); }
+.rp-foot { margin-top: 32px; padding-top: 12px; border-top: 1px solid var(--p-line); display: grid; gap: 6px; font-size: 11.5px; color: var(--p-soft); }
+.rp-foot strong { color: var(--p-ink); }
+@media screen and (max-width: 640px) {
+  .rp-body { padding: 24px 18px; }
+  .rp-kpis, .rp-facts { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rp-section, .rp-chart { overflow-x: auto; }
+  .rp-table th:first-child, .rp-table td:first-child { min-width: 104px; overflow-wrap: break-word; }
+  .rp-chart svg { min-width: 560px; }
+  .rp-table th, .rp-table td { padding-left: 8px; font-size: 12px; }
+}
+
+@media print {
+  /* No page margin: the browser then has no room for its own date and address lines. */
+  @page { size: auto; margin: 0; }
+  html, body { background: #fff; }
+  .rp-screen { display: none !important; }
+  .rp-page { max-width: none; padding: 0; }
+  .rp-sheet { display: table; border: 0; border-radius: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .rp-sheet > thead { display: table-header-group; }
+  .rp-sheet > tfoot { display: table-footer-group; }
+  .rp-sheet > tbody { display: table-row-group; }
+  .rp-sheet > tbody > tr { display: table-row; }
+  .rp-body { display: table-cell; padding: 0 14mm; }
+  .rp-sheet > thead > tr > td, .rp-sheet > tfoot > tr > td { height: 13mm; padding: 0; }
+  .rp-chart, .rp-kpis, .rp-facts, .rp-table, .rp-list li, .rp-foot { break-inside: avoid; }
+  .rp-section h2, .rp-section h3, .rp-table thead { break-after: avoid; }
+}
