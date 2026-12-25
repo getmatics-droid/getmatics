@@ -12,7 +12,7 @@ import { AccountFilter, Note } from "@/components/ui";
 import { NeedsConnectionState, ReconnectState, StaleState } from "@/components/states";
 
 const STALE_AFTER_MS = 30 * 3600 * 1000;
-import { AiConnections } from "./AiConnections";
+import { AiConnections, AiSources } from "./AiConnections";
 import { Advertising } from "./Advertising";
 import { ADV_LEVELS, AdvLevel } from "@/lib/modules";
 import { Compare, COMPARE_LABEL } from "@/lib/periods";
@@ -339,8 +339,20 @@ function WorkspacePage() {
 
   const connectHref = api.googleAdsConnectUrl(workspace.id);
   const canManage = conn.can_manage;
+  // What an AI app can read here. A source that could not be loaded is unknown, never "not connected".
+  const hasWeb = (product: "analytics" | "search_console") => (web ? web.sources.some((s) => s.product === product) : null);
+  const aiSources: AiSources = {
+    ads: anySelected || (meta ? false : null),
+    store: shop ? hasStore : null,
+    storeImporting: hasStore && !shop!.stores.some((s) => s.history_done),
+    analytics: hasWeb("analytics"),
+    search: hasWeb("search_console"),
+    webEnabled: web?.enabled ?? true,
+  };
+  // AI connections works without ads as soon as there is a store or website data to ask about.
+  const aiHasData = tab === "ai" && Boolean(aiSources.store || aiSources.analytics || aiSources.search);
   const notConnectedNote =
-    tab !== "data" && tab !== "settings" && tab !== "sales" && tab !== "website" && conn.status === "not_connected" && !metaInUse ? (
+    !aiHasData && tab !== "data" && tab !== "settings" && tab !== "sales" && tab !== "website" && conn.status === "not_connected" && !metaInUse ? (
       <div style={{ marginBottom: 16 }}>
         <NeedsConnectionState href={connectHref} canManage={canManage} />
       </div>
@@ -457,7 +469,7 @@ function WorkspacePage() {
           metaReturned={metaReturned}
         />
       )}
-      {tab === "ai" && <AiConnections workspaceId={workspace.id} head={head} />}
+      {tab === "ai" && <AiConnections workspaceId={workspace.id} head={head} sources={aiSources} />}
       {tab === "settings" && <SettingsView me={me} workspace={workspace} accounts={accounts} conn={conn} status={status} head={head} setHead={setSettingsHead} />}
     </AppShell>
   );
