@@ -9,6 +9,7 @@
 //   (DEMO_SHOPIFY=importing: the store's history is still importing)
 //   DEMO=ready DEMO_WEB=1 node dev/demo-server.mjs       # ... plus Google Analytics and Search Console
 //   DEMO=ready DEMO_META=1 node dev/demo-server.mjs      # ... plus a Meta Ads account
+//   DEMO=ready DEMO_BRAND=1 node dev/demo-server.mjs     # ... plus report branding (logo, color)
 //   open http://localhost:4000
 //
 // Development only. Nothing here is used by the real app.
@@ -1100,6 +1101,86 @@ function compareTotals(ws, q, start, end, ps, pe) {
   return Object.fromEntries(KEYS.map((k) => [k, change(cur[k], prevRows.length ? prev[k] : null)]));
 }
 
+// ---------- monthly client report ----------
+
+const DEMO_LOGO =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="260" height="60"><circle cx="30" cy="30" r="22" fill="#0e7c66"/><circle cx="30" cy="30" r="9" fill="#ffd166"/><text x="66" y="38" font-family="Georgia,serif" font-size="24" font-weight="700" fill="#1b2430">Bright Ads Studio</text></svg>');
+const brandingState = process.env.DEMO_BRAND ? { name: "Bright Ads Studio", logo: DEMO_LOGO, color: "#0e7c66", contact: "hello@brightads.example · brightads.example", is_set: true } : { name: null, logo: null, color: null, contact: null, is_set: false };
+const reportNotes = {};
+
+async function clientReport(ws, month) {
+  const yesterday = addDays(iso(today), -1);
+  const start = `${month}-01`;
+  const last = addDays(addDays(start, 31).slice(0, 8) + "01", -1);
+  const complete = last <= yesterday;
+  const end = complete ? last : yesterday;
+  const pLast = addDays(start, -1);
+  const pStart = pLast.slice(0, 8) + "01";
+  const days = Math.round((Date.parse(end) - Date.parse(start)) / DAY);
+  const pEnd = complete || addDays(pStart, days) > pLast ? pLast : addDays(pStart, days);
+  const fig = (a, b) => ({ value: a ?? null, previous: b ?? null, change_pct: a != null && b ? Math.round(((a - b) / Math.abs(b)) * 1000) / 10 : null });
+  const figs = (a, b, keys) => Object.fromEntries(keys.map((k) => [k, fig(a[k], b?.[k])]));
+  const names = { google_ads: "Google Ads", meta_ads: "Meta Ads" };
+
+  const cur = salesOut(ws, { start, end, products: "5" }).currencies[0];
+  const prev = salesOut(ws, { start: pStart, end: pEnd }).currencies[0];
+  const sales = cur
+    ? [{
+        currency: "USD",
+        figures: { ...figs(cur.totals, prev.totals, ["net_sales", "orders", "average_order_value", "new_customers", "returning_customers", "refunds"]), ...figs(cur.blended, prev.blended, ["ad_spend", "total_roas", "cost_per_new_customer"]) },
+        daily: cur.daily,
+        products: cur.top_products.map((p) => ({ name: p.product, units: p.units, orders: p.orders, net_sales: p.net_sales })),
+      }]
+    : [];
+
+  const all = ["cost", "impressions", "clicks", "ctr", "avg_cpc", "conversions", "conversion_rate", "cost_per_conversion", "conversions_value", "roas"];
+  const totals = (platform, keys) => {
+    const at = (a, b) => derive(sum(scope(ws, { start: a, end: b, platform }).rows(a, b)));
+    return figs(at(start, end), at(pStart, pEnd), keys);
+  };
+  const sc = scope(ws, { start, end });
+  const platforms = [...new Set(sc.accounts.map((a) => a.platform ?? "google_ads"))];
+  const rows = sc.rows(start, end);
+  const byDay = {};
+  for (const f of rows) {
+    const d = (byDay[f.date] ??= { date: f.date, cost: 0, clicks: 0, conversions: 0 });
+    for (const k of ["cost", "clicks", "conversions"]) d[k] += f[k];
+  }
+  const ranked = rank(sc, "campaigns", { limit: "5" });
+  const ads = rows.length
+    ? {
+        currency: "USD",
+        totals: totals(undefined, platforms.length === 1 ? all : ["cost", "impressions", "clicks", "ctr", "avg_cpc"]),
+        platforms: platforms.map((p) => ({ platform: p, name: names[p], currency: "USD", figures: totals(p, all) })),
+        daily: Object.values(byDay),
+        campaigns: ranked.results.map((c) => ({ name: c.campaign, platform: names[c.platform ?? "google_ads"], currency: "USD", cost: c.cost, conversions: c.conversions, cost_per_conversion: c.cost_per_conversion, conversions_value: c.conversions_value, roas: c.roas })),
+        campaign_count: ranked.total_rows,
+      }
+    : null;
+
+  const web = websiteOut(ws, { start, end, limit: "5" });
+  const webPrev = websiteOut(ws, { start: pStart, end: pEnd, limit: "1" });
+  const website = web.analytics.properties.length
+    ? {
+        analytics: web.analytics.properties.map((g) => ({ name: g.name, figures: figs(g.totals, webPrev.analytics.properties[0].totals, ["sessions", "new_users", "engagement_rate", "key_events"]), channels: g.channels.slice(0, 5).map((c) => ({ name: c.name, sessions: c.sessions })) })),
+        search: web.search.sites.map((g) => ({ name: g.name, figures: figs(g.totals, webPrev.search.sites[0].totals, ["clicks", "impressions", "ctr", "position"]), queries: g.queries.map((x) => ({ name: x.name, clicks: x.clicks, position: x.position })) })),
+      }
+    : null;
+
+  const against = new Date(pStart + "T00:00:00Z").toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
+  const highlights = await runInsights({ report: { sales, ads, website }, against: complete ? against : `the same days of ${against}` }, "getmatics.metrics.client_report");
+  const checks = [...(complete ? [] : ["This month is still running. The report covers it up to yesterday."]), ...(end >= addDays(iso(today), -13) ? ["Conversions from the last 14 days may still go up as Google records late conversions."] : [])];
+  return {
+    workspace: { id: ws, name: state.workspaces[ws].name, organization_id: orgOf(ws).id },
+    month, period: { start, end }, previous_period: { start: pStart, end: pEnd }, complete,
+    branding: { ...brandingState, default_name: orgOf(ws).name },
+    notes: reportNotes[`${ws}|${month}`] ?? { summary: null, next_steps: null, updated_at: null },
+    can_edit: CAPS.manage.includes(DEMO_ROLE), can_brand: DEMO_ROLE === "owner" || DEMO_ROLE === "admin",
+    sales, ads, website, highlights, checks,
+  };
+}
+
 function runInsights(inputs, module = "getmatics.metrics.insights") {
   return new Promise((resolve, reject) => {
     const p = spawn("uv", ["run", "--quiet", "python", "-m", module], { cwd: BACKEND });
@@ -1164,6 +1245,10 @@ async function api(req, res, url) {
     if (b.account_type) org.account_type = b.account_type;
     if (b.onboarding_complete) org.onboarding_complete = true;
     return json(res, { ...org, workspaces: org.workspaces.map(wsOut) });
+  }
+  if ((m = p.match(/^\/api\/organizations\/([^/]+)\/report-branding$/))) {
+    if (req.method === "PUT") Object.assign(brandingState, await body(req), { is_set: true });
+    return json(res, { ...brandingState, default_name: state.orgs.find((o) => o.id === m[1]).name });
   }
   if ((m = p.match(/^\/api\/organizations\/([^/]+)\/overview$/))) {
     const org = state.orgs.find((o) => o.id === m[1]);
@@ -1325,6 +1410,15 @@ async function api(req, res, url) {
   if (rest.startsWith("/reports/")) {
     res.writeHead(200, { "Content-Type": "text/csv", "Content-Disposition": "attachment; filename=demo.csv" });
     return res.end("date,campaign,cost\n");
+  }
+  if (rest === "/client-report") {
+    if (!CAPS.export.includes(DEMO_ROLE)) return json(res, { detail: "Your role cannot create client reports" }, 403);
+    return json(res, await clientReport(ws, q.month));
+  }
+  if (rest === "/client-report/notes") {
+    const b = await body(req);
+    const clean = (v) => (v ?? "").trim() || null;
+    return json(res, (reportNotes[`${ws}|${b.month}`] = { summary: clean(b.summary), next_steps: clean(b.next_steps), updated_at: new Date().toISOString() }));
   }
   const sc = scope(ws, q);
   if (rest === "/metrics/summary") return json(res, summary(sc));
