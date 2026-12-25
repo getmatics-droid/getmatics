@@ -511,11 +511,84 @@ async def test_connect_sync_and_sales(client, shopify):
     assert b["ad_spend"] == Decimal("50.00") and b["total_roas"] == Decimal("2.40")
     assert b["cost_per_new_customer"] == Decimal("50.00")
     assert b["estimated_profit"] == Decimal("15.00")  # 120 - 55 - 50
+    assert cur["profit"]["profit_from_orders"] == Decimal("15.00")
+    assert "shipping, payment fees and fixed monthly costs not included" in cur["profit"]["basis"]
     assert cur["top_products"][0]["product"] == "Tent"
     assert cur["top_products"][0]["gross_profit"] == Decimal("50.00")
     assert {c["source"] for c in cur["channels"]} == {"google / cpc", "web"}
     assert len(cur["daily"]) == 10
     assert cur["previous"]["orders"] == 0
+
+    # Costs the owner enters lower the same estimated profit everywhere.
+    costs_url = f"/api/workspaces/{ws_id}/costs"
+    r = await client.put(
+        costs_url,
+        json={
+            "currency": "USD",
+            "items": [
+                {"kind": "payment_fee", "percent": 10, "amount": 1},
+                {"kind": "fixed_monthly", "amount": 30},
+                {"kind": "shipping", "amount": 3, "start_date": "2026-12-01"},
+            ],
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["store_currencies"] == ["USD"] and len(r.json()["items"]) == 3
+    q = {"start": "2026-11-15", "end": "2026-11-24", "compare": "year"}
+    api = (await client.get(f"/api/workspaces/{ws_id}/sales", params=q)).json()
+    assert api["previous_period"] == {"start": "2025-11-15", "end": "2025-11-24"}
+    prof = api["currencies"][0]["profit"]
+    lines = {x["key"]: float(x["amount"]) for x in prof["lines"]}
+    fees = round((130 + float(t["shipping"])) * 0.1 + 2, 2)
+    assert lines == {
+        "net_sales": 120,
+        "product_cost": -55,
+        "ad_spend": -50,
+        "payment_fees": -fees,
+        "fixed_costs": -10,
+    }
+    assert float(prof["profit_from_orders"]) == pytest.approx(15 - fees)
+    assert float(prof["estimated_profit"]) == pytest.approx(5 - fees)
+    assert prof["not_comparable"]  # last year is before the imported history
+    # Before the imported history there are no orders, so no profit either.
+    q = {"start": "2026-05-01", "end": "2026-11-24"}
+    api = (await client.get(f"/api/workspaces/{ws_id}/sales", params=q)).json()
+    assert api["currencies"][0]["profit"]["status"] == "before_store_history"
+    assert api["currencies"][0]["blended"]["estimated_profit"] is None
+    # Ad platforms left out (questions sent to the AI service): no profit figure at all.
+    async with tenant_session(await _user_id(client)) as s:
+        out = await sales.summary(
+            s, uuid.UUID(ws_id), date(2026, 11, 15), date(2026, 11, 24), ad_platforms=["meta_ads"]
+        )
+    assert out["currencies"][0]["profit"]["status"] == "ad_spend_left_out"
+    assert out["currencies"][0]["blended"]["estimated_profit"] is None
+
+    # Without costs in Shopify: the products are listed, and an average margin fills in.
+    async with system_session() as s:
+        before = (
+            await s.execute(text("SELECT store_id, variant_id, unit_cost FROM shop_variants"))
+        ).all()
+        await s.execute(text("UPDATE shop_variants SET unit_cost = NULL"))
+    q = {"start": "2026-11-15", "end": "2026-11-24"}
+    cur = (await client.get(f"/api/workspaces/{ws_id}/sales", params=q)).json()["currencies"][0]
+    assert cur["profit"]["status"] == "needs_product_costs"
+    assert cur["profit"]["products_without_cost"][0]["product"] == "Tent"
+    await client.put(
+        costs_url,
+        json={"currency": "USD", "items": [{"kind": "average_margin", "percent": 40}]},
+    )
+    cur = (await client.get(f"/api/workspaces/{ws_id}/sales", params=q)).json()["currencies"][0]
+    assert cur["profit"]["status"] == "ok" and cur["profit"]["rough"] is True
+    async with system_session() as s:
+        for row in before:
+            await s.execute(
+                text(
+                    "UPDATE shop_variants SET unit_cost = :c "
+                    "WHERE store_id = :s AND variant_id = :v"
+                ),
+                {"c": row.unit_cost, "s": row.store_id, "v": row.variant_id},
+            )
+    await client.put(costs_url, json={"currency": "USD", "items": []})
 
     # Store setting: count test orders too (order 4 is a test order on Nov 21).
     store_url = f"/api/workspaces/{ws_id}/shopify/stores/{store['id']}"

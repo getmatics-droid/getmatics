@@ -282,7 +282,8 @@ def _sales(inp: dict[str, Any], fmt_cls) -> dict[str, Any]:
         highlight = {
             "label": "Estimated profit",
             "value": f.money(profit),
-            "note": "after product cost and ad spend; other costs not included",
+            "note": (per.get("profit") or {}).get("basis")
+            or "after product cost and ad spend; other costs not included",
         }
     elif roas is not None:
         highlight = {

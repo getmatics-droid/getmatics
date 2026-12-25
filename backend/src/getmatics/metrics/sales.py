@@ -16,8 +16,14 @@ Definitions (shown in the portal's "How it works" and given to ChatGPT):
   cost per new customer   ad spend / new customers
   product cost    units sold x Shopify "cost per item"; products without a cost are
                   missing, never counted as zero
-  estimated profit        net sales - product cost - ad spend, only when at
-                  least 90% of product sales have a cost
+  estimated profit        net sales - product cost - ad spend, and the costs the owner
+                  entered: payment fees, courier cost per order (then the shipping
+                  customers paid counts as income) and fixed monthly costs. Costs that
+                  were not entered are left out: always say what "profit.basis" says.
+                  Null unless at least 90% of product sales have a cost, from Shopify
+                  or from the owner's average margin ("rough" when the margin fills in
+                  more than 10%)
+  profit from orders      estimated profit before the fixed monthly costs
 
 All figures are in the store's currency. Several stores with different currencies are
 reported separately, never added up.
@@ -34,9 +40,9 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from getmatics.integrations.models import IntegrationStatus
+from getmatics.metrics import costs, profit
 
 SOURCE = "Shopify (orders, refunds and product costs as recorded in the store)"
-COST_COVERAGE_MIN = Decimal("0.9")
 ZERO = Decimal(0)
 
 
@@ -60,7 +66,8 @@ async def stores(session: AsyncSession, workspace_id: uuid.UUID) -> list[dict[st
         text(
             """
             SELECT s.id, s.name, s.shop_domain, s.currency_code, s.time_zone,
-                   s.history_done, s.orders_synced_at, s.customers_count, s.include_test_orders,
+                   s.history_done, s.history_from, s.orders_synced_at,
+                   s.customers_count, s.include_test_orders,
                    i.status
             FROM shopify_stores s JOIN integrations i ON i.id = s.integration_id
             WHERE s.workspace_id = :ws ORDER BY s.created_at
@@ -228,20 +235,107 @@ async def ad_spend(
     return by_currency
 
 
-def blend(totals: dict[str, Any], spend: Decimal | None) -> dict[str, Any]:
+def blend(totals: dict[str, Any], spend: Decimal | None, prof: dict[str, Any]) -> dict[str, Any]:
     net = totals["net_sales"]
-    out: dict[str, Any] = {
+    return {
         "ad_spend": spend,
         "total_roas": _q(_div(net, spend)) if spend else None,
         "cost_per_new_customer": _q(_div(spend, totals["new_customers"])) if spend else None,
         "ad_spend_share_of_sales": _q(_div(spend, net), "0.0001") if spend and net else None,
-        "estimated_profit": None,
+        "estimated_profit": prof["estimated_profit"],
+        "estimated_margin": prof["margin"],
     }
-    cov = totals["cost_coverage"]
-    if cov is not None and cov >= COST_COVERAGE_MIN and totals["product_cost"] is not None:
-        out["estimated_profit"] = _q(net - totals["product_cost"] - (spend or ZERO))
-        out["estimated_margin"] = _q(_div(out["estimated_profit"], net), "0.0001") if net else None
-    return out
+
+
+def _unavailable(status: str, **extra: Any) -> dict[str, Any]:
+    return {
+        "status": status,
+        "rough": False,
+        "estimated_profit": None,
+        "profit_from_orders": None,
+        "margin": None,
+        "lines": [],
+        "included": {},
+        "basis": None,
+        **extra,
+    }
+
+
+async def profit_days(
+    session: AsyncSession, ws: uuid.UUID, store_ids: list[uuid.UUID], start: date, end: date
+) -> list[profit.Day]:
+    rows = await session.execute(
+        text(
+            f"""
+            WITH o AS (
+              SELECT o.store_id, o.order_id, o.order_date, o.subtotal, o.shipping
+              {_ORDERS} AND o.order_date BETWEEN :start AND :end
+            ),
+            l AS (
+              SELECT o.order_date, sum(l.net) AS line_net,
+                     sum(l.net) FILTER (WHERE v.unit_cost IS NOT NULL) AS costed_net,
+                     sum(l.quantity * v.unit_cost) AS known_cost,
+                     sum(l.quantity) FILTER (WHERE v.unit_cost IS NULL) AS uncosted_units
+              FROM o
+              JOIN shop_order_lines l ON l.store_id = o.store_id AND l.order_id = o.order_id
+              LEFT JOIN shop_variants v
+                ON v.store_id = l.store_id AND v.variant_id = l.variant_id
+              GROUP BY o.order_date
+            )
+            SELECT o.order_date AS date, count(*) AS orders, sum(o.subtotal) AS products,
+                   sum(o.shipping) AS shipping, max(l.line_net) AS line_net,
+                   max(l.costed_net) AS costed_net, max(l.known_cost) AS known_cost,
+                   max(l.uncosted_units) AS uncosted_units
+            FROM o LEFT JOIN l ON l.order_date = o.order_date
+            GROUP BY o.order_date ORDER BY o.order_date
+            """
+        ),
+        {"ws": ws, "stores": store_ids, "start": start, "end": end},
+    )
+    return [
+        profit.Day(
+            r.date,
+            int(r.orders),
+            Decimal(r.products or 0),
+            Decimal(r.shipping or 0),
+            Decimal(r.line_net or 0),
+            Decimal(r.costed_net or 0),
+            Decimal(r.known_cost or 0),
+            int(r.uncosted_units or 0),
+        )
+        for r in rows
+    ]
+
+
+async def products_without_cost(
+    session: AsyncSession,
+    ws: uuid.UUID,
+    store_ids: list[uuid.UUID],
+    start: date,
+    end: date,
+    limit: int = 5,
+) -> list[dict[str, Any]]:
+    """Best sellers whose sales have no cost per item in Shopify."""
+    rows = await session.execute(
+        text(
+            f"""
+            SELECT max(coalesce(p.title, l.title)) AS title, sum(l.net) AS net_sales
+            FROM shop_order_lines l
+            JOIN (SELECT o.store_id, o.order_id
+                  {_ORDERS} AND o.order_date BETWEEN :start AND :end) o
+              ON o.store_id = l.store_id AND o.order_id = l.order_id
+            LEFT JOIN shop_products p
+              ON p.store_id = l.store_id AND p.product_id = l.product_id
+            LEFT JOIN shop_variants v
+              ON v.store_id = l.store_id AND v.variant_id = l.variant_id
+            WHERE v.unit_cost IS NULL
+            GROUP BY coalesce(l.product_id::text, l.title)
+            ORDER BY net_sales DESC NULLS LAST, title LIMIT :limit
+            """
+        ),
+        {"ws": ws, "stores": store_ids, "start": start, "end": end, "limit": limit},
+    )
+    return [{"product": r.title, "net_sales": _q(Decimal(r.net_sales or 0))} for r in rows]
 
 
 async def daily(
@@ -401,19 +495,23 @@ async def summary(
     include_daily: bool = True,
     products_limit: int = 10,
     ad_platforms: list[str] | None = None,
+    previous: tuple[date, date] | None = None,
 ) -> dict[str, Any]:
     """Everything the portal's Sales view, Overview and ChatGPT need, in one envelope.
     One entry per currency when stores use different currencies. ``ad_platforms``
-    limits the ad spend used in blended figures (default: every ad platform)."""
+    limits the ad spend used in blended figures (default: every ad platform).
+    ``previous`` is the period to compare with (default: the days just before)."""
     all_stores = await stores(session, workspace_id)
+    prev_start, prev_end = previous or previous_period(start, end)
     result: dict[str, Any] = {
         "period": {"start": start, "end": end},
-        "previous_period": dict(zip(("start", "end"), previous_period(start, end), strict=True)),
+        "previous_period": {"start": prev_start, "end": prev_end},
         "source": SOURCE,
         "connected": any(s["status"] == IntegrationStatus.CONNECTED.value for s in all_stores),
         "stores": [
             {
                 "name": s["name"] or s["shop_domain"],
+                "shop_domain": s["shop_domain"],
                 "currency": s["currency_code"],
                 "status": s["status"],
                 "history_complete": s["history_done"],
@@ -433,23 +531,70 @@ async def summary(
             "The store's order history is still importing; figures may be incomplete."
         )
     spend = await ad_spend(session, workspace_id, start, end, ad_platforms)
-    prev_start, prev_end = previous_period(start, end)
     prev_spend = await ad_spend(session, workspace_id, prev_start, prev_end, ad_platforms)
-    by_currency: dict[str, list[uuid.UUID]] = {}
+    # Profit has one definition: with some ad platforms left out it is not given at all.
+    complete = not ad_platforms or (
+        spend == await ad_spend(session, workspace_id, start, end)
+        and prev_spend == await ad_spend(session, workspace_id, prev_start, prev_end)
+    )
+    by_currency: dict[str, list[dict[str, Any]]] = {}
     for s in all_stores:
-        by_currency.setdefault(s["currency_code"] or "?", []).append(s["id"])
-    for currency, ids in by_currency.items():
+        by_currency.setdefault(s["currency_code"] or "?", []).append(s)
+
+    async def profit_of(
+        group: list[dict[str, Any]],
+        entered: list[costs.Cost],
+        a: date,
+        b: date,
+        net: Decimal,
+        spent: dict[str, Decimal | None],
+    ) -> dict[str, Any]:
+        currency = group[0]["currency_code"] or "?"
+        if any(not s["history_done"] and s["orders_synced_at"] is None for s in group):
+            return _unavailable("importing")
+        first = max((s["history_from"] for s in group if s["history_from"]), default=None)
+        if first and a < first:
+            # Ad spend and fixed costs without the sales of those days: not a real loss.
+            return _unavailable("before_store_history", store_history_from=first)
+        days = await profit_days(session, workspace_id, [s["id"] for s in group], a, b)
+        # In one currency only; other spend is left out and named.
+        amount = spent.get(currency) if len(spent) == 1 else None
+        return profit.compute(a, b, days, entered, net, amount, not spent or amount is not None)
+
+    for currency, group in by_currency.items():
+        ids = [s["id"] for s in group]
         totals = await _totals(session, workspace_id, ids, start, end)
-        previous = await _totals(session, workspace_id, ids, prev_start, prev_end)
+        previous_totals = await _totals(session, workspace_id, ids, prev_start, prev_end)
         same = len(spend) == 1 and currency in spend
+        entered = await costs.for_currency(session, workspace_id, currency)
+        if complete:
+            prof = await profit_of(group, entered, start, end, totals["net_sales"], spend)
+            prev_prof = await profit_of(
+                group, entered, prev_start, prev_end, previous_totals["net_sales"], prev_spend
+            )
+        else:
+            prof = prev_prof = _unavailable("ad_spend_left_out")
+        why_not = profit.not_comparable(prof, prev_prof)
         entry: dict[str, Any] = {
             "currency": currency,
             "totals": totals,
-            "previous": previous,
-            "blended": blend(totals, spend.get(currency) if same else None),
+            "previous": previous_totals,
+            "blended": blend(totals, spend.get(currency) if same else None, prof),
+            # The earlier profit is left out when comparing it would mislead.
             "previous_blended": blend(
-                previous, prev_spend.get(currency) if len(prev_spend) == 1 else None
+                previous_totals,
+                prev_spend.get(currency) if len(prev_spend) == 1 else None,
+                _unavailable("not_comparable") if why_not else prev_prof,
             ),
+            "profit": {
+                **prof,
+                "previous_estimated_profit": None if why_not else prev_prof["estimated_profit"],
+                "previous_profit_from_orders": None if why_not else prev_prof["profit_from_orders"],
+                "not_comparable": why_not,
+                "products_without_cost": await products_without_cost(
+                    session, workspace_id, ids, start, end
+                ),
+            },
             "top_products": await top_products(
                 session, workspace_id, ids, start, end, products_limit
             ),
@@ -460,14 +605,24 @@ async def summary(
         if spend and not same:
             result["warnings"].append(
                 "Ad spend is in a different currency than the store, so total ROAS "
-                "and cost per new customer are not calculated."
+                "and cost per new customer are not calculated, and profit leaves it out."
             )
-        cov = totals["cost_coverage"]
-        if totals["orders"] and (cov is None or cov < COST_COVERAGE_MIN):
-            pct = int((cov or 0) * 100)
+        if prof["status"] == "needs_product_costs":
+            pct = int((totals["cost_coverage"] or 0) * 100)
             result["warnings"].append(
                 f"Only {pct}% of product sales have a cost per item in Shopify, so profit is "
-                "not estimated. Add costs in Shopify (Products > variant > Cost per item)."
+                "not estimated. Add costs in Shopify (Products > variant > Cost per item) or "
+                "enter an average margin in Settings > Your costs."
+            )
+        elif prof["status"] == "before_store_history":
+            result["warnings"].append(
+                "Profit is not estimated, because this period starts before the store's "
+                f"imported history ({prof['store_history_from']})."
+            )
+        elif prof["status"] == "ad_spend_left_out":
+            result["warnings"].append(
+                "Profit is not given, because it also depends on ad spend that is not "
+                "included in this data."
             )
         result["currencies"].append(entry)
     return result

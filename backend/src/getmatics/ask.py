@@ -70,7 +70,8 @@ user's business question using ONLY the JSON data given. Rules:
   never call ROAS profit. A conversion may be a lead or a sign-up.
 - Sales, orders, net sales, average order value, customers and products come only from
   "store" (Shopify). "Total ROAS" = store net sales / Google Ads spend. Estimated profit
-  = net sales - product cost - Google Ads spend; say that other costs are not included.
+  is worked out by the app: never recalculate it, and say what "profit_basis" says is and
+  isn't included.
 - If a figure is missing or null, say it is not available. Missing is never zero.
 - Mention data quality notes when they affect the answer (late conversions, importing
   history, missing days).
@@ -236,6 +237,7 @@ def digest(inp: dict[str, Any], res: dict[str, Any], page: str) -> dict[str, Any
             "period_totals": per["totals"],
             "previous_period_totals": per["previous"],
             "with_google_ads_spend": per["blended"],
+            "profit_basis": (per.get("profit") or {}).get("basis"),
             "top_products": _pick(
                 per.get("top_products"),
                 ("product", "units", "orders", "net_sales", "gross_profit", "margin"),

@@ -81,6 +81,7 @@ ACTIONS = {
     "sync.history_resumed",
     "report.exported",
     "targets.updated",
+    "costs.updated",
     "goals.outcomes_updated",
     "ai_connection.granted",
     "ai_connection.revoked",

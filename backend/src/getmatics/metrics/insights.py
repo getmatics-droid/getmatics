@@ -128,7 +128,7 @@ SOURCES: dict[str, dict[str, str]] = {
     },
     "product_costs": {
         "name": "Product costs",
-        "hint": "Add a cost per item to your products in Shopify",
+        "hint": "Add a cost per item in Shopify, or an average margin in Settings > Your costs",
     },
 }
 
@@ -394,16 +394,16 @@ async def store_inputs(
     lm_start = lm_end.replace(day=1)
     before_lm_end = lm_start - timedelta(days=1)
     mtd_start = yesterday.replace(day=1)
-    cov = cur["totals"]["cost_coverage"]
     return {
         "currency": cur["currency"],
-        "costs_known": cov is not None and cov >= sales.COST_COVERAGE_MIN,
+        "costs_known": cur["profit"]["status"] == "ok",
         "period": _plain(
             {
                 "totals": cur["totals"],
                 "previous": cur["previous"],
                 "blended": cur["blended"],
                 "previous_blended": cur["previous_blended"],
+                "profit": cur["profit"],
                 "daily": cur.get("daily", []),
                 "top_products": cur["top_products"],
                 "profitable_products": await sales.top_products(
@@ -2147,6 +2147,13 @@ STORE_ANSWERED = {
     "profit_vs_last_month",
     "returning_customers",
 }
+# Profit lines that come from the owner's own costs (metrics/profit.py).
+OWNER_COSTS = {
+    "shipping_income": "Shipping paid by customers",
+    "shipping_cost": "Courier cost",
+    "payment_fees": "Payment fees",
+    "fixed_costs": "Fixed monthly costs",
+}
 STORE_COMPLETES = {"weekly_report", "month_changes", "compare_periods"}
 
 
@@ -2291,17 +2298,29 @@ def _store_answer(q: Q, ctx: _Ctx) -> dict[str, Any]:
             ans = "Needs ad spend in the store's currency for this period."
     elif qid in ("profit", "margin"):
         if bl.get("estimated_profit") is not None:
+            pr = per.get("profit") or {}
+            lines = {x["key"]: x["amount"] for x in pr.get("lines") or []}
+            cost = -lines["product_cost"] if "product_cost" in lines else t["product_cost"] or 0
+            # The owner's own costs as one total: the separate amounts stay in the app.
+            other = -sum(v for k, v in lines.items() if k in OWNER_COSTS)
             ans = (
                 f"About {f.money(bl['estimated_profit'])} estimated profit "
                 f"({f.pct(bl.get('estimated_margin'))} of net sales): {f.money(t['net_sales'])} net "
-                f"sales minus {f.money(t['product_cost'])} product cost and "
-                f"{f.money(bl['ad_spend'] or 0)} ad spend. Other costs (shipping, fees, "
-                "staff) are not included."
+                f"sales minus {f.money(cost)} product cost and "
+                f"{f.money(bl['ad_spend'] or 0)} ad spend"
             )
+            if any(k in lines for k in OWNER_COSTS):
+                ans += f", {'minus' if other >= 0 else 'plus'} {f.money(abs(other))} for the costs you entered"
+            ans += f". This is {pr.get('basis') or 'after product cost and ad spend; other costs not included'}."
             details = [
                 money_row("Net sales", "net_sales"),
-                {"label": "Product cost", "value": f.money(t["product_cost"])},
+                {"label": "Product cost", "value": f.money(cost)},
                 {"label": "Ad spend", "value": f.money(bl["ad_spend"] or 0)},
+                *(
+                    {"label": label, "value": f.money(abs(lines[k]))}
+                    for k, label in OWNER_COSTS.items()
+                    if k in lines
+                ),
                 {"label": "Estimated profit", "value": f.money(bl["estimated_profit"])},
             ]
             prio = "good" if bl["estimated_profit"] > 0 else "critical"
