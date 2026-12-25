@@ -26,8 +26,10 @@ from typing import Any
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from getmatics.config import get_settings
 from getmatics.integrations import service as integrations_service
-from getmatics.metrics import goals, quality, sales, service, targets
+from getmatics.integrations.google_web.models import KIND_PROVIDER
+from getmatics.metrics import goals, quality, sales, service, targets, web, web_insights
 from getmatics.sync import dates
 from getmatics.sync import tables as t
 
@@ -89,6 +91,8 @@ RULE_TEXT = [
     "last 14 days, because Google still records late conversions.",
     "Advice follows each campaign's bidding strategy: Smart Bidding and Performance Max "
     "ignore bid adjustments for devices, locations and hours.",
+    "With a store and Google Analytics, a change in sales is split into website visits, "
+    "orders per visit and net sales per order. It shows which one moved, not why it moved.",
     "All conversions and values are Google-reported: not verified sales, revenue, customers or profit.",
 ]
 
@@ -158,6 +162,8 @@ async def connected_sources(session: AsyncSession, scope: service.Scope) -> list
     out = {a.platform for a in scope.accounts if a.platform in SOURCES}
     if await sales.stores(session, scope.workspace_id):
         out.add("shopify")  # also when disconnected: its history still answers
+    for s in await web.sources(session, scope.workspace_id):
+        out.add(KIND_PROVIDER[s["kind"]])
     return sorted(out)
 
 
@@ -267,6 +273,11 @@ async def gather(
         out["targets"]["monthly_budget"] = None
     elif out["targets"].get("objective") != "not_set" or await _any_goal(session, scope):
         out["goals"] = _plain(await goals.progress(session, scope))
+    out["website"] = _plain(
+        await web_insights.gather(session, scope.workspace_id, scope.start, scope.end)
+    )
+    # Until Google approves the scopes, not everyone can connect these (config.py).
+    out["website_open"] = get_settings().google_web_access.strip().lower() == "all"
     if "shopify" in out["connected"]:
         out["store"] = await store_inputs(session, scope, today, ad_platforms)
         if (out["store"] or {}).get("costs_known"):
@@ -1726,6 +1737,7 @@ sales_vs_last_month | Sales and revenue | Compare this month's sales with last m
 aov | Sales and revenue | What is my average order value? | shopify |
 best_sales_day | Sales and revenue | Which day generated the highest sales? | shopify |
 net_revenue | Sales and revenue | How much revenue did I generate after discounts and returns? | shopify |
+sales_change_reason | Sales and revenue | Why did my sales change? | shopify google_analytics |
 best_sellers | Sales and revenue | What are my best-selling products? | shopify |
 gads_spend_last_month | Advertising performance | How much did I spend on ads last month? | google_ads |
 top_conversion_campaigns | Advertising performance | Which campaigns generated the most conversions? | google_ads |
@@ -1743,6 +1755,8 @@ returning_customers | Customer and audience | How many customers are returning c
 mobile_sales | Customer and audience | How many conversions came from mobile devices? | google_ads | shopify
 best_segments | Customer and audience | Which audience segments perform best? | google_ads | meta_ads
 region_aov | Customer and audience | Which regions have the highest value per conversion? | google_ads | shopify
+website_traffic | SEO and organic | How many people visited my website? | google_analytics |
+traffic_sources | SEO and organic | Where do my website visitors come from? | google_analytics |
 organic_traffic | SEO and organic | How much organic traffic did my website receive? | search_console |
 organic_keywords | SEO and organic | Which keywords generate the most organic clicks? | search_console |
 landing_pages | SEO and organic | Which landing pages perform best? | google_analytics |
@@ -2365,6 +2379,31 @@ def _has(ctx: _Ctx, source: str, qid: str) -> bool:
     return source == "google_ads" and "meta_ads" in ctx.connected and qid not in GOOGLE_ONLY
 
 
+def _hint(inp: dict[str, Any], source: str) -> str:
+    if source in (web_insights.GA, web_insights.GSC) and inp.get("website_open"):
+        return SOURCES[source]["hint"].replace(" (coming soon)", " in Integrations")
+    return SOURCES[source]["hint"]
+
+
+def _web_answer(q: Q, inp: dict[str, Any]) -> dict[str, Any]:
+    store, ga = inp.get("store") or {}, (inp.get("website") or {}).get("ga") or {}
+    return web_insights.answer(q["id"], inp, _Fmt(store.get("currency")), _Fmt(ga.get("currency")))
+
+
+def _web_questions(inp: dict[str, Any]) -> list[dict[str, Any]]:
+    """The answered website questions alone, for a period without ad activity."""
+    connected = set(inp.get("connected") or [])
+    out = []
+    for q in QUESTIONS:
+        if q["id"] in web_insights.ANSWERED and set(q["requires"]) <= connected:
+            a = _web_answer(q, inp)
+            if a["answer"]:
+                out.append(
+                    {**q, "status": "answered", **a, "missing": [], "hint": None, "note": None}
+                )
+    return sorted(out, key=lambda q: _rank(q["priority"]))
+
+
 def _questions(ctx: _Ctx, camps, alerts, recs) -> list[dict[str, Any]]:
     out = []
     for q in QUESTIONS:
@@ -2378,7 +2417,7 @@ def _questions(ctx: _Ctx, camps, alerts, recs) -> list[dict[str, Any]]:
                     "answer": None,
                     "details": [],
                     "missing": missing,
-                    "hint": SOURCES[missing[0]]["hint"],
+                    "hint": _hint(ctx.inp, missing[0]),
                     "note": "Needs " + " and ".join(SOURCES[s]["name"] for s in missing) + ".",
                 }
             )
@@ -2391,6 +2430,8 @@ def _questions(ctx: _Ctx, camps, alerts, recs) -> list[dict[str, Any]]:
         ]
         if q["id"] in STORE_ANSWERED:
             a = _store_answer(q, ctx)
+        elif q["id"] in web_insights.ANSWERED:
+            a = _web_answer(q, ctx.inp)
         else:
             a = _answer(q, ctx, camps, alerts, recs)
             store = ctx.inp.get("store")
@@ -2461,7 +2502,7 @@ def build(inp: dict[str, Any]) -> dict[str, Any]:
 def _build(inp: dict[str, Any]) -> dict[str, Any]:
     connected = inp.get("connected") or []
     sources = [
-        {"id": k, "name": v["name"], "connected": k in connected, "hint": v["hint"]}
+        {"id": k, "name": v["name"], "connected": k in connected, "hint": _hint(inp, k)}
         for k, v in SOURCES.items()
     ]
     base = {
@@ -2490,7 +2531,7 @@ def _build(inp: dict[str, Any]) -> dict[str, Any]:
             "metric_flags": {},
             "campaigns": {"top": [], "wasting": [], "history": [], "count": 0},
             "recommendations": [],
-            "questions": [],
+            "questions": _web_questions(inp),
         }
     ctx = _Ctx(inp)
     f = ctx.fmt

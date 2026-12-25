@@ -31,6 +31,13 @@ export default function Privacy() {
           email address is shown so you know which login is connected.
         </li>
         <li>
+          <b>Google Analytics and Search Console data</b>: when you connect either one we receive a separate Google
+          refresh token (stored encrypted) with read-only permission for that product. We import, for the properties
+          and sites you add, daily totals: visits, engagement, new users, key events, purchases and revenue by channel,
+          source and landing page (Google Analytics), and Google Search clicks, impressions and positions by search
+          query and page (Search Console). These are totals: we do not receive data about individual visitors.
+        </li>
+        <li>
           <b>Meta Ads data</b>: when you connect Meta Ads (Facebook and Instagram ads) with Facebook Login, we
           receive an access token (stored encrypted) with read-only permission (ads_read, and business_management to
           list ad accounts shared with you through a business portfolio). We import, for the ad accounts you select:
@@ -98,6 +105,10 @@ export default function Privacy() {
         left out.
       </p>
       <p>
+        Google Analytics and Search Console data is never included either: no visits, channels, landing pages, search
+        queries, clicks or positions. getmatics answers questions about them itself, without an AI model.
+      </p>
+      <p>
         getmatics uses Gemini&apos;s free (unpaid) tier. Under Google&apos;s{" "}
         <a href="https://ai.google.dev/gemini-api/terms">Gemini API Additional Terms of Service</a>, Google may use
         what is sent to provide, improve and develop its products and machine learning technologies, and human
@@ -114,10 +125,10 @@ export default function Privacy() {
         <a href="https://developers.google.com/terms/api-services-user-data-policy">
           Google API Services User Data Policy
         </a>
-        , including the Limited Use requirements. Google Ads data is used only to provide the reporting and
+        , including the Limited Use requirements. Google Ads, Google Analytics and Search Console data is used only to provide the reporting and
         question-answering features you see in getmatics, is not transferred to others except as needed to provide
-        those features (including to an AI assistant you connected yourself, and to Google&apos;s Gemini API when you
-        ask a question in getmatics, as described above), for security, or to comply with law, and is never used
+        those features (including to an AI assistant you connected yourself and, for Google Ads data only, to
+        Google&apos;s Gemini API when you ask a question in getmatics, as described above), for security, or to comply with law, and is never used
         for advertising. We do not use it to train AI models. People at getmatics do not read your Google data
         unless you ask us to for support, it is needed for security, or the law requires it.
       </p>
@@ -156,7 +167,7 @@ export default function Privacy() {
         <li>Service providers that run getmatics for us: server hosting, where our database also runs (Hostinger), and sign-in (WorkOS).</li>
         <li>
           Google (Gemini API), for questions you ask inside getmatics, on the terms described in &quot;Questions answered
-          by Google Gemini&quot;. Meta Ads data is never sent to Gemini.
+          by Google Gemini&quot;. Meta Ads, Google Analytics and Search Console data is never sent to Gemini.
         </li>
         <li>
           AI assistants you connect yourself, such as ChatGPT (OpenAI) or Claude (Anthropic). Their use of the answers is covered by their
@@ -169,6 +180,10 @@ export default function Privacy() {
       <h2>How long we keep it</h2>
       <ul>
         <li>Imported Google Ads data: while the account is connected, for the history period you chose (up to 4 years).</li>
+        <li>
+          Imported Google Analytics and Search Console data: until you remove the property or site in Integrations, which
+          deletes its data at once, for the history period you chose (up to 48 and 16 months).
+        </li>
         <li>
           Imported Meta Ads data: while the account is connected, for the history period you chose (up to 37 months).
           Disconnecting a Facebook login deletes its stored token at once (see &quot;Meta user data and how to delete it&quot;).
@@ -189,7 +204,7 @@ export default function Privacy() {
 
       <h2>Your choices</h2>
       <ul>
-        <li>Disconnect Google Ads or Meta Ads, or remove an AI connection, at any time in getmatics.</li>
+        <li>Disconnect Google Ads, Google Analytics, Search Console or Meta Ads, or remove an AI connection, at any time in getmatics.</li>
         <li>
           You can also remove getmatics&apos; access in your Google Account at{" "}
           <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.
