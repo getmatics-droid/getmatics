@@ -491,6 +491,8 @@ interface PlatformRow {
   /** One sentence: the next step, or what is connected. */
   line: string;
   hint?: string;
+  /** Under the name on the card while something needs fixing (default "Not refreshing"). */
+  cardLine?: string;
   /** The one next step. Without it the row only offers its details. */
   step?: { label: string; href?: string; disabled?: boolean };
   canManage: boolean;
@@ -499,6 +501,14 @@ interface PlatformRow {
   /** The last 30 days: set when the platform has data here, which gives it a card. */
   figures?: ReactNode;
 }
+
+/** The element id of a row. Never the row id itself: ad blockers hide elements with ids
+ * like "google-ads", which made Google Ads vanish from this page. */
+const DOM_ID: Record<RowId, string> = { "google-ads": "platform-google", "meta-ads": "platform-meta", shopify: "platform-shopify", analytics: "platform-analytics", search_console: "platform-search" };
+const panelId = (id: RowId) => `${DOM_ID[id]}-panel`;
+
+/** Connected, with nothing lost or refused. */
+const healthy = (r: PlatformRow) => r.todo === null && r.chip[1] !== "bad" && r.chip[1] !== "warn";
 
 const SOURCE_ROW: Partial<Record<SourceId, RowId>> = { google_ads: "google-ads", meta_ads: "meta-ads", shopify: "shopify", ga4: "analytics", search_console: "search_console" };
 
@@ -512,7 +522,7 @@ function NextStep({ row, open, onToggle, error }: { row: PlatformRow; open: bool
   // A platform with a card keeps its details there.
   const details = row.panel && !row.figures;
   return (
-    <li className="platform" id={row.id}>
+    <li className="platform" id={DOM_ID[row.id]}>
       <div className="platform-row">
         <span className="platform-logo" style={{ color: row.color }}>
           {row.mark}
@@ -544,7 +554,7 @@ function NextStep({ row, open, onToggle, error }: { row: PlatformRow; open: bool
             </button>
           )}
           {details && (!step || step.href || open) && (
-            <button className="btn btn-secondary" aria-expanded={open} aria-controls={open ? `${row.id}-panel` : undefined} onClick={onToggle}>
+            <button className="btn btn-secondary" aria-expanded={open} aria-controls={open ? panelId(row.id) : undefined} onClick={onToggle}>
               {open ? "Close" : row.canManage ? "Manage" : "Details"}
               <span className="sr-only"> {row.name}</span>
               <IconChevronDown style={{ transform: open ? "rotate(180deg)" : undefined }} />
@@ -572,7 +582,7 @@ function ReturnNote({ row }: { row: PlatformRow }) {
 
 function PlatformPanel({ row, error }: { row: PlatformRow; error: string | null }) {
   return (
-    <div className="platform-panel" id={`${row.id}-panel`}>
+    <div className="platform-panel" id={panelId(row.id)}>
       {error && (
         <div className="platform-section">
           <Note tone="bad" icon={<IconAlert />} title="That didn't work">
@@ -589,21 +599,21 @@ function PlatformPanel({ row, error }: { row: PlatformRow; error: string | null 
 function PlatformCard({ row, open, onToggle }: { row: PlatformRow; open: boolean; onToggle: () => void }) {
   const attention = row.todo === null && (row.chip[1] === "warn" || row.chip[1] === "bad");
   return (
-    <div className={`conn-card ${row.todo === null ? "" : "off"} ${open ? "open" : ""}`} id={row.todo === null ? row.id : undefined}>
+    <div className={`conn-card ${row.todo === null ? "" : "off"} ${open ? "open" : ""}`} id={row.todo === null ? DOM_ID[row.id] : undefined}>
       <div className="conn-card-head">
         <span className="conn-logo" style={{ color: row.color }}>
           {row.mark}
         </span>
         <div className="grow" style={{ minWidth: 0 }}>
           <strong>{row.name}</strong>
-          <span className="xsmall muted">{row.todo === null ? row.line : "Not refreshing"}</span>
+          <span className="xsmall muted">{row.todo === null ? row.line : (row.cardLine ?? "Not refreshing")}</span>
         </div>
       </div>
       <div className="spread">
         <Chip tone={row.chip[1]} dot>
           {row.chip[0]}
         </Chip>
-        <button className="btn btn-secondary btn-sm" aria-expanded={open} aria-controls={open ? `${row.id}-panel` : undefined} onClick={onToggle}>
+        <button className="btn btn-secondary btn-sm" aria-expanded={open} aria-controls={open ? panelId(row.id) : undefined} onClick={onToggle}>
           {open ? "Close" : attention ? "Review" : row.canManage ? "Manage" : "Details"}
           <span className="sr-only"> {row.name}</span>
         </button>
@@ -704,7 +714,7 @@ function WebFigures({ workspaceId, product }: { workspaceId: string; product: We
 /** How many platforms are connected, and the state of each, planned ones included. */
 function IntegrationHealth({ rows, webEnabled, metaListed, onOpen, onImportStatus }: { rows: PlatformRow[]; webEnabled: boolean; metaListed: boolean; onOpen: (id: RowId) => void; onImportStatus?: () => void }) {
   const total = rows.length;
-  const n = rows.filter((r) => r.todo === null).length;
+  const n = rows.filter(healthy).length;
   const r = 52;
   const c = 2 * Math.PI * r;
   return (
@@ -731,7 +741,13 @@ function IntegrationHealth({ rows, webEnabled, metaListed, onOpen, onImportStatu
             const step = row?.canManage && row.todo !== FIX ? row.step : undefined;
             return (
               <li key={src.id}>
-                {row?.todo === null ? <IconCheckCircle style={{ color: "var(--c-growth)" }} /> : <span className="ring-dot" />}
+                {!row || (row.todo !== null && row.todo !== FIX) ? (
+                  <span className="ring-dot" />
+                ) : healthy(row) ? (
+                  <IconCheckCircle style={{ color: "var(--c-growth)" }} />
+                ) : (
+                  <IconAlert style={{ color: row.chip[1] === "bad" ? "var(--down)" : "var(--warn)" }} />
+                )}
                 <span className="grow truncate">{src.name}</span>
                 {!row ? (
                   <span className="xsmall muted">{src.status === "planned" ? "Planned" : "—"}</span>
@@ -970,6 +986,7 @@ export function DataSources({
   if (shop) {
     const stores = shop.stores;
     const live = stores.filter((s) => s.status === "connected");
+    const lost = stores.find((s) => s.status === "needs_reconnect");
     const m = shopifyReturned ? SHOPIFY_RETURN[shopifyReturned] : undefined;
     const base = {
       id: "shopify" as const,
@@ -990,13 +1007,14 @@ export function DataSources({
         line: "Real sales, refunds and profit. Type your store address, then approve in Shopify.",
         step: { label: "Connect" },
       });
-    } else if (live.length === 0) {
-      const s = stores[0];
+    } else if (live.length === 0 || lost) {
+      const s = lost ?? stores[0];
       rows.push({
         ...base,
         todo: FIX,
         chip: SHOPIFY_STATE[s.sync_state],
         line: `${storeLabel(s)}: imported orders stay available, but nothing new is imported. Approve access in Shopify again.`,
+        cardLine: live.length ? `${live.length} of ${stores.length} stores refreshing` : undefined,
         step: { label: "Reconnect", href: api.shopifyConnectUrl(workspaceId, s.shop_domain), disabled: !shop.configured },
       });
     } else {
@@ -1043,11 +1061,12 @@ export function DataSources({
           line: `${product === "analytics" ? "Website traffic and key events" : "Organic Google searches and rankings"}. Sign in with Google, then choose the ${p.item} to import.`,
           step: { label: "Connect", ...signIn },
         });
-      } else if (!sources.some((s) => s.status === "connected")) {
+      } else if (!sources.some((s) => s.status === "connected") || sources.some((s) => s.status === "needs_reconnect")) {
         rows.push({
           ...base,
           todo: FIX,
-          chip: sources.length ? WEB_STATE[sources[0].sync_state] : CONNECTION.needs_reconnect,
+          chip: WEB_STATE[(sources.find((s) => s.status === "needs_reconnect") ?? sources[0])?.sync_state ?? "needs_reconnect"],
+          cardLine: sources.some((s) => s.status === "connected") ? `Some ${p.items} are not refreshing` : undefined,
           line: "Imported figures stay available, but nothing new is imported. Sign in with Google again.",
           step: { label: "Reconnect", ...signIn },
           panel,
@@ -1094,7 +1113,7 @@ export function DataSources({
     if (!row) return;
     if (row.panel) setOpen(row.id);
     setTarget(null);
-setPinned(row.figures && row.panel ? `${id}-panel` : id);
+setPinned(row.figures && row.panel ? panelId(row.id) : DOM_ID[row.id]);
   }, [target, rows, status]);
   // Cards of platforms that load a moment later push the row down: stay on it meanwhile.
   useEffect(() => {
@@ -1109,7 +1128,7 @@ setPinned(row.figures && row.panel ? `${id}-panel` : id);
     if (open === id) return;
     // The details open under the cards: bring them into view when they start below the fold.
     requestAnimationFrame(() => {
-      const panel = document.getElementById(`${id}-panel`);
+      const panel = document.getElementById(panelId(id));
       if (panel && panel.getBoundingClientRect().top > window.innerHeight - 200) panel.scrollIntoView({ block: "start", behavior: "smooth" });
     });
   };

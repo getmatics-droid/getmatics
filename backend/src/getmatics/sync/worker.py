@@ -204,6 +204,17 @@ class Worker:
             self._tokens[integration.id] = token
         return token
 
+    async def _access_removed(self, integration: Integration, credential) -> bool:
+        """After Google refused an access token (HTTP 401): is the login itself gone?"""
+        self._tokens.pop(integration.id, None)
+        try:
+            await self._access_token(integration, credential)
+        except ReconnectNeeded:
+            return True
+        except GoogleError:
+            return False
+        return False
+
     async def _write(self, job: dict[str, Any], report: Report, rows: list[dict[str, Any]]) -> None:
         table = report.table
         owner = {"workspace_id": job["workspace_id"], "ad_account_id": job["ad_account_id"]}
@@ -353,6 +364,17 @@ class Worker:
                     last_error=str(exc),
                 )
                 raise QuotaReached from exc
+            if exc.http_status == 401 and await self._access_removed(integration, credential):
+                message = (
+                    "Google no longer accepts this connection (access was removed or expired). "
+                    "Please reconnect Google Ads."
+                )
+                await self._finish(job["id"], status="failed", finished_at=now, last_error=message)
+                await self._mark_integration(
+                    integration.id, IntegrationStatus.NEEDS_RECONNECT, message
+                )
+                stats.failed += 1
+                return
             if exc.fatal:
                 await self._finish(job["id"], status="failed", finished_at=now, last_error=str(exc))
                 await self._mark_integration(integration.id, IntegrationStatus.ERROR, str(exc))

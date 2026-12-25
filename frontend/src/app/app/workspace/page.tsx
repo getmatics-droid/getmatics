@@ -9,7 +9,7 @@ import { AppShell, FullPageLoading, PageHead, Tab, TABS, visibleTabs, workspaceH
 import { GoogleAdsMark, IconAlert, MetaAdsMark } from "@/components/icons";
 import { presetRange, Preset, Range, RangePicker } from "@/components/RangePicker";
 import { AccountFilter, Note } from "@/components/ui";
-import { NeedsConnectionState, ReconnectState, StaleState } from "@/components/states";
+import { NeedsConnectionState, ReconnectManyState, ReconnectState, StaleState } from "@/components/states";
 
 const STALE_AFTER_MS = 30 * 3600 * 1000;
 import { AiConnections } from "./AiConnections";
@@ -126,6 +126,42 @@ function WorkspacePage() {
       .catch(() => setMeta(null));
   }, [id, loadStatus]);
 
+  // Someone may have removed our access at Google or Meta, which neither tells us: ask on
+  // arrival and on coming back to this tab, and show the result right away.
+  useEffect(() => {
+    if (!id) return;
+    let stopped = false;
+    const check = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        await api.checkConnections(id);
+        const [c, m, w, st] = await Promise.all([
+          api.googleAds(id),
+          api.metaAds(id).catch(() => null),
+          api.webSources(id).catch(() => null),
+          api.shopify(id).catch(() => null),
+        ]);
+        if (stopped) return;
+        // Replace only what changed, so nobody loses choices they are making on the page.
+        const states = (items: { id: string; status: string }[]) => items.map((x) => `${x.id}:${x.status}`).join();
+        const web = (x: WebSources) => states([...x.logins, ...x.sources]);
+        setConn((old) => (old?.status === c.status ? old : c));
+        if (m) setMeta((old) => (old?.status === m.status ? old : m));
+        if (w) setWeb((old) => (old && web(old) === web(w) ? old : w));
+        if (st) setShop((old) => (old && states(old.stores) === states(st.stores) ? old : st));
+        void loadStatus();
+      } catch {
+        // The page keeps showing the last known state.
+      }
+    };
+    void check();
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      stopped = true;
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [id, loadStatus]);
+
   // While a Google Analytics / Search Console import runs, refresh its state now and then.
   const webBusy = web?.sources.some((s) => s.sync_state === "importing_history" || s.sync_state === "refreshing") ?? false;
   useEffect(() => {
@@ -238,7 +274,10 @@ function WorkspacePage() {
   const accounts = (status?.accounts ?? []).filter((a) => !platform || (a.platform ?? "google_ads") === platform);
   // One source of truth (GET /sync summary): the toolbar, dashboard and Data sources agree.
   const importing = status?.summary.importing ?? false;
-  const needsAttention = conn.status === "needs_reconnect" || conn.status === "error" || meta?.status === "needs_reconnect" || status?.summary.state === "attention";
+  const webLost = web?.enabled ? web.sources.filter((s) => s.status === "needs_reconnect") : [];
+  const storeLost = shop?.stores.find((s) => s.status === "needs_reconnect");
+  const needsAttention =
+    conn.status === "needs_reconnect" || conn.status === "error" || meta?.status === "needs_reconnect" || webLost.length > 0 || !!storeLost || status?.summary.state === "attention";
   const lastSync = accounts.map((a) => a.last_synced_at).filter(Boolean).sort().reverse()[0] ?? null;
   const usesRange = tab === "dashboard" || tab === "sales" || tab === "website" || tab === "insights" || tab === "campaigns" || tab === "reports";
 
@@ -303,7 +342,7 @@ function WorkspacePage() {
   const pillTabs = tab === "dashboard" || tab === "campaigns" || tab === "reports" || tab === "insights";
   const pillTitle = lastSync ? `Last import ${new Date(lastSync).toLocaleString()} (${ago(lastSync)})` : "Not imported yet";
   const pillState = (c: GoogleAdsConnection) =>
-    c.status === "connected" ? <span className="ok">Connected</span> : <span className="bad">{c.status === "needs_reconnect" ? "Reconnect" : "Needs attention"}</span>;
+    c.status === "connected" ? <span className="ok">Connected</span> : <span className="bad">{c.status === "needs_reconnect" ? "Reconnect" : c.status === "disconnected" ? "Disconnected" : "Needs attention"}</span>;
   const connPill = pillTabs ? (
     <>
       {conn.status !== "not_connected" && (
@@ -346,12 +385,34 @@ function WorkspacePage() {
       </div>
     ) : null;
 
-  const reconnectNote =
-    tab !== "data" && tab !== "website" && conn.status === "needs_reconnect" ? (
-      <div style={{ marginBottom: 16 }}>
-        <ReconnectState href={connectHref} canManage={canManage} since={lastSync} />
-      </div>
-    ) : null;
+  // Every platform this page's figures come from that lost its connection.
+  const lost: { source: string; href: string; since: string | null; disconnected?: boolean }[] = [];
+  if (tab !== "data") {
+    const synced = (p: string) => (status?.accounts ?? []).filter((a) => (a.platform ?? "google_ads") === p).map((a) => a.last_synced_at).filter(Boolean).sort().reverse()[0] ?? null;
+    const usesStore = tab === "dashboard" || tab === "sales" || tab === "insights";
+    if (tab !== "website") {
+      const adsLost = (c: AdConnection | null) => c?.status === "needs_reconnect" || (c?.status === "disconnected" && c.accounts.some((a) => a.selected));
+      if (adsLost(conn)) lost.push({ source: "Google Ads", href: connectHref, since: synced("google_ads"), disconnected: conn.status === "disconnected" });
+      if (adsLost(meta)) lost.push({ source: "Meta Ads", href: api.metaAdsConnectUrl(workspace.id), since: synced("meta_ads"), disconnected: meta?.status === "disconnected" });
+    }
+    if (usesStore && storeLost) lost.push({ source: `Shopify (${storeLost.name ?? storeLost.shop_domain})`, href: api.shopifyConnectUrl(workspace.id, storeLost.shop_domain), since: storeLost.orders_synced_at });
+    if (tab === "website" || tab === "dashboard") {
+      for (const product of ["analytics", "search_console"] as const) {
+        const source = webLost.find((s) => s.product === product);
+        if (source) lost.push({ source: product === "analytics" ? "Google Analytics" : "Search Console", href: api.webConnectUrl(workspace.id, product), since: source.synced_at });
+      }
+    }
+  }
+  // Always one note, however many were lost: several are fixed one by one on Integrations.
+  const reconnectNote = lost.length > 0 && (
+    <div style={{ marginBottom: 16 }}>
+      {lost.length === 1 ? (
+        <ReconnectState {...lost[0]} canManage={canManage} />
+      ) : (
+        <ReconnectManyState sources={lost.map((l) => l.source)} href={workspaceHref(workspace.id, "data")} canManage={canManage} />
+      )}
+    </div>
+  );
 
   // Stale: connected, nothing importing, but the newest import is older than 30 hours.
   const staleNote =

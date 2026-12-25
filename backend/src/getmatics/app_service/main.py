@@ -18,6 +18,7 @@ from getmatics.auth.routes import router as auth_router
 from getmatics.auth.workos import IdentityProvider, WorkOSAuthKit
 from getmatics.config import Environment, get_settings
 from getmatics.db import get_engine
+from getmatics.integrations import health
 from getmatics.integrations.google_ads.gateway import GoogleAdsGateway, GoogleAdsRest
 from getmatics.integrations.google_web import routes as google_web_routes
 from getmatics.integrations.google_web.gateway import GoogleWebGateway, GoogleWebRest
@@ -76,6 +77,7 @@ def create_app(
     app.state.shopify = shopify or ShopifyRest(settings)
     app.state.google_web = google_web or GoogleWebRest(settings)
     app.state.meta_ads = meta_ads or MetaAdsRest(settings)
+    app.state.login_checks = {}  # when each login was last checked (integrations.health)
     if settings.google_ads_missing_settings:
         log.warning(
             "Google Ads connect is off until these settings are set",
@@ -154,6 +156,7 @@ def create_app(
     app.include_router(shopify_routes.api_router)
     app.include_router(google_web_routes.oauth_router)
     app.include_router(google_web_routes.api_router)
+    app.include_router(health.router)
     app.include_router(sync_router)
     app.include_router(metrics_router)
     app.include_router(oauth_router)
