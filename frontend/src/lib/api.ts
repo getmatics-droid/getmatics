@@ -790,6 +790,9 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
+  /** Asks Google and Meta whether this workspace's logins still work. */
+  checkConnections: (workspaceId: string) =>
+    request<{ changed: boolean }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/connections/check`, { method: "POST" }),
   googleAdsConnectUrl: (workspaceId: string) =>
     `/integrations/google-ads/connect?workspace_id=${encodeURIComponent(workspaceId)}`,
   metaAdsConnectUrl: (workspaceId: string) =>

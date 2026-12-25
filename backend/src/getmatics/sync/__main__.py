@@ -29,6 +29,7 @@ import time
 from getmatics import demo_data
 from getmatics.config import get_settings
 from getmatics.db import get_engine
+from getmatics.integrations import health
 from getmatics.integrations.google_ads.gateway import GoogleAdsRest
 from getmatics.integrations.google_web import sync as web_sync
 from getmatics.integrations.google_web.gateway import GoogleWebRest
@@ -53,8 +54,20 @@ async def _refresh_demo_data() -> None:
         log.exception("sample data refresh failed")
 
 
+async def _check_logins() -> None:
+    """Notice logins whose access was removed at Google or Meta."""
+    settings = get_settings()
+    try:
+        await health.check_logins(
+            health.Gateways(GoogleAdsRest(settings), GoogleWebRest(settings), MetaAdsRest(settings))
+        )
+    except Exception:  # noqa: BLE001 - a failed check must never stop real syncs
+        log.exception("login check failed")
+
+
 async def _run(max_minutes: float) -> None:
     await _refresh_demo_data()
+    await _check_logins()
     await planner.plan_due()
     await shopify_sync.run_all(ShopifyRest(get_settings()))
     await _web_steps(GoogleWebRest(get_settings()), max_minutes * 60 / 5)
@@ -68,11 +81,14 @@ async def _loop(poll_seconds: float) -> None:
     shopify = ShopifyRest(get_settings())
     web = GoogleWebRest(get_settings())
     log.info("sync loop started", extra={"poll_seconds": poll_seconds})
-    last_demo = 0.0
+    last_demo = last_check = float("-inf")
     while True:
         if time.monotonic() - last_demo > DEMO_REFRESH_SECONDS:
             await _refresh_demo_data()
             last_demo = time.monotonic()
+        if time.monotonic() - last_check > health.LOOP_EVERY_SECONDS:
+            await _check_logins()
+            last_check = time.monotonic()
         try:
             await planner.plan_due()
             # Shopify first: each store takes one short step (start or check an export).

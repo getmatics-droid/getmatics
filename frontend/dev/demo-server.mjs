@@ -21,6 +21,9 @@ import { spawn } from "node:child_process";
 
 const ROOT = fileURLToPath(new URL("../out/", import.meta.url));
 const PORT = Number(process.env.PORT ?? 4000);
+// DEMO_LOST=google,meta,shopify,web: these logins turn out to be removed when the page
+// checks its connections (Shopify: a second store lost its access from the start).
+const LOST = (process.env.DEMO_LOST ?? "").split(",").filter(Boolean);
 const SCENARIO = process.env.DEMO ?? "new";
 const IMPORT_SECONDS = Number(process.env.IMPORT_SECONDS ?? 45);
 // DEMO_STALE=1: last import 3 days ago (shows the "Data may be out of date" state).
@@ -754,7 +757,7 @@ function webOut(ws) {
   const last = WEB_DAILY[WEB_DAILY.length - 1].date;
   const src = (product, id, name, extra) => ({
     id: `${product}-1`, product, external_id: id, name, account_name: null, currency_code: null, time_zone: null,
-    login_email: "owner@northwind-outdoor.com", status: "connected", sync_state: "up_to_date", last_error: null,
+    login_email: "owner@northwind-outdoor.com", ...(LOST.includes("web") && state.lostSeen?.[ws] ? { status: "needs_reconnect", sync_state: "needs_reconnect" } : { status: "connected", sync_state: "up_to_date" }), last_error: null,
     history_months: 12, max_history_months: product === "analytics" ? 48 : 16, history_done: true, history_from: first,
     synced_at: synced, days: WEB_DAILY.length, first_day: first, last_day: last, ...extra,
   });
@@ -907,6 +910,7 @@ function shopifyOut(ws) {
       customers_count: 9214,
     });
   }
+  if (LOST.includes("shopify") && stores.length) stores.push({ ...stores[0], id: "store2", shop_domain: "northwind-outlet.myshopify.com", name: "Northwind Outlet", status: "needs_reconnect", sync_state: "needs_reconnect", orders_synced_at: addDays(iso(today), -9) + "T10:00:00Z" });
   return { workspace_id: ws, configured: true, missing_settings: [], can_manage: true, can_delete_data: true, max_history_months: 48, stores };
 }
 
@@ -1257,6 +1261,15 @@ async function api(req, res, url) {
     return json(res, connOut(ws));
   }
   if (rest === "/google-ads") return json(res, connOut(ws));
+  if (rest === "/connections/check") {
+    const changed = LOST.length > 0 && !state.lostSeen?.[ws];
+    if (changed) {
+      (state.lostSeen ??= {})[ws] = true;
+      if (LOST.includes("google")) state.conns[ws].status = "needs_reconnect";
+      if (LOST.includes("meta")) metaOf(ws).status = "needs_reconnect";
+    }
+    return json(res, { changed });
+  }
   if (rest.startsWith("/shopify/stores/") && req.method === "PUT") {
     const b = await body(req);
     if (typeof b.include_test_orders === "boolean") state.shopifyTestOrders = b.include_test_orders;

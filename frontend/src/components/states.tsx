@@ -102,12 +102,12 @@ export function StaleState({ lastSynced, action }: { lastSynced: string | null; 
 }
 
 /** The platform refused our access: someone must reconnect. */
-export function ReconnectState({ source = "Google Ads", href, canManage, since }: { source?: string; href: string; canManage: boolean; since?: string | null }) {
+export function ReconnectState({ source = "Google Ads", href, canManage, since, disconnected }: { source?: string; href: string; canManage: boolean; since?: string | null; disconnected?: boolean }) {
   return (
     <Note
       tone="bad"
       icon={<IconAlert />}
-      title={`${source} needs reconnecting`}
+      title={disconnected ? `${source} is disconnected` : `${source} needs reconnecting`}
       action={
         canManage ? (
           <a className="btn btn-primary btn-sm" href={href}>
@@ -116,7 +116,7 @@ export function ReconnectState({ source = "Google Ads", href, canManage, since }
         ) : undefined
       }
     >
-      {source} stopped accepting our access, so data is no longer refreshing{since ? ` (last import ${ago(since)})` : ""}.{canManage ? "" : " Ask a manager or admin to reconnect it."}
+      {disconnected ? "Its data" : `${source} stopped accepting our access, so data`} is no longer refreshing{since ? ` (last import ${ago(since)})` : ""}.{canManage ? "" : " Ask a manager or admin to reconnect it."}
     </Note>
   );
 }
