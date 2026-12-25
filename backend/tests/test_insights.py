@@ -70,7 +70,7 @@ async def test_flags_wasting_and_top_campaigns(client, ws):  # noqa: F811
 async def test_questions_follow_connected_sources_and_priority(client, ws):  # noqa: F811
     out, _ = await _insights(client, ws)
     qs = {q["id"]: q for q in out["questions"]}
-    assert len(qs) == len(insights.QUESTIONS) == 32
+    assert len(qs) == len(insights.QUESTIONS) == 35
     # Google Ads only: Shopify, Meta, SEO and profit questions are unavailable.
     for qid in ("sales_last_month", "profit", "google_vs_meta", "organic_traffic"):
         assert qs[qid]["status"] == "unavailable" and qs[qid]["answer"] is None

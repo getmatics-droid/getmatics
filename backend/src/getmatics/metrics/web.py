@@ -237,6 +237,9 @@ async def search(
     limit: int = 10,
     sort: str = "clicks",
 ) -> dict[str, Any]:
+    """Search Console figures per site. Its data is 2-3 days behind, so when the end of
+    the period has no data yet, ``previous`` covers the same number of days as the days
+    that do (otherwise every recent period would look like a drop)."""
     prev_start, prev_end = previous_period(start, end)
     sites = []
     for p in await sources(session, workspace_id, "gsc"):
@@ -244,11 +247,15 @@ async def search(
             text("SELECT MAX(day) FROM gsc_daily WHERE source_id = :sid AND impressions > 0"),
             {"sid": p["id"]},
         )
+        compared_to = prev_end
+        if latest and start <= latest < end:
+            compared_to = prev_start + (latest - start)
         entry = _source_info(p) | {
             "site_url": p["external_id"],
             "latest_day_with_data": latest,
             "totals": await _gsc_totals(session, p["id"], start, end),
-            "previous": await _gsc_totals(session, p["id"], prev_start, prev_end),
+            "previous": await _gsc_totals(session, p["id"], prev_start, compared_to),
+            "previous_end": compared_to,
             "queries": await _gsc_group(
                 session, p["id"], start, end, "gsc_query_daily", "query", limit, sort
             ),
@@ -287,7 +294,8 @@ def warnings(ga: dict[str, Any], gsc: dict[str, Any], end: date) -> list[str]:
         if latest and latest < end:
             out.append(
                 f"{site['name']}: Search Console has data up to {latest.isoformat()} "
-                "(it is usually 2-3 days behind); later days are missing, not zero."
+                "(it is usually 2-3 days behind); later days are missing, not zero, "
+                "and changes compare the same number of days."
             )
     if gsc["sites"]:
         out.append(

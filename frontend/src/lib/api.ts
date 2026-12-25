@@ -451,7 +451,7 @@ export interface StoreSales {
   warnings: string[];
 }
 
-export type SummaryPage = "overview" | "advertising" | "sales";
+export type SummaryPage = "overview" | "advertising" | "sales" | "website";
 
 /** A page's intelligence summary (metrics/summary.py): rule-based, no model call. */
 export interface PageSummary {
