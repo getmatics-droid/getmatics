@@ -3,10 +3,12 @@
   overview     the whole business: store sales (when Shopify is connected), ad spend
                and results, and what needs attention first
   advertising  the ad platforms only: spend at issue, or what is working
-  sales        Shopify only: net sales, orders, average order, products
+  sales        Shopify: net sales, orders, average order, products and, with Google
+               Analytics, whether a change came from visits or from buying
+  website      Google Analytics visits and Google Search clicks (Search Console)
 
 When the person picked one ad platform (inp["platform"]), the overview and advertising
-summaries cover that platform alone: no store sales, no other platform.
+summaries cover that platform alone: no store sales, no website, no other platform.
 
 Built from the insights inputs and result (see insights.build), so the summaries use
 the same rules, thresholds and wording as the rest of the app. No model call is
@@ -27,7 +29,9 @@ from __future__ import annotations
 
 from typing import Any
 
-PAGES = ("overview", "advertising", "sales")
+from getmatics.metrics import web_insights
+
+PAGES = ("overview", "advertising", "sales", "website")
 
 
 def _f(v: Any) -> float | None:
@@ -262,8 +266,10 @@ def _sales(inp: dict[str, Any], fmt_cls) -> dict[str, Any]:
             "notes": notes,
         }
     ch = _chg(net, _f(p.get("net_sales")))
+    site = inp.get("website") or {}
+    ga = site.get("ga") if site.get("properties") == 1 else None
     headline = f"{f.money(net)} in net sales from {f.num(orders)} orders{_updown(ch)}."
-    sentences = []
+    sentences = [s for s in (web_insights.reason_sentence(inp, f),) if s]
     aov = _f(t.get("average_order_value"))
     aov_ch = _chg(aov, _f(p.get("average_order_value")))
     if aov is not None:
@@ -282,7 +288,8 @@ def _sales(inp: dict[str, Any], fmt_cls) -> dict[str, Any]:
         highlight = {
             "label": "Estimated profit",
             "value": f.money(profit),
-            "note": "after product cost and ad spend; other costs not included",
+            "note": (per.get("profit") or {}).get("basis")
+            or "after product cost and ad spend; other costs not included",
         }
     elif roas is not None:
         highlight = {
@@ -295,7 +302,15 @@ def _sales(inp: dict[str, Any], fmt_cls) -> dict[str, Any]:
     rows = [
         {"label": "New customers", "value": f.num(t.get("new_customers")), "tab": "sales"},
     ]
-    if aov is not None:
+    if ga and ga["totals"]["sessions"]:
+        rows.append(
+            {
+                "label": "Website visits",
+                "value": f.num(ga["totals"]["sessions"]),
+                "tab": "website",
+            }
+        )
+    elif aov is not None:  # already in the text above
         rows.append({"label": "Average order", "value": f.money(aov), "tab": "sales"})
     if roas is not None and highlight["label"] != "Total ROAS":
         rows.append({"label": "Total ROAS", "value": f.x(roas), "tab": "sales"})
@@ -321,15 +336,101 @@ def _sales(inp: dict[str, Any], fmt_cls) -> dict[str, Any]:
     }
 
 
+# --- website -------------------------------------------------------------------------
+
+
+def _website(inp: dict[str, Any], fmt) -> dict[str, Any]:
+    site = inp.get("website")
+    if not site:
+        return _empty(
+            "website",
+            "needs_source",
+            "Connect Google Analytics or Search Console to see website visits.",
+            "",
+            "data",
+        )
+    ga, gsc = site.get("ga"), site.get("gsc")
+    visits = ga["totals"]["sessions"] if ga else 0
+    clicks = gsc["totals"]["clicks"] if gsc else 0
+    if not visits and not clicks:
+        return _empty("website", "no_data", "No website visits recorded in this period.")
+    sentences, rows, notes = [], [], []
+    v_ch = _chg(visits, ga["previous"]["sessions"]) if ga and not ga["not_comparable"] else None
+    c_ch = _chg(clicks, gsc["previous"]["clicks"]) if gsc and not gsc["not_comparable"] else None
+    main = v_ch if visits else c_ch
+    if visits:
+        headline = f"{fmt.num(visits)} website visits{_updown(v_ch)}."
+        t = ga["totals"]
+        rate = t["engagement_rate"]
+        highlight = {
+            "label": "Engaged visits",
+            "value": fmt.pct(rate),
+            "note": "10 seconds or more, a key event or 2+ pages",
+        }
+        top = next((c for c in ga["channels"] if c["sessions"]), None)
+        share = f"{top['name']} brings {fmt.pct(top['sessions'] / visits)} of visits" if top else ""
+        if v_ch is not None and abs(v_ch) >= web_insights.MIN_CHANGE_PCT:
+            c = web_insights.biggest_mover(ga, v_ch > 0)
+            if c:
+                who = " and" if top and c["name"] == top["name"] else f". {c['name']}"
+                share += (
+                    f"{who} {'gained' if v_ch > 0 else 'lost'} the most "
+                    f"({fmt.num(c['previous_sessions'])} to {fmt.num(c['sessions'])})"
+                )
+        if share:
+            sentences.append(f"{share}.")
+        rows.append({"label": "New visitors", "value": fmt.num(t["new_users"]), "tab": "website"})
+        if t["key_events"]:
+            rows.append(
+                {"label": "Key events", "value": fmt.num(t["key_events"]), "tab": "website"}
+            )
+        if site["properties"] > 1:
+            notes.append(
+                f"{ga['name']} only: the busiest of {site['properties']} Analytics properties."
+            )
+        elif ga["not_comparable"]:
+            notes.append(f"No comparison: {ga['not_comparable']}.")
+    else:
+        headline = f"{fmt.num(clicks)} clicks from Google Search{_updown(c_ch)}."
+        highlight = {
+            "label": "Average position",
+            "value": f"{gsc['totals']['position']:.1f}",
+            "note": "in Google Search, 1 is first",
+        }
+    if clicks:
+        if visits:
+            sentences.append(f"Google Search brought {fmt.num(clicks)} clicks{_updown(c_ch)}.")
+        rows.append({"label": "Google Search clicks", "value": fmt.num(clicks), "tab": "website"})
+        if gsc["queries"]:
+            q = gsc["queries"][0]
+            sentences.append(f"The top search is “{q['name']}”.")
+        if str(gsc["end"]) < str(inp["period"]["end"]):
+            notes.append(f"Search Console has data up to {gsc['end']} so far.")
+    return {
+        "page": "website",
+        "status": "ok",
+        "tone": "neutral" if main is None else "good" if main >= 0 else "warn",
+        "headline": headline,
+        "body": " ".join(sentences),
+        "highlight": highlight,
+        "rows": rows[:3],
+        "notes": notes,
+        "action": {"tab": "website"},
+    }
+
+
 # --- overview ------------------------------------------------------------------------
 
 
-def _overview(inp, res, ads, sales, fmt) -> dict[str, Any]:
+def _overview(inp, res, ads, sales, website, fmt) -> dict[str, Any]:
     if inp.get("platform"):  # one ad platform picked: the read of that platform only
         return {**ads, "page": "overview"}
     has_store = sales["status"] == "ok"
     has_ads = ads["status"] == "ok"
+    has_site = website["status"] == "ok"
     if not has_store and not has_ads:
+        if has_site and "mixed_currency" not in (sales["status"], ads["status"]):
+            return {**website, "page": "overview"}
         if sales["status"] == "mixed_currency" or ads["status"] == "mixed_currency":
             return (
                 {**ads, "page": "overview"}
@@ -359,6 +460,9 @@ def _overview(inp, res, ads, sales, fmt) -> dict[str, Any]:
     if has_store:
         headline = sales["headline"]
         store = inp["store"]
+        reason = web_insights.reason_sentence(inp, type(fmt)(store["currency"]))
+        if reason:
+            sentences.append(reason)
         bl = store["period"].get("blended") or {}
         if has_ads and bl.get("total_roas") is not None:
             sentences.append(
@@ -390,6 +494,8 @@ def _overview(inp, res, ads, sales, fmt) -> dict[str, Any]:
             rows = list(ads["rows"])
             if ads["body"]:
                 sentences.append(ads["body"])
+    if has_site and not has_store:
+        sentences.append(website["headline"])
     if issues:
         sentences.append(f"First to check: {issues[0]['title'].rstrip('.')}.")
         rows.append({"label": "Needs attention", "value": str(len(issues)), "tab": "insights"})
@@ -421,10 +527,11 @@ def build(inp: dict[str, Any], res: dict[str, Any], fmt_cls) -> dict[str, dict[s
     fmt = fmt_cls(inp.get("currency"))
     ads = _advertising(inp, res, fmt)
     sales = _sales(inp, fmt_cls)
+    website = _website(inp, fmt)
     # The highlight keeps the colour of the page it comes from (profit on the overview
     # is not shown in warning colours because an ad campaign needs a look).
-    for s in (ads, sales):
+    for s in (ads, sales, website):
         if s.get("highlight"):
             s["highlight"]["tone"] = s["tone"]
-    overview = _overview(inp, res, ads, sales, fmt)
-    return {"overview": overview, "advertising": ads, "sales": sales}
+    overview = _overview(inp, res, ads, sales, website, fmt)
+    return {"overview": overview, "advertising": ads, "sales": sales, "website": website}

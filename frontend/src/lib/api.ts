@@ -419,6 +419,44 @@ export interface StoreBlended {
   estimated_margin?: number | null;
 }
 
+export type ProfitLineKey = "net_sales" | "product_cost" | "ad_spend" | "shipping_income" | "shipping_cost" | "payment_fees" | "fixed_costs";
+
+/** Estimated profit (backend metrics/profit.py): signed lines that add up to it. */
+export interface StoreProfit {
+  status: "ok" | "needs_product_costs" | "importing" | "before_store_history" | "ad_spend_left_out";
+  /** More than 10% of product sales use the owner's average margin. */
+  rough: boolean;
+  estimated_profit: number | null;
+  /** Before the fixed monthly costs. */
+  profit_from_orders: number | null;
+  margin: number | null;
+  lines: { key: ProfitLineKey; amount: number }[];
+  included: Partial<Record<"product_cost" | "ad_spend" | "shipping" | "payment_fees" | "fixed_costs", { status: "yes" | "partial" | "no"; since?: string }>>;
+  basis: string | null;
+  product_cost_shares?: { shopify: number; average_margin: number };
+  store_history_from?: string;
+  previous_estimated_profit: number | null;
+  previous_profit_from_orders: number | null;
+  not_comparable: string | null;
+  products_without_cost: { product: string; net_sales: number }[];
+}
+
+export type CostKind = "payment_fee" | "shipping" | "fixed_monthly" | "average_margin";
+
+/** A cost the owner entered; start_date null = from the beginning. */
+export interface CostEntry {
+  kind: CostKind;
+  start_date: string | null;
+  amount: number | null;
+  percent: number | null;
+}
+
+export interface BusinessCosts {
+  items: (CostEntry & { currency: string })[];
+  store_currencies: string[];
+  can_edit: boolean;
+}
+
 export interface StoreProduct {
   product: string;
   units: number;
@@ -436,6 +474,7 @@ export interface StoreSalesCurrency {
   previous: StoreTotals;
   blended: StoreBlended;
   previous_blended: StoreBlended;
+  profit: StoreProfit;
   top_products: StoreProduct[];
   channels: { source: string; orders: number; sales: number }[];
   daily?: { date: string; orders: number; net_sales: number; refunds: number; ad_spend: number }[];
@@ -446,12 +485,12 @@ export interface StoreSales {
   previous_period: { start: string; end: string };
   source: string;
   connected: boolean;
-  stores: { name: string; currency: string | null; status: string; history_complete: boolean; last_synced_at: string | null; customers_count: number | null }[];
+  stores: { name: string; shop_domain: string; currency: string | null; status: string; history_complete: boolean; last_synced_at: string | null; customers_count: number | null }[];
   currencies: StoreSalesCurrency[];
   warnings: string[];
 }
 
-export type SummaryPage = "overview" | "advertising" | "sales";
+export type SummaryPage = "overview" | "advertising" | "sales" | "website";
 
 /** A page's intelligence summary (metrics/summary.py): rule-based, no model call. */
 export interface PageSummary {
@@ -598,6 +637,66 @@ export interface WebsiteSummary {
   warnings: string[];
 }
 
+/** Monthly client report (backend metrics/client_report.py). */
+export interface Figure {
+  value: number | null;
+  previous: number | null;
+  change_pct: number | null;
+}
+
+export interface ReportBranding {
+  name: string | null;
+  default_name: string | null;
+  logo: string | null;
+  color: string | null;
+  contact: string | null;
+  is_set: boolean;
+}
+
+export interface ReportNotes {
+  summary: string | null;
+  next_steps: string | null;
+  updated_at: string | null;
+}
+
+export type AdFigure = "cost" | "impressions" | "clicks" | "ctr" | "avg_cpc" | "conversions" | "conversion_rate" | "cost_per_conversion" | "conversions_value" | "roas";
+
+export interface ClientReport {
+  workspace: { id: string; name: string; organization_id: string };
+  month: string;
+  period: { start: string; end: string };
+  previous_period: { start: string; end: string };
+  complete: boolean;
+  branding: ReportBranding;
+  notes: ReportNotes;
+  can_edit: boolean;
+  can_brand: boolean;
+  sales: {
+    currency: string;
+    figures: Record<
+      "net_sales" | "orders" | "average_order_value" | "new_customers" | "returning_customers" | "refunds" | "ad_spend" | "total_roas" | "cost_per_new_customer",
+      Figure
+    >;
+    daily: { date: string; net_sales: number; orders: number }[];
+    products: { name: string; units: number; orders: number; net_sales: number }[];
+  }[];
+  ads: {
+    currency: string | null;
+    /** null when accounts use different currencies; no conversions when platforms are mixed. */
+    totals: Partial<Record<AdFigure, Figure>> | null;
+    platforms: { platform: string; name: string; currency: string | null; figures: Record<AdFigure, Figure> }[];
+    daily: { date: string; cost: number; clicks: number; conversions?: number }[] | null;
+    campaigns: { name: string; platform: string; currency: string | null; cost: number | null; conversions: number | null; cost_per_conversion: number | null; conversions_value: number | null; roas: number | null }[];
+    campaign_count: number;
+  } | null;
+  website: {
+    analytics: { name: string; figures: Record<"sessions" | "new_users" | "engagement_rate" | "key_events", Figure>; channels: { name: string; sessions: number }[] }[];
+    search: { name: string; figures: Record<"clicks" | "impressions" | "ctr" | "position", Figure>; queries: { name: string; clicks: number; position: number | null }[] }[];
+  } | null;
+  highlights: string[];
+  checks: string[];
+}
+
 export class NotSignedIn extends Error {}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -630,6 +729,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+function fixesUrl(workspaceId: string, f: FixFilter, path = "") {
+  const q = new URLSearchParams(Object.entries(f).filter((e): e is [string, string] => Boolean(e[1]))).toString();
+  return `/api/workspaces/${encodeURIComponent(workspaceId)}/fixes${path}${q ? `?${q}` : ""}`;
+}
+
 function googleAds(workspaceId: string, platform: AdPlatform = "google_ads") {
   return `/api/workspaces/${encodeURIComponent(workspaceId)}/${platform === "meta_ads" ? "meta-ads" : "google-ads"}`;
 }
@@ -646,6 +750,13 @@ export const api = {
     }),
   updateOrganization: (organizationId: string, body: { name?: string; account_type?: AccountType; onboarding_complete?: boolean }) =>
     request<Organization>(`/api/organizations/${organizationId}`, { method: "PATCH", body: JSON.stringify(body) }),
+  reportBranding: (organizationId: string) => request<ReportBranding>(`/api/organizations/${organizationId}/report-branding`),
+  saveReportBranding: (organizationId: string, body: Pick<ReportBranding, "name" | "logo" | "color" | "contact">) =>
+    request<ReportBranding>(`/api/organizations/${organizationId}/report-branding`, { method: "PUT", body: JSON.stringify(body) }),
+  clientReport: (workspaceId: string, month: string) =>
+    request<ClientReport>(`/api/workspaces/${encodeURIComponent(workspaceId)}/client-report?month=${month}`),
+  saveReportNotes: (workspaceId: string, body: { month: string; summary: string | null; next_steps: string | null }) =>
+    request<ReportNotes>(`/api/workspaces/${encodeURIComponent(workspaceId)}/client-report/notes`, { method: "PUT", body: JSON.stringify(body) }),
   createWorkspace: (organizationId: string, name: string, profile?: Partial<Profile>) =>
     request<Workspace>(`/api/organizations/${organizationId}/workspaces`, {
       method: "POST",
@@ -772,6 +883,11 @@ export const api = {
   },
   ask: (workspaceId: string, body: { question: string; page: string; start?: string; end?: string; account?: string[] }) =>
     request<AskAnswer>(`/api/workspaces/${encodeURIComponent(workspaceId)}/ask`, { method: "POST", body: JSON.stringify(body) }),
+  fixes: (workspaceId: string, filter: FixFilter) => request<FixList>(fixesUrl(workspaceId, filter)),
+  actOnFix: (workspaceId: string, filter: FixFilter, key: string, action: "done" | "dismissed") =>
+    request<FixList>(fixesUrl(workspaceId, filter), { method: "POST", body: JSON.stringify({ key, action }) }),
+  restoreFix: (workspaceId: string, filter: FixFilter, id: string) =>
+    request<FixList>(fixesUrl(workspaceId, filter, `/${encodeURIComponent(id)}`), { method: "DELETE" }),
   askStatus: (workspaceId: string) =>
     request<{ ai: boolean; remaining_today: number | null; deeper: string }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/ask`),
   targets: (workspaceId: string) =>
@@ -812,9 +928,16 @@ export const api = {
       `/api/workspaces/${encodeURIComponent(workspaceId)}/shopify/stores/${storeId}${deleteData ? "?delete_data=true" : ""}`,
       { method: "DELETE" },
     ),
-  sales: (workspaceId: string, start: string, end: string, products = 10) =>
+  costs: (workspaceId: string) => request<BusinessCosts>(`/api/workspaces/${encodeURIComponent(workspaceId)}/costs`),
+  /** Replaces every cost of this currency. */
+  saveCosts: (workspaceId: string, currency: string, items: CostEntry[]) =>
+    request<BusinessCosts>(`/api/workspaces/${encodeURIComponent(workspaceId)}/costs`, {
+      method: "PUT",
+      body: JSON.stringify({ currency, items }),
+    }),
+  sales: (workspaceId: string, start: string, end: string, products = 10, compare: "previous" | "year" = "previous") =>
     request<StoreSales>(
-      `/api/workspaces/${encodeURIComponent(workspaceId)}/sales?start=${start}&end=${end}&products=${products}`,
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/sales?start=${start}&end=${end}&products=${products}&compare=${compare}`,
     ),
   webSources: (workspaceId: string) => request<WebSources>(`/api/workspaces/${encodeURIComponent(workspaceId)}/web-sources`),
   webConnectUrl: (workspaceId: string, product: WebProduct) =>
@@ -872,6 +995,57 @@ export interface InsightRecord {
   limitations: string[];
   link: { tab: string; [k: string]: unknown } | null;
   items: { label: string; detail: string }[];
+}
+
+// ---------- fix this week (backend getmatics/metrics/fixes.py) ----------
+
+export interface FixFilter {
+  account?: string;
+  platform?: string;
+}
+
+export interface Fix {
+  key: string;
+  kind: "tracking" | "campaign_zero" | "campaign_low" | "search_terms" | "keywords" | "products" | "raise_budget";
+  account: string;
+  /** Given when the list covers several ad accounts. */
+  account_name: string | null;
+  platform: AdPlatform;
+  currency: string | null;
+  title: string;
+  detail: string;
+  action: string;
+  /** Money at stake; null when nothing is being lost (room to grow). */
+  amount: number | null;
+  amount_note: string;
+  confidence: Confidence;
+  items: { label: string; value: string }[];
+  campaign: number | null;
+}
+
+export type FixState = "checking" | "worked" | "partly" | "not_yet" | "unclear" | "unavailable";
+
+export interface SavedFix {
+  id: string;
+  account_name: string | null;
+  title: string;
+  amount: number | null;
+  amount_note: string;
+  currency: string | null;
+  acted_on: string;
+}
+
+export type FixResult = SavedFix & { result: { state: FixState; detail: string; check_on: string | null; days: number; may_change: boolean } };
+
+export interface FixList {
+  status: "ok" | "no_data" | "mixed_currency";
+  window: { start: string; end: string };
+  fixes: Fix[];
+  more: number;
+  results: FixResult[];
+  dismissed: SavedFix[];
+  notes: string[];
+  can_edit: boolean;
 }
 
 export type InsightAlert = InsightRecord;

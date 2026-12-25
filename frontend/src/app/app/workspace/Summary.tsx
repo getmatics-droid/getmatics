@@ -2,13 +2,15 @@
 
 /*
  * Intelligence summary: one short, page-specific read of the period (Overview = the
- * whole business, Advertising = the ad platforms, Sales = Shopify), with "Ask a
+ * whole business, Advertising = the ad platforms, Sales = Shopify, Website = Google
+ * Analytics and Search Console), with "Ask a
  * business question" underneath. With one ad platform picked, Overview and Advertising
  * summarise that platform only.
  *
  * Summaries come from the insights rules (metrics/summary.py), so they use the same
  * numbers and wording as Insights. Questions are answered in the app from this
- * workspace's data (Gemini when the server has a key, otherwise the built-in answers);
+ * workspace's data (Gemini when the server has a key, otherwise the built-in answers;
+ * website questions always get a built-in answer);
  * deeper questions go to Claude or ChatGPT through the getmatics connection.
  */
 
@@ -23,12 +25,13 @@ import { workspaceHref } from "@/components/AppShell";
 import type { Tab } from "@/lib/modules";
 import { useInsights } from "./Insights";
 
-const PAGE_LABEL: Record<SummaryPage, string> = { overview: "Overview", advertising: "Advertising", sales: "Sales" };
+const PAGE_LABEL: Record<SummaryPage, string> = { overview: "Overview", advertising: "Advertising", sales: "Sales", website: "Website" };
 
 const EXAMPLES: Record<SummaryPage, string[]> = {
   overview: ["What needs my attention this week?", "How did this month compare with last month?"],
   advertising: ["Which campaigns are wasting money?", "Which keywords should I investigate?"],
   sales: ["What are my best-selling products?", "What is my average order value?"],
+  website: ["Where do my website visitors come from?", "Which landing pages perform best?"],
 };
 
 /** Loads insights itself unless the page already has them. */
@@ -52,6 +55,8 @@ export function IntelligenceSummary({
   const data = insights !== undefined ? insights : own.data;
   // While another platform's figures load, never show the last ones under its name.
   const s = (data && (data.platform ?? "") === platform && data.summaries?.[page]) || null;
+  // Offered only when the store and Google Analytics can answer it.
+  const why = page !== "advertising" && data?.questions?.find((q) => q.id === "sales_change_reason" && q.answer);
   const [asking, setAsking] = useState(false);
 
   if (insights === undefined && own.error && !own.loading && !s) return null; // the page shows its own errors
@@ -117,7 +122,7 @@ export function IntelligenceSummary({
         )}
       </div>
       {asking ? (
-        <AskPanel workspaceId={workspaceId} page={page} range={range} account={account} onClose={() => setAsking(false)} />
+        <AskPanel workspaceId={workspaceId} page={page} range={range} account={account} suggest={why ? why.question : undefined} onClose={() => setAsking(false)} />
       ) : (
         <div className="intel-ask">
           <span>Ask a business question</span>
@@ -135,6 +140,7 @@ export function AskPanel({
   page,
   range,
   account = "",
+  suggest,
   onClose,
   autoFocus = true,
 }: {
@@ -142,6 +148,8 @@ export function AskPanel({
   page: SummaryPage | "insights";
   range: Range;
   account?: string;
+  /** A question to offer first. */
+  suggest?: string;
   onClose?: () => void;
   autoFocus?: boolean;
 }) {
@@ -195,7 +203,7 @@ export function AskPanel({
     const text = (answer?.question ?? q).trim();
     window.open(`https://chatgpt.com/?q=${encodeURIComponent(text)}`, "_blank", "noopener");
   };
-  const examples = page === "insights" ? EXAMPLES.advertising : EXAMPLES[page];
+  const examples = [...(suggest ? [suggest] : []), ...(page === "insights" ? EXAMPLES.advertising : EXAMPLES[page])];
 
   return (
     <div className="ask-panel">
@@ -246,7 +254,7 @@ export function AskPanel({
       {ai && (
         <p className="xsmall muted ask-privacy">
           Answers may come from Google Gemini (free tier), which receives your question and this workspace&apos;s figures for
-          the period (never Meta Ads data). Google may use them to improve its products, so don&apos;t type confidential or personal details.{" "}
+          the period (never Meta Ads, Google Analytics or Search Console data). Google may use them to improve its products, so don&apos;t type confidential or personal details.{" "}
           <a href="/privacy/" target="_blank" rel="noopener">
             Privacy
           </a>
