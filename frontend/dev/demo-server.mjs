@@ -8,6 +8,7 @@
 //   DEMO=ready DEMO_SHOPIFY=1 node dev/demo-server.mjs   # ... plus a connected Shopify store
 //   (DEMO_SHOPIFY=importing: the store's history is still importing)
 //   DEMO=ready DEMO_WEB=1 node dev/demo-server.mjs       # ... plus Google Analytics and Search Console
+//   (DEMO_DROP=1 with DEMO_SHOPIFY and DEMO_WEB: fewer visits and orders in the last 30 days)
 //   DEMO=ready DEMO_META=1 node dev/demo-server.mjs      # ... plus a Meta Ads account
 //   open http://localhost:4000
 //
@@ -63,6 +64,7 @@ const META_CAMPAIGNS = [
 ];
 
 const HISTORY_DAYS = 400;
+const dropped = (daysAgo) => (process.env.DEMO_DROP === "1" && daysAgo <= 30 ? 0.76 : 1);
 const FACTS = []; // { date, account, campaign_id, impressions, clicks, cost, conversions, conversions_value }
 // Meta rows come second, so the Google figures are the same with and without them.
 for (const campaigns of [CAMPAIGNS, META_CAMPAIGNS]) for (let i = HISTORY_DAYS; i >= 1; i--) {
@@ -730,10 +732,10 @@ const WEB_DAILY = []; // { date, sessions, engaged, newUsers, totalUsers, keyEve
     const dow = new Date(date + "T00:00:00Z").getUTCDay();
     const weekly = [0.82, 1.04, 1.08, 1.05, 1.02, 0.97, 0.86][dow];
     const growth = 0.8 + 0.28 * ((HISTORY_DAYS - i) / HISTORY_DAYS);
-    const sessions = Math.round(1850 * weekly * growth * (0.88 + r() * 0.24));
+    const sessions = Math.round(1850 * weekly * growth * dropped(i) * (0.88 + r() * 0.24));
     const engaged = Math.round(sessions * (0.56 + r() * 0.08));
     const tx = Math.round(sessions * (0.016 + r() * 0.004));
-    const impressions = Math.round(21000 * weekly * growth * (0.9 + r() * 0.2));
+    const impressions = Math.round(21000 * weekly * growth * dropped(i) * (0.9 + r() * 0.2));
     const clicks = Math.round(impressions * (0.041 + r() * 0.008));
     WEB_DAILY.push({
       date, sessions, engaged, newUsers: Math.round(sessions * 0.64), totalUsers: Math.round(sessions * 0.82),
@@ -818,7 +820,7 @@ function websiteOut(ws, q) {
       connected: on,
       sites: on ? [{
         name: "northwind-outdoor.com", site_url: "sc-domain:northwind-outdoor.com", status: "connected", history_complete: true, imported_from: WEB_DAILY[0].date, last_synced_at: new Date().toISOString(), latest_day_with_data: gscLast,
-        totals: g, previous: gscTot(rows(ps, pe, true)),
+        totals: g, previous: gscTot(rows(ps, end > gscLast && start <= gscLast ? addDays(gscLast, -days) : pe, true)),
         queries: GSC_QUERIES.slice(0, limit).map(gscRow), pages: GSC_PAGES.slice(0, limit).map(gscRow),
         daily: rows(start, end, true).map((d) => ({ day: d.date, clicks: d.clicks, impressions: d.impressions, ctr: r2(d.clicks / d.impressions), position: r2(d.posSum / d.impressions, 1) })),
       }] : [],
@@ -852,7 +854,7 @@ const SHOP_DAILY = []; // { date, orders, gross, discounts, refunds, newC, retC,
     const dow = new Date(date + "T00:00:00Z").getUTCDay();
     const weekly = [0.9, 1.0, 1.04, 1.02, 1.0, 1.08, 0.96][dow];
     const growth = 0.75 + 0.3 * ((HISTORY_DAYS - i) / HISTORY_DAYS);
-    const orders = Math.round(34 * weekly * growth * (0.8 + r() * 0.4));
+    const orders = Math.round(34 * weekly * growth * dropped(i) * (0.8 + r() * 0.4));
     const lines = {};
     let gross = 0;
     for (let o = 0; o < orders; o++) {
@@ -1056,6 +1058,19 @@ function storeInsightInputs(ws, q, s) {
   };
 }
 
+function webInsightInputs(ws, period, prev) {
+  const w = websiteOut(ws, { ...period, limit: 8 });
+  const p = w.analytics.properties[0];
+  const g = w.search.sites[0];
+  if (!p) return null;
+  const prevTotals = websiteOut(ws, { ...prev, limit: 8 }).analytics.properties[0].channels;
+  return {
+    properties: 1, sites: 1, not_explained: null,
+    ga: { name: p.name, currency: p.currency, totals: p.totals, previous: p.previous, landing_pages: p.landing_pages, not_comparable: null, channels: p.channels.map((c, i) => ({ name: c.name, sessions: c.sessions, previous_sessions: prevTotals[i].sessions, transactions: c.transactions, revenue: c.revenue })) },
+    gsc: { name: g.name, start: period.start, end: g.latest_day_with_data < period.end ? g.latest_day_with_data : period.end, totals: g.totals, previous: g.previous, queries: g.queries, not_comparable: null },
+  };
+}
+
 function insightInputs(ws, q) {
   const sc = scope(ws, q);
   const s = summary(sc);
@@ -1064,6 +1079,12 @@ function insightInputs(ws, q) {
   if (store) {
     base.store = store;
     base.connected = [...base.connected, "shopify", ...(store.costs_known ? ["product_costs"] : [])];
+  }
+  const site = webInsightInputs(ws, s.period, s.previous_period);
+  if (site) {
+    base.website = site;
+    base.website_open = true;
+    base.connected = [...base.connected, "google_analytics", "search_console"];
   }
   if (!s.totals) return base;
   const at = (start, end) => scope(ws, { ...q, start, end });
