@@ -27,6 +27,7 @@ import { Range } from "@/components/RangePicker";
 import { Note, Segmented } from "@/components/ui";
 import { ErrorState, LoadingState } from "@/components/states";
 import { workspaceHref } from "@/components/AppShell";
+import { FixThisWeek } from "./FixThisWeek";
 import { GoalProgressCard } from "./Goals";
 import { useInsights } from "./Insights";
 import { StoreStrip } from "./Sales";
@@ -444,6 +445,8 @@ export function Dashboard({
         )}
 
         {!campaign && <IntelligenceSummary workspaceId={workspaceId} page="overview" range={range} account={account} platform={platform} insights={insights} />}
+
+        {!campaign && <FixThisWeek workspaceId={workspaceId} account={account} platform={platform} />}
 
         {!campaign && !account && <StoreStrip workspaceId={workspaceId} range={range} platform={platform} />}
 
