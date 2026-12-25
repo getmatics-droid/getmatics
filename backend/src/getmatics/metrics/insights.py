@@ -1358,6 +1358,30 @@ def _metric_flags(alerts: list[dict[str, Any]]) -> dict[str, dict[str, str]]:
     return flags
 
 
+def campaign_advice(ctx: _Ctx, c: dict[str, Any]) -> tuple[str, str, dict[str, Any] | None]:
+    """Title, action and money at issue for a campaign flagged by _classify."""
+    if c["issue"] == "no_conversions":
+        where = (
+            "search terms"
+            if c.get("channel") in (None, "SEARCH")
+            else "placements, audiences or listing groups"
+        )
+        action = (
+            f"Check its {where}, landing page and conversion actions. If it still "
+            "records no conversions after that, consider pausing it and moving the "
+            "budget to a campaign that converts."
+        )
+        title = f"Fix or pause “{c['campaign']}”"
+        impact = _observed(ctx, c["cost"])
+    else:
+        action = _campaign_action(c)
+        title = f"Rein in “{c['campaign']}”"
+        impact = _estimated(ctx, c["wasted"]) if c["wasted"] else None
+    if c["confidence"] == "low":
+        title = f"Review “{c['campaign']}”"
+    return title, action, impact
+
+
 def _recommendations(ctx: _Ctx, campaigns: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Reviews to consider. getmatics never changes the account: every action is advice
     for a person to check in Google Ads."""
@@ -1386,25 +1410,7 @@ def _recommendations(ctx: _Ctx, campaigns: list[dict[str, Any]]) -> list[dict[st
         return recs
 
     for c in [c for c in campaigns if c["verdict"] == "wasting" and c["active"]][:6]:
-        if c["issue"] == "no_conversions":
-            where = (
-                "search terms"
-                if c.get("channel") in (None, "SEARCH")
-                else "placements, audiences or listing groups"
-            )
-            action = (
-                f"Check its {where}, landing page and conversion actions. If it still "
-                "records no conversions after that, consider pausing it and moving the "
-                "budget to a campaign that converts."
-            )
-            title = f"Fix or pause “{c['campaign']}”"
-            impact = _observed(ctx, c["cost"])
-        else:
-            action = _campaign_action(c)
-            title = f"Rein in “{c['campaign']}”"
-            impact = _estimated(ctx, c["wasted"]) if c["wasted"] else None
-        if c["confidence"] == "low":
-            title = f"Review “{c['campaign']}”"
+        title, action, impact = campaign_advice(ctx, c)
         add(
             f"campaign_{c['account']}_{c['campaign_id']}",
             c["severity"],

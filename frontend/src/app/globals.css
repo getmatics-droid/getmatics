@@ -1531,3 +1531,34 @@ button.count-card:hover { border-color: color-mix(in srgb, var(--tint) 50%, var(
   :where(:root:not([data-theme="light"])) .stat-card.hero { background: linear-gradient(135deg, #34373d 0%, var(--c-brand) 75%); }
   :where(:root:not([data-theme="light"])) .hero-hub { background: radial-gradient(circle at 30% 30%, #ffffff, #c9ccd1); color: #121315; }
 }
+
+/* ---------- Fix this week ---------- */
+
+.fixes .card-head h2 { font-size: var(--text-lg); }
+.fix-list, .fix-results { list-style: none; margin: 0; padding: 0; display: grid; }
+.fix { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 4px 14px; padding: 16px 0; border-top: 1px solid var(--line); }
+.fix:first-child { border-top: 0; padding-top: 6px; }
+.fix-n { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: var(--text-sm); font-weight: 600; background: var(--soft); color: var(--ink-2); }
+.fix-body { display: grid; gap: 4px; align-content: start; }
+.fix-title { font-weight: 600; font-size: var(--text-md); color: var(--ink); overflow-wrap: anywhere; }
+.fix-text { margin: 0; font-size: var(--text-sm); color: var(--ink-2); max-width: 68ch; line-height: 1.5; }
+.fix-money { text-align: right; display: grid; align-content: start; }
+.fix-money strong { font-size: var(--text-xl); line-height: 28px; }
+.fix-money span { font-size: var(--text-xs); color: var(--muted); max-width: 170px; }
+.fix-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.fix-items { margin: 0; font-size: var(--text-sm); color: var(--ink-2); }
+.fix-items summary { cursor: pointer; color: var(--accent); width: fit-content; }
+.fix-items ul { list-style: none; margin: 6px 0 0; padding: 0; max-width: 460px; }
+.fix-items li { display: flex; justify-content: space-between; gap: 16px; padding: 5px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.fix-sub { margin: 10px 0 0; padding-top: 14px; border-top: 1px solid var(--line); }
+.fix-sub h3 { font-size: var(--text-sm); font-weight: 600; margin: 0 0 4px; }
+.fix-result { display: grid; grid-template-columns: 116px minmax(0, 1fr) auto; gap: 14px; align-items: start; padding: 10px 0; }
+.fix-result .chip { justify-self: start; }
+.fix-sub summary { cursor: pointer; font-size: var(--text-sm); color: var(--ink-2); }
+@media (max-width: 640px) {
+  .fix { grid-template-columns: 28px minmax(0, 1fr); }
+  .fix-money { grid-column: 2; grid-row: 1; display: flex; align-items: baseline; gap: 8px; text-align: left; }
+  .fix > .fix-body { grid-column: 2; }
+  .fix-result { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px; }
+  .fix-result .chip { grid-column: 1 / -1; }
+}

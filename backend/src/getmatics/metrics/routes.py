@@ -15,6 +15,9 @@ service functions directly).
   GET /api/workspaces/{id}/goals/progress           month-to-date results vs targets
   GET /api/workspaces/{id}/conversion-outcomes      conversion actions and their outcome
   PUT /api/workspaces/{id}/conversion-outcomes      (owners, admins and managers)
+  GET /api/workspaces/{id}/fixes                    "Fix this week": top 3 and results
+  POST /api/workspaces/{id}/fixes                   mark one done or dismiss it
+  DELETE /api/workspaces/{id}/fixes/{fix_id}        put it back on the list
   GET /api/workspaces/{id}/sales                    Shopify sales, products, channels,
                                                     total ROAS with Google Ads spend
   GET /api/workspaces/{id}/website                  Google Analytics traffic and Search
@@ -36,7 +39,7 @@ from getmatics import audit
 from getmatics.auth.routes import current_user_id
 from getmatics.db import tenant_session
 from getmatics.integrations import service as integrations
-from getmatics.metrics import costs, goals, sales, service, targets, web
+from getmatics.metrics import costs, fixes, goals, sales, service, targets, web
 from getmatics.metrics import insights as insights_service
 from getmatics.metrics.dictionary import METRICS
 
@@ -415,6 +418,76 @@ async def put_costs(workspace_id: uuid.UUID, body: CostsIn, user_id: UserId) -> 
             details={"currency": body.currency, "kinds": sorted({i.kind for i in items})},
         )
         return await _costs_out(s, workspace_id)
+
+
+class FixIn(BaseModel):
+    key: str = Field(min_length=1, max_length=64)
+    action: Literal["done", "dismissed"]
+
+
+async def _fixes(user_id, workspace_id, account, platform, change=None) -> dict[str, Any]:
+    """The list, after an optional change to it (in the same transaction)."""
+
+    async def fn(s, scope):
+        chosen = service.parse_platform(platform)
+        if change is not None:
+            try:
+                await integrations.require_manage(s, workspace_id)
+            except integrations.Forbidden as exc:
+                raise HTTPException(
+                    403, "Only owners, admins and managers can change this list"
+                ) from exc
+            await change(s, scope, chosen)
+        out = await fixes.listing(s, scope, platform=chosen, filtered=bool(account or chosen))
+        out["can_edit"] = await integrations.can_manage(s, workspace_id)
+        return out
+
+    return await _call(user_id, workspace_id, None, None, account, fn, platform=platform)
+
+
+@router.get("/workspaces/{workspace_id}/fixes")
+async def get_fixes(
+    workspace_id: uuid.UUID, user_id: UserId, account: Accounts = None, platform: str | None = None
+):
+    return await _fixes(user_id, workspace_id, account, platform)
+
+
+@router.post("/workspaces/{workspace_id}/fixes")
+async def act_on_fix(
+    workspace_id: uuid.UUID,
+    body: FixIn,
+    user_id: UserId,
+    account: Accounts = None,
+    platform: str | None = None,
+):
+    async def change(s, scope, chosen):
+        title = await fixes.act(s, scope, user_id, body.key, body.action, platform=chosen)
+        if title is None:
+            raise HTTPException(409, "The list has changed. Reload the page and try again.")
+        await audit.record(
+            s, f"fix.{body.action}", actor=user_id, workspace_id=workspace_id, target=title
+        )
+
+    return await _fixes(user_id, workspace_id, account, platform, change)
+
+
+@router.delete("/workspaces/{workspace_id}/fixes/{fix_id}")
+async def restore_fix(
+    workspace_id: uuid.UUID,
+    fix_id: uuid.UUID,
+    user_id: UserId,
+    account: Accounts = None,
+    platform: str | None = None,
+):
+    async def change(s, scope, chosen):
+        title = await fixes.restore(s, workspace_id, fix_id)
+        if title is None:
+            raise HTTPException(404, "Not found: fix")
+        await audit.record(
+            s, "fix.restored", actor=user_id, workspace_id=workspace_id, target=title
+        )
+
+    return await _fixes(user_id, workspace_id, account, platform, change)
 
 
 @router.get("/workspaces/{workspace_id}/goals/progress")

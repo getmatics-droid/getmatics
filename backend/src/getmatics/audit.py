@@ -83,6 +83,9 @@ ACTIONS = {
     "targets.updated",
     "costs.updated",
     "goals.outcomes_updated",
+    "fix.done",
+    "fix.dismissed",
+    "fix.restored",
     "ai_connection.granted",
     "ai_connection.revoked",
 }
