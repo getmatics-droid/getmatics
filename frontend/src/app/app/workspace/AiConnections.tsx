@@ -1,7 +1,7 @@
 "use client";
 
 import { ReactNode, useCallback, useEffect, useState } from "react";
-import { GoogleAdsMark, IconArrowRight, IconBars, IconCampaigns, IconChat, IconCheck, IconCursor, IconGlobe, IconLink, IconLock, IconSearch, IconSend, IconSpark, IconTarget, IconTrend, IconUsers } from "@/components/icons";
+import { GoogleAdsMark, IconArrowRight, IconBars, IconCampaigns, IconCart, IconChat, IconCheck, IconCursor, IconGlobe, IconLink, IconLock, IconSearch, IconSend, IconSpark, IconTarget, IconTrend, IconUsers } from "@/components/icons";
 import { Chip, Empty, Note, Skeleton } from "@/components/ui";
 import { ErrorState } from "@/components/states";
 import { AiConnection, AiConnections as Connections, api } from "@/lib/api";
@@ -76,22 +76,122 @@ function ConnectionRow({ c, onRevoke }: { c: AiConnection; onRevoke: () => Promi
   );
 }
 
-const TRY: { q: string; icon: ReactNode }[] = [
+/** What the connected AI app can read here. null: not known (still loading, or it could not be read). */
+export interface AiSources {
+  ads: boolean | null;
+  store: boolean | null;
+  /** The store is connected, but its order history is still importing. */
+  storeImporting: boolean;
+  analytics: boolean | null;
+  search: boolean | null;
+  /** False where Google Analytics and Search Console are switched off for this person. */
+  webEnabled: boolean;
+}
+
+type Question = { q: string; icon: ReactNode };
+
+const STORE_QUESTIONS: Question[] = [
+  { q: "What are my best-selling products in the last 30 days?", icon: <IconCart /> },
+  { q: "How did my net sales change this month compared with last month?", icon: <IconTrend /> },
+  { q: "What is my average order value?", icon: <IconBars /> },
+  { q: "How many of my customers are returning customers?", icon: <IconUsers /> },
+];
+
+const ADS_QUESTIONS: Question[] = [
   { q: "Which campaigns spent the most last week without a conversion?", icon: <IconTarget /> },
   { q: "How did ROAS change this month compared with last month?", icon: <IconTrend /> },
   { q: "Which search terms should I add as negatives?", icon: <IconSearch /> },
   { q: "Which devices bring the cheapest conversions?", icon: <IconCursor /> },
 ];
 
-const TOPICS: { title: string; text: string; icon: ReactNode; color: string; ready: boolean; note?: string }[] = [
-  { title: "Advertising", text: "Spend, ROAS, conversions, campaigns, keywords and search terms.", icon: <IconCampaigns size={22} />, color: "var(--c-conv)", ready: true },
-  { title: "Goals and insights", text: "Progress against your targets and what needs attention.", icon: <IconTarget size={22} />, color: "var(--c-growth)", ready: true },
-  { title: "Sales and revenue", text: "Verified sales, orders, AOV and growth.", icon: <IconBars size={22} />, color: "var(--c-revenue)", ready: false, note: "Needs Shopify" },
-  { title: "Customers", text: "New vs. returning customers, repeat rate and LTV.", icon: <IconUsers size={22} />, color: "var(--c-attention)", ready: false, note: "Needs Shopify" },
-  { title: "SEO and traffic", text: "Organic traffic, keywords and rankings.", icon: <IconGlobe size={22} />, color: "var(--c-traffic)", ready: false, note: "Needs GA4 / Search Console" },
-];
+const ANALYTICS_QUESTION: Question = { q: "Which channels bring the most visits to my website?", icon: <IconGlobe /> };
+const SEARCH_QUESTION: Question = { q: "Which Google searches bring the most clicks to my website?", icon: <IconSearch /> };
 
-export function AiConnections({ workspaceId, head }: { workspaceId: string; head: ReactNode }) {
+/** Questions the connected data can answer; a mix while nothing is connected. */
+function suggestedQuestions(s: AiSources): Question[] {
+  const web = [...(s.analytics ? [ANALYTICS_QUESTION] : []), ...(s.search ? [SEARCH_QUESTION] : [])];
+  const both = Boolean(s.store) === Boolean(s.ads);
+  const store = both ? STORE_QUESTIONS.slice(0, 2) : s.store ? STORE_QUESTIONS : [];
+  const ads = both ? ADS_QUESTIONS.slice(0, 2) : s.ads ? ADS_QUESTIONS : [];
+  return (s.store || s.ads ? [...store, ...ads, ...web] : web.length ? web : [...store, ...ads]).slice(0, 5);
+}
+
+/** "store sales, advertising and website traffic": only what is connected. */
+function readableData(s: AiSources): string {
+  const parts = [s.store && "store sales", s.ads && "advertising", s.analytics && "website traffic", s.search && "Google Search results"].filter(
+    (x): x is string => Boolean(x),
+  );
+  if (parts.length === 0) return "store sales and advertising";
+  return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
+
+interface Topic {
+  title: string;
+  text: string;
+  icon: ReactNode;
+  color: string;
+  ready: boolean | null;
+  importing?: boolean;
+  /** Shown when the topic is not ready. */
+  note: string;
+}
+
+// The texts name only figures the MCP tools return (backend mcp_service/tools.py).
+function topics(s: AiSources): Topic[] {
+  const web = s.analytics || s.search ? true : s.analytics === null || s.search === null ? null : false;
+  const webText =
+    s.analytics && !s.search
+      ? "Website sessions, channels, landing pages and key events."
+      : s.search && !s.analytics
+        ? "Google Search clicks, queries and positions."
+        : "Website sessions and channels, Google Search queries and positions.";
+  return [
+    {
+      title: "Sales and revenue",
+      text: "Net sales, orders, average order value and best-selling products.",
+      icon: <IconBars size={22} />,
+      color: "var(--c-revenue)",
+      ready: s.store,
+      importing: s.storeImporting,
+      note: "Needs Shopify",
+    },
+    {
+      title: "Customers",
+      text: "New and returning customers, and returning customers' share of orders.",
+      icon: <IconUsers size={22} />,
+      color: "var(--c-attention)",
+      ready: s.store,
+      importing: s.storeImporting,
+      note: "Needs Shopify",
+    },
+    {
+      title: "Advertising",
+      text: "Spend, ROAS, conversions, campaigns, keywords and search terms.",
+      icon: <IconCampaigns size={22} />,
+      color: "var(--c-conv)",
+      ready: s.ads,
+      note: "Needs an ad account",
+    },
+    {
+      title: "Goals and insights",
+      text: "Progress against your targets and what needs attention.",
+      icon: <IconTarget size={22} />,
+      color: "var(--c-growth)",
+      ready: s.ads,
+      note: "Needs an ad account",
+    },
+    {
+      title: "SEO and traffic",
+      text: webText,
+      icon: <IconGlobe size={22} />,
+      color: "var(--c-traffic)",
+      ready: web,
+      note: s.webEnabled ? "Needs GA4 / Search Console" : "Not available yet",
+    },
+  ];
+}
+
+export function AiConnections({ workspaceId, head, sources }: { workspaceId: string; head: ReactNode; sources: AiSources }) {
   const [data, setData] = useState<Connections | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
@@ -130,7 +230,8 @@ export function AiConnections({ workspaceId, head }: { workspaceId: string; head
               Your <span style={{ color: "var(--accent)" }}>AI</span> business analyst
             </h2>
             <p className="ink-2">
-              Ask ChatGPT or Claude about your advertising and get answers backed by this workspace&apos;s data. Read-only: the AI can never change your campaigns.
+              Ask ChatGPT or Claude about your {readableData(sources)} and get answers backed by this workspace&apos;s data. Read-only: the AI can never
+              change your store or campaigns.
             </p>
             <div className="row wrap" style={{ marginTop: 14 }}>
               {connected ? (
@@ -153,7 +254,7 @@ export function AiConnections({ workspaceId, head }: { workspaceId: string; head
               <IconChat size={22} />
             </span>
             <span className="hero-tile t3">
-              <IconTarget size={22} />
+              <IconCart size={22} />
             </span>
             <span className="hero-hub">
               <IconSpark size={24} />
@@ -173,7 +274,7 @@ export function AiConnections({ workspaceId, head }: { workspaceId: string; head
               <label className="ask-input">
                 <IconSpark size={18} />
                 <span className="sr-only">Your question</span>
-                <input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Ask a question about your advertising…" maxLength={500} />
+                <input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={`Ask a question about your ${sources.store || !sources.ads ? "store sales" : "advertising"}…`} maxLength={500} />
               </label>
               <button className="btn btn-primary btn-lg" disabled={!question.trim()}>
                 <IconSend /> Ask in ChatGPT
@@ -181,7 +282,7 @@ export function AiConnections({ workspaceId, head }: { workspaceId: string; head
             </form>
             <div className="row wrap" style={{ gap: 8 }}>
               <span className="small muted">Try asking:</span>
-              {TRY.map((t) => (
+              {suggestedQuestions(sources).map((t) => (
                 <button key={t.q} type="button" className="try-chip" onClick={() => setQuestion(t.q)}>
                   {t.icon}
                   {t.q}
@@ -191,22 +292,19 @@ export function AiConnections({ workspaceId, head }: { workspaceId: string; head
             <span className="xsmall muted">
               {copied
                 ? "Question copied and ChatGPT opened in a new tab. If it isn't filled in, paste it there."
-                : "Opens ChatGPT with your question. ChatGPT answers from getmatics once the connector below is added; getmatics has no chat of its own yet."}
+                : "Opens ChatGPT with your question. ChatGPT answers from this workspace's data once getmatics is connected to it (steps below)."}
             </span>
           </div>
         </section>
 
         <div className="topic-grid">
-          {TOPICS.map((t) => (
-            <div key={t.title} className={`topic ${t.ready ? "" : "planned"}`} style={{ ["--tint" as string]: t.color }}>
+          {topics(sources).map((t) => (
+            <div key={t.title} className={`topic ${t.ready === false ? "planned" : ""}`} style={{ ["--tint" as string]: t.color }}>
               <span className="pack-icon">{t.icon}</span>
               <strong>{t.title}</strong>
               <span className="small muted">{t.text}</span>
-              {t.ready ? (
-                <Chip tone="good">Available</Chip>
-              ) : (
-                <Chip>{t.note}</Chip>
-              )}
+              {t.ready === false && <Chip>{t.note}</Chip>}
+              {t.ready && (t.importing ? <Chip tone="warn">Importing history</Chip> : <Chip tone="good">Available</Chip>)}
             </div>
           ))}
         </div>

@@ -17,18 +17,21 @@ export default function Support() {
       <h2>Use getmatics in ChatGPT</h2>
       <ol>
         <li>
-          <a href="/">Create a getmatics account</a>, connect Google Ads and choose your accounts. The first import
-          takes a few minutes.
+          <a href="/">Create a getmatics account</a>, connect your Shopify store, Google Ads or both, and choose
+          what to import. The first import takes a few minutes.
         </li>
         <li>In ChatGPT, open the plugin directory, find getmatics and connect it.</li>
         <li>Sign in to getmatics when asked and choose the workspace ChatGPT may read.</li>
-        <li>Ask, for example: &quot;How did my Google Ads do in the last 30 days?&quot;</li>
+        <li>
+          Ask, for example: &quot;What are my best-selling products in the last 30 days?&quot; or &quot;How did my Google
+          Ads do in the last 30 days?&quot;
+        </li>
       </ol>
 
       <h2>Use getmatics in Claude</h2>
       <ol>
         <li>
-          <a href="/">Create a getmatics account</a> and connect Google Ads (and Shopify, if you have a store).
+          <a href="/">Create a getmatics account</a> and connect your Shopify store, Google Ads or both.
         </li>
         <li>
           In Claude (web, desktop or mobile), open <b>Customize &gt; Connectors</b>. If getmatics is listed, connect
@@ -46,7 +49,7 @@ export default function Support() {
 
       <h2>Common questions</h2>
       <p>
-        <b>Can getmatics change my campaigns?</b> No. Access is read-only; it reports and suggests what to review.
+        <b>Can getmatics change my campaigns or my store?</b> No. Access is read-only; it reports and suggests what to review.
       </p>
       <p>
         <b>Why do recent conversions change?</b> Google keeps recording conversions for days after a click.
@@ -54,7 +57,8 @@ export default function Support() {
       </p>
       <p>
         <b>Why does it say conversions, not sales?</b> Google reports conversions, which may be purchases, leads or
-        sign-ups depending on your conversion actions. Store data such as Shopify is not connected yet.
+        sign-ups depending on your conversion actions. Verified
+        sales, orders and revenue come from your Shopify store, once you connect it in Integrations.
       </p>
       <p>
         <b>How do I disconnect?</b> In getmatics, open AI connections and remove ChatGPT or Claude, or disconnect
