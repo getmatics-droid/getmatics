@@ -212,6 +212,14 @@ async def test_role_matrix():
         for c, ok in ((manager, True), (analyst, True), (viewer, False), (client, False)):
             assert (await c.get(export)).status_code == (200 if ok else 403)
 
+        # Fix this week: everybody reads the list, only managing roles change it.
+        for c, ok in ((manager, True), (analyst, False), (viewer, False), (client, False)):
+            card = await c.get(f"/api/workspaces/{ws}/fixes")
+            assert card.status_code == 200 and card.json()["can_edit"] is ok
+            act = {"key": "none", "action": "done"}
+            r = await c.post(f"/api/workspaces/{ws}/fixes", json=act)
+            assert r.status_code == (409 if ok else 403)
+
         # Managing: owner and manager yes; others refused (also by the database).
         goals = {"objective": "sales", "target_roas": 3}
         for c, ok in ((manager, True), (analyst, False), (viewer, False), (client, False)):

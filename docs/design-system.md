@@ -74,3 +74,12 @@ Rules:
 - Every chart sits in `ChartCard` (`components/viz.tsx`): hover tooltip with exact values,
   dates and % of total or % change; legend toggles; PNG / PDF / CSV export; full screen;
   click-through where a detail view exists. Missing buckets are gaps, never zero.
+
+## Fix this week (`workspace/FixThisWeek.tsx`)
+
+- One self-contained card: it loads its own data (`GET /api/workspaces/{id}/fixes`) and always
+  covers the last 28 complete days, so it can sit anywhere on a page.
+- Three actions at most, ranked by money at stake. Amounts say what they are ("spent, no
+  conversions" or "estimate"); never call them savings. No amount: "Room to grow", last.
+- Results say what changed since the fix, not that the fix caused it. Days that aren't
+  imported keep the state at "Checking".
