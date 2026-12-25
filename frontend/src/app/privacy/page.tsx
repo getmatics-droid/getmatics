@@ -21,7 +21,8 @@ export default function Privacy() {
         </li>
         <li>
           <b>Workspace details you enter</b>: business name, website, industry, country, currency, time zone,
-          business goals and targets, and the people you invite.
+          business goals and targets, business costs (payment fees, shipping, fixed monthly costs, average margin), and
+          the people you invite.
         </li>
         <li>
           <b>Google Ads data</b>: when you connect Google Ads we receive a Google refresh token (stored encrypted)
@@ -95,7 +96,8 @@ export default function Privacy() {
         When you ask a question in getmatics, we send the question and a summary of the workspace&apos;s figures for
         the selected period to Google&apos;s Gemini API, which writes the answer. The summary can include totals and
         names of campaigns, keywords, search terms and products, with their Google Ads figures (spend, clicks,
-        conversions, conversion value), your store&apos;s sales totals and product sales, goals and targets. It never
+        conversions, conversion value), your store&apos;s sales totals, product sales and estimated profit, goals
+        and targets. It never includes the amounts of the separate business costs you enter. It also never
         includes customer names, emails, phone numbers, addresses or access tokens.
       </p>
       <p>

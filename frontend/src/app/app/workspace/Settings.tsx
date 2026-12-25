@@ -18,13 +18,14 @@ import { handleError } from "@/lib/session";
 import { workspaceHref } from "@/components/AppShell";
 import { Chip, Note } from "@/components/ui";
 import { fromForm, ProfileFields, toForm } from "@/components/ProfileFields";
-import { GoogleAdsMark, IconAlert, IconBell, IconBuilding, IconCalendar, IconCampaigns, IconCard, IconChat, IconCheckCircle, IconDatabase, IconHome, IconLink, IconMail, IconRefresh, IconSpark, IconTarget, IconTrend, IconUsers } from "@/components/icons";
+import { GoogleAdsMark, IconAlert, IconBell, IconBuilding, IconCalendar, IconCampaigns, IconCard, IconChat, IconCheckCircle, IconDatabase, IconHome, IconLink, IconMail, IconRefresh, IconSpark, IconTarget, IconTrend, IconUsers, IconWallet } from "@/components/icons";
 import { TargetsCard } from "./Targets";
 import { ConversionMapping, GoalProgressCard } from "./Goals";
+import { CostsCard } from "./Costs";
 import { TeamCard } from "./Team";
 import { ReportBrandingCard } from "./ReportBranding";
 
-type SettingsSection = "workspace" | "goals" | "team" | "connections" | "data" | "notifications" | "billing" | "organization";
+type SettingsSection = "workspace" | "goals" | "costs" | "team" | "connections" | "data" | "notifications" | "billing" | "organization";
 
 function Saved({ msg }: { msg: { ok: boolean; text: string } | null }) {
   if (!msg) return null;
@@ -206,6 +207,7 @@ function Appearance() {
 const SECTIONS: { id: SettingsSection; label: string; sub: string; icon: ReactNode }[] = [
   { id: "workspace", label: "Workspace", sub: "General workspace settings", icon: <IconHome size={20} /> },
   { id: "goals", label: "Business goals", sub: "Targets and what counts as a result", icon: <IconTarget size={20} /> },
+  { id: "costs", label: "Your costs", sub: "What profit takes off your sales", icon: <IconWallet size={20} /> },
   { id: "team", label: "Team & Access", sub: "Team members and roles", icon: <IconUsers size={20} /> },
   { id: "connections", label: "Connections", sub: "Your integrated accounts", icon: <IconLink size={20} /> },
   { id: "data", label: "Data & Sync", sub: "Refresh schedule and history", icon: <IconDatabase size={20} /> },
@@ -371,6 +373,12 @@ export function SettingsView({
                 </Section>
               )}
             </>
+          )}
+
+          {current === "costs" && (
+            <Section title="Your costs" sub="Everything is optional. Blank costs are left out of profit, and the Overview says so.">
+              <CostsCard workspaceId={workspace.id} fallbackCurrency={defaultCurrency} />
+            </Section>
           )}
 
           {current === "team" && <TeamCard workspace={workspace} org={org} />}

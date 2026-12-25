@@ -158,8 +158,10 @@ bulk operations (history once, then changed orders every 30 minutes and products
 daily) and shows them on the **Sales** tab, the Overview, Insights, business goals and
 the MCP tools `get_store_sales` and `get_top_products`. Net sales exclude shipping,
 taxes, test and cancelled orders; total ROAS is shown only when the store and Google
-Ads use the same currency; estimated profit only when at least 90% of units sold have
-a cost per item. No customer names, emails or addresses are read.
+Ads use the same currency; estimated profit only when at least 90% of product sales have
+a cost, from Shopify or from the average margin the owner enters. Profit also takes off
+the costs in Settings > Your costs; the one definition is in
+`backend/src/getmatics/metrics/profit.py`. No customer names, emails or addresses are read.
 `python -m getmatics.sync shopify` runs the store sync in the foreground. App setup,
 keys and terminal test steps: [docs/shopify-setup.md](docs/shopify-setup.md).
 

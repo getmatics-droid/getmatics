@@ -419,6 +419,44 @@ export interface StoreBlended {
   estimated_margin?: number | null;
 }
 
+export type ProfitLineKey = "net_sales" | "product_cost" | "ad_spend" | "shipping_income" | "shipping_cost" | "payment_fees" | "fixed_costs";
+
+/** Estimated profit (backend metrics/profit.py): signed lines that add up to it. */
+export interface StoreProfit {
+  status: "ok" | "needs_product_costs" | "importing" | "before_store_history" | "ad_spend_left_out";
+  /** More than 10% of product sales use the owner's average margin. */
+  rough: boolean;
+  estimated_profit: number | null;
+  /** Before the fixed monthly costs. */
+  profit_from_orders: number | null;
+  margin: number | null;
+  lines: { key: ProfitLineKey; amount: number }[];
+  included: Partial<Record<"product_cost" | "ad_spend" | "shipping" | "payment_fees" | "fixed_costs", { status: "yes" | "partial" | "no"; since?: string }>>;
+  basis: string | null;
+  product_cost_shares?: { shopify: number; average_margin: number };
+  store_history_from?: string;
+  previous_estimated_profit: number | null;
+  previous_profit_from_orders: number | null;
+  not_comparable: string | null;
+  products_without_cost: { product: string; net_sales: number }[];
+}
+
+export type CostKind = "payment_fee" | "shipping" | "fixed_monthly" | "average_margin";
+
+/** A cost the owner entered; start_date null = from the beginning. */
+export interface CostEntry {
+  kind: CostKind;
+  start_date: string | null;
+  amount: number | null;
+  percent: number | null;
+}
+
+export interface BusinessCosts {
+  items: (CostEntry & { currency: string })[];
+  store_currencies: string[];
+  can_edit: boolean;
+}
+
 export interface StoreProduct {
   product: string;
   units: number;
@@ -436,6 +474,7 @@ export interface StoreSalesCurrency {
   previous: StoreTotals;
   blended: StoreBlended;
   previous_blended: StoreBlended;
+  profit: StoreProfit;
   top_products: StoreProduct[];
   channels: { source: string; orders: number; sales: number }[];
   daily?: { date: string; orders: number; net_sales: number; refunds: number; ad_spend: number }[];
@@ -446,7 +485,7 @@ export interface StoreSales {
   previous_period: { start: string; end: string };
   source: string;
   connected: boolean;
-  stores: { name: string; currency: string | null; status: string; history_complete: boolean; last_synced_at: string | null; customers_count: number | null }[];
+  stores: { name: string; shop_domain: string; currency: string | null; status: string; history_complete: boolean; last_synced_at: string | null; customers_count: number | null }[];
   currencies: StoreSalesCurrency[];
   warnings: string[];
 }
@@ -889,9 +928,16 @@ export const api = {
       `/api/workspaces/${encodeURIComponent(workspaceId)}/shopify/stores/${storeId}${deleteData ? "?delete_data=true" : ""}`,
       { method: "DELETE" },
     ),
-  sales: (workspaceId: string, start: string, end: string, products = 10) =>
+  costs: (workspaceId: string) => request<BusinessCosts>(`/api/workspaces/${encodeURIComponent(workspaceId)}/costs`),
+  /** Replaces every cost of this currency. */
+  saveCosts: (workspaceId: string, currency: string, items: CostEntry[]) =>
+    request<BusinessCosts>(`/api/workspaces/${encodeURIComponent(workspaceId)}/costs`, {
+      method: "PUT",
+      body: JSON.stringify({ currency, items }),
+    }),
+  sales: (workspaceId: string, start: string, end: string, products = 10, compare: "previous" | "year" = "previous") =>
     request<StoreSales>(
-      `/api/workspaces/${encodeURIComponent(workspaceId)}/sales?start=${start}&end=${end}&products=${products}`,
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/sales?start=${start}&end=${end}&products=${products}&compare=${compare}`,
     ),
   webSources: (workspaceId: string) => request<WebSources>(`/api/workspaces/${encodeURIComponent(workspaceId)}/web-sources`),
   webConnectUrl: (workspaceId: string, product: WebProduct) =>

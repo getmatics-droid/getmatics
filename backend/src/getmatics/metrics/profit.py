@@ -209,3 +209,35 @@ def not_comparable(now: dict[str, Any], before: dict[str, Any]) -> str | None:
     if a != b or "partial" in a.values():
         return "The two periods don't include the same costs."
     return None
+
+
+if __name__ == "__main__":  # demo server: a list of periods on stdin -> profit of each
+    import json
+    import sys
+
+    def _day(d: dict[str, Any]) -> Day:
+        ints = {k: d[k] for k in ("orders", "uncosted_units")}
+        money = {k: Decimal(str(v)) for k, v in d.items() if k not in (*ints, "date")}
+        return Day(date=date.fromisoformat(d["date"]), **ints, **money)
+
+    def _cost(c: dict[str, Any]) -> Cost:
+        num = {k: None if c[k] is None else Decimal(str(c[k])) for k in ("amount", "percent")}
+        first = c["start_date"]
+        return Cost(c["kind"], date.fromisoformat(first) if first else None, **num)
+
+    done = [
+        compute(
+            date.fromisoformat(r["start"]),
+            date.fromisoformat(r["end"]),
+            [_day(d) for d in r["days"]],
+            [_cost(c) for c in r["costs"]],
+            Decimal(str(r["net_sales"])),
+            Decimal(str(r["ad_spend"])),
+        )
+        for r in json.load(sys.stdin)
+    ]
+    json.dump(
+        {"periods": done, "not_comparable": not_comparable(*done)},
+        sys.stdout,
+        default=lambda v: float(v) if isinstance(v, Decimal) else str(v),
+    )

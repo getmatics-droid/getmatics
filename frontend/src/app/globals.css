@@ -1646,3 +1646,45 @@ button.count-card:hover { border-color: color-mix(in srgb, var(--tint) 50%, var(
   .rp-chart, .rp-kpis, .rp-facts, .rp-table, .rp-list li, .rp-foot { break-inside: avoid; }
   .rp-section h2, .rp-section h3, .rp-table thead { break-after: avoid; }
 }
+
+/* ---------- Estimated profit (Overview) and Your costs (Settings) ---------- */
+.profit { padding: 22px 24px; }
+.profit-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; }
+.profit-main { display: grid; gap: 10px; align-content: start; justify-items: start; }
+.profit-head { display: flex; align-items: center; gap: 8px; color: var(--ink-2); }
+.profit-head h2 { font-size: var(--text-lg); }
+.profit-value { font-size: clamp(40px, 5vw, 56px); line-height: 1.05; font-weight: 700; letter-spacing: -0.035em; color: var(--ink); overflow-wrap: anywhere; }
+.profit-value.loss { color: var(--down); }
+.profit-second { display: flex; justify-content: space-between; align-items: center; gap: 16px; width: 100%; margin-top: 6px; padding-top: 14px; border-top: 1px solid var(--line); }
+.profit-second > span { display: grid; }
+.profit-second > strong { font-size: var(--text-xl); }
+.profit-ask { font-size: var(--text-xl); font-weight: 600; line-height: 1.3; color: var(--ink); }
+.profit-margin { display: grid; gap: 6px; width: 100%; margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--line); }
+.profit-margin label { font-size: var(--text-sm); font-weight: 500; }
+.profit-margin .input-unit { width: 110px; }
+.profit-how h3 { font-size: var(--text-sm); font-weight: 600; margin-bottom: 6px; }
+.profit-how dl { margin: 0; }
+.profit-line { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; font-size: var(--text-md); color: var(--ink-2); }
+.profit-line dt { min-width: 0; overflow-wrap: anywhere; }
+.profit-line dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ink); }
+.profit-line.sum { border-top: 1px solid var(--line); font-weight: 600; color: var(--ink); }
+.profit-line.total { border-top: 2px solid var(--line-strong); }
+.profit-off { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 3px; font-size: var(--text-xs); color: var(--muted); }
+.profit-off a, .profit-off a:visited { color: var(--accent); }
+.input-unit { position: relative; display: block; }
+.input-unit .input { width: 100%; padding-right: 46px; }
+.input-unit > span { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: var(--text-sm); color: var(--muted); pointer-events: none; }
+.costs { display: grid; gap: 22px; }
+.cost { border: 0; margin: 0; padding: 0 0 20px; border-bottom: 1px solid var(--line); display: grid; gap: 10px; min-width: 0; }
+.cost legend { padding: 0; font-weight: 600; margin-bottom: 4px; }
+.cost-row { display: grid; grid-template-columns: repeat(3, minmax(0, 180px)) auto; gap: 12px; align-items: end; justify-content: start; }
+.cost-row .field { min-width: 0; }
+.cost-row .input { min-width: 0; width: 100%; }
+.cost-remove { justify-self: start; margin: 0 0 5px -10px; }
+.cost-from { height: 40px; display: flex; align-items: center; }
+.cost-add { justify-self: start; margin-left: -10px; }
+@media (max-width: 760px) {
+  .profit { padding: 18px; }
+  .profit-grid { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+  .cost-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

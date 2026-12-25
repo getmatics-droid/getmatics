@@ -289,7 +289,7 @@ function WorkspacePage() {
   const sh = tab === "settings" ? settingsHead : null;
   const title = sh ? sh.title : tab === "campaigns" ? (platform === "meta_ads" && level === "ad_groups" ? "Ad sets" : advLevel.label) : TABS.find((t) => t.id === tab)!.label;
   const SUBTITLE: Partial<Record<Tab, string>> = {
-    dashboard: hasStore ? "Your store sales and advertising performance at a glance." : "Your advertising performance at a glance.",
+    dashboard: hasStore ? "Your profit, what to fix first, and how your ads are doing." : "Your advertising performance at a glance.",
     sales: "Verified sales from your Shopify store, next to your ad spend.",
     website: "Website traffic from Google Analytics and organic search from Search Console.",
     insights: "What's working, what's not and what to do next.",

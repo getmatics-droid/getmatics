@@ -299,7 +299,8 @@ def digest(inp: dict[str, Any], res: dict[str, Any], page: str) -> dict[str, Any
     d["built_in_answers"] = [
         {"question": q["question"], "answer": q["answer"]}
         for q in res.get("questions") or []
-        if q.get("answer")
+        # Profit answers add up the owner's own costs, which stay in the app.
+        if q.get("answer") and q.get("id") not in ("profit", "margin")
     ]
     d["data_quality_notes"] = (inp.get("warnings") or []) + (
         ((inp.get("data_quality") or {}).get("warnings")) or []

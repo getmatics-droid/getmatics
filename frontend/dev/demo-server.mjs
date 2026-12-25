@@ -12,6 +12,8 @@
 //   DEMO=ready DEMO_META=1 node dev/demo-server.mjs      # ... plus a Meta Ads account
 //   DEMO=ready DEMO_FIXES=1 node dev/demo-server.mjs     # ... plus finished fixes with results
 //   DEMO=ready DEMO_BRAND=1 node dev/demo-server.mjs     # ... plus report branding (logo, color)
+//   DEMO=ready DEMO_SHOPIFY=1 DEMO_COSTS=1 ...           # ... with "Your costs" filled in
+//   (DEMO_COSTS=missing: most products have no cost per item in Shopify)
 //   open http://localhost:4000
 //
 // Development only. Nothing here is used by the real app.
@@ -20,7 +22,7 @@ import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
 const ROOT = fileURLToPath(new URL("../out/", import.meta.url));
 const PORT = Number(process.env.PORT ?? 4000);
@@ -846,6 +848,7 @@ const SHOP_PRODUCTS = [
   ["Headlamp 400", 45, 14, 7],
   ["Packable Rain Shell", 129, 51, 5],
 ];
+if (process.env.DEMO_COSTS === "missing") for (const i of [0, 1, 2, 4]) SHOP_PRODUCTS[i][2] = null;
 const SHOP_DAILY = []; // { date, orders, gross, discounts, refunds, newC, retC, lines: {i: [units, net]} }
 {
   let sd = 11;
@@ -969,17 +972,52 @@ function spendBetween(ws, start, end) {
   return Math.round(scope(ws, { start, end }).rows(start, end).reduce((a, f) => a + f.cost, 0) * 100) / 100;
 }
 
-function blendedOf(t, spend) {
+// Costs the owner entered (same shape as GET /api/workspaces/{id}/costs).
+const costsState = {};
+if (process.env.DEMO_COSTS === "1")
+  costsState.ws1 = [
+    { currency: "USD", kind: "payment_fee", start_date: null, amount: 0.3, percent: 2.9 },
+    { currency: "USD", kind: "shipping", start_date: null, amount: 7.5, percent: null },
+    { currency: "USD", kind: "shipping", start_date: addDays(iso(today), -20), amount: 8, percent: null },
+    { currency: "USD", kind: "fixed_monthly", start_date: null, amount: 6200, percent: null },
+  ];
+const costsOut = (ws) => ({ items: costsState[ws] ?? [], store_currencies: shopifyOut(ws).stores.length ? ["USD"] : [], can_edit: CAPS.manage.includes(DEMO_ROLE) });
+
+// The real calculation (python -m getmatics.metrics.profit) on the demo figures.
+const profitCache = new Map();
+function profitOf(ws, periods) {
+  const input = JSON.stringify(
+    periods.map(({ start, end, totals, spend }) => ({
+      start, end, net_sales: totals.net_sales, ad_spend: spend, costs: costsState[ws] ?? [],
+      days: SHOP_DAILY.filter((d) => d.date >= start && d.date <= end).map((d) => {
+        const lines = Object.entries(d.lines).map(([i, [units, net]]) => ({ units, net, cost: SHOP_PRODUCTS[i][2] }));
+        const add = (rows, f) => Math.round(rows.reduce((a, l) => a + f(l), 0) * 100) / 100;
+        const costed = lines.filter((l) => l.cost != null);
+        return {
+          date: d.date, orders: d.orders, products: Math.round((d.gross - d.discounts) * 100) / 100, shipping: Math.round(d.orders * 640) / 100,
+          line_net: add(lines, (l) => l.net), costed_net: add(costed, (l) => l.net), known_cost: add(costed, (l) => l.units * l.cost),
+          uncosted_units: add(lines.filter((l) => l.cost == null), (l) => l.units),
+        };
+      }),
+    })),
+  );
+  if (!profitCache.has(input)) {
+    const p = spawnSync("uv", ["run", "--quiet", "python", "-m", "getmatics.metrics.profit"], { cwd: BACKEND, input, encoding: "utf8" });
+    if (p.status !== 0) throw new Error(p.stderr);
+    profitCache.set(input, JSON.parse(p.stdout));
+  }
+  return profitCache.get(input);
+}
+
+function blendedOf(t, spend, profit, margin) {
   const r2 = (v) => (v == null ? null : Math.round(v * 100) / 100);
-  const ok = (t.cost_coverage ?? 0) >= 0.9;
-  const profit = ok ? r2(t.net_sales - t.product_cost - (spend || 0)) : null;
   return {
     ad_spend: spend || null,
     total_roas: spend ? r2(t.net_sales / spend) : null,
     cost_per_new_customer: spend && t.new_customers ? r2(spend / t.new_customers) : null,
     ad_spend_share_of_sales: spend && t.net_sales ? Math.round((spend / t.net_sales) * 10000) / 10000 : null,
     estimated_profit: profit,
-    estimated_margin: profit != null && t.net_sales ? Math.round((profit / t.net_sales) * 10000) / 10000 : null,
+    estimated_margin: margin,
   };
 }
 
@@ -1000,12 +1038,13 @@ function salesOut(ws, q) {
   const end = q.end ?? yesterday;
   const start = q.start ?? addDays(end, -29);
   const days = Math.round((Date.parse(end) - Date.parse(start)) / DAY) + 1;
-  const ps = addDays(start, -days);
-  const pe = addDays(start, -1);
+  const back = (d) => `${Number(d.slice(0, 4)) - 1}${d.slice(4)}`;
+  const ps = q.compare === "year" ? back(start) : addDays(start, -days);
+  const pe = q.compare === "year" ? back(end) : addDays(start, -1);
   const store = shopifyOut(ws).stores[0];
   const base = { period: { start, end }, previous_period: { start: ps, end: pe }, source: "Shopify (orders, refunds and product costs as recorded in the store)", connected: !!store, stores: [], currencies: [], warnings: [] };
   if (!store) return { ...base, warnings: ["No Shopify store is connected to this workspace."] };
-  base.stores = [{ name: store.name, currency: "USD", status: "connected", history_complete: store.history_done, last_synced_at: store.orders_synced_at, customers_count: store.customers_count }];
+  base.stores = [{ name: store.name, shop_domain: store.shop_domain, currency: "USD", status: "connected", history_complete: store.history_done, last_synced_at: store.orders_synced_at, customers_count: store.customers_count }];
   if (!store.history_done) base.warnings.push("The store's order history is still importing; figures may be incomplete.");
   const cur = storeTotals(start, end);
   const prev = storeTotals(ps, pe);
@@ -1025,12 +1064,23 @@ function salesOut(ws, q) {
     ["facebook / paid", 0.05],
     ["pos", 0.03],
   ].map(([source, share]) => ({ source, orders: Math.round(cur.totals.orders * share), sales: Math.round(cur.totals.gross_sales * 0.93 * share * 100) / 100 }));
+  const { periods: [profit, before], not_comparable } = profitOf(ws, [
+    { start, end, totals: cur.totals, spend },
+    { start: ps, end: pe, totals: prev.totals, spend: prevSpend },
+  ]);
+  const earlier = not_comparable ? {} : before;
+  const uncosted = topProducts(cur.lines, 50).filter((p) => !p.cost_known).slice(0, 5);
   base.currencies.push({
     currency: "USD",
     totals: cur.totals,
     previous: prev.totals,
-    blended: blendedOf(cur.totals, spend),
-    previous_blended: blendedOf(prev.totals, prevSpend),
+    blended: blendedOf(cur.totals, spend, profit.estimated_profit, profit.margin),
+    previous_blended: blendedOf(prev.totals, prevSpend, earlier.estimated_profit ?? null, earlier.margin ?? null),
+    profit: {
+      ...profit, not_comparable,
+      previous_estimated_profit: earlier.estimated_profit ?? null, previous_profit_from_orders: earlier.profit_from_orders ?? null,
+      products_without_cost: uncosted.map((p) => ({ product: p.product, net_sales: p.net_sales })),
+    },
     top_products: topProducts(cur.lines, Number(q.products ?? 10)),
     channels,
     daily,
@@ -1051,8 +1101,8 @@ function storeInsightInputs(ws, q, s) {
   const lines = storeTotals(sales.period.start, sales.period.end).lines;
   return {
     currency: "USD",
-    costs_known: (cur.totals.cost_coverage ?? 0) >= 0.9,
-    period: { totals: cur.totals, previous: cur.previous, blended: cur.blended, previous_blended: cur.previous_blended, daily: cur.daily, top_products: cur.top_products, profitable_products: topProducts(lines, 10, "profit") },
+    costs_known: cur.profit.status === "ok",
+    period: { totals: cur.totals, previous: cur.previous, blended: cur.blended, previous_blended: cur.previous_blended, profit: cur.profit, daily: cur.daily, top_products: cur.top_products, profitable_products: topProducts(lines, 10, "profit") },
     last_month: block(lmStart, lmEnd, addDays(lmStart, -1).slice(0, 8) + "01", addDays(lmStart, -1)),
     month_to_date: block(monthStart, yesterday, backMonth(monthStart), backMonth(yesterday)),
     last_7_days: block(addDays(yesterday, -6), yesterday, addDays(yesterday, -13), addDays(yesterday, -7)),
@@ -1453,6 +1503,12 @@ async function api(req, res, url) {
     targetsState[ws] = { ...NO_TARGETS, ...b, updated_at: new Date().toISOString() };
     return json(res, targetsOut(ws));
   }
+  if (rest === "/costs" && req.method === "PUT") {
+    const b = await body(req);
+    costsState[ws] = [...(costsState[ws] ?? []).filter((c) => c.currency !== b.currency), ...b.items.map((i) => ({ ...i, currency: b.currency }))];
+    return json(res, costsOut(ws));
+  }
+  if (rest === "/costs") return json(res, costsOut(ws));
   if (rest === "/targets") return json(res, targetsOut(ws));
   if (rest === "/goals/progress") return json(res, goalProgressOut(ws));
   if (rest === "/conversion-outcomes" && req.method === "PUT") {
