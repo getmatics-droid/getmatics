@@ -139,6 +139,17 @@ groups; products (Shopping and Performance Max); monthly campaign totals. Conver
 actions are stored with their counting type, attribution model and lookback windows.
 Each report can be downloaded as CSV from the workspace's Reports tab.
 
+## Monthly client reports
+
+Reports > **Monthly client report** (or **Report** on a client's row in the agency
+overview) opens `/app/report/`: one calendar month of a workspace with the agency's logo,
+name, color and contact line, set in Settings > Organization > Report branding. **Save as
+PDF** uses the browser's print dialog; the PDF does not name getmatics. Sections follow
+the connected sources (Shopify, Google Ads, Meta Ads, Google Analytics, Search Console),
+and the month is compared with the calendar month before it. Owners, admins and managers
+can edit the summary and add next steps; analysts can open and save the report; viewers
+and client viewers cannot open it. Code: `metrics/client_report.py`.
+
 ## Shopify
 
 A workspace can connect Shopify stores (Integrations > Shopify, or the app's install

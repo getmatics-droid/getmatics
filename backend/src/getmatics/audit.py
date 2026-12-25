@@ -80,8 +80,13 @@ ACTIONS = {
     "sync.history_paused",
     "sync.history_resumed",
     "report.exported",
+    "report_branding.updated",
+    "client_report.notes_updated",
     "targets.updated",
     "goals.outcomes_updated",
+    "fix.done",
+    "fix.dismissed",
+    "fix.restored",
     "ai_connection.granted",
     "ai_connection.revoked",
 }

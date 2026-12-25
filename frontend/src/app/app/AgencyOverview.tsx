@@ -171,6 +171,11 @@ function RowActions({ row, canManage, onArchived }: { row: ClientRow; canManage:
   }
   return (
     <span className="row" style={{ gap: 2, justifyContent: "flex-end" }}>
+      {row.role && ["owner", "admin", "manager", "analyst"].includes(row.role) && (
+        <Link className="btn btn-ghost btn-sm" href={`/app/report/?id=${row.id}`} title={`Monthly report for ${row.name}`}>
+          Report
+        </Link>
+      )}
       <Link className="btn btn-ghost btn-sm" href={workspaceHref(row.id, "settings", "&section=team")}>
         Team
       </Link>
