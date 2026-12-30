@@ -1057,7 +1057,7 @@ table.data tfoot td { background: color-mix(in srgb, var(--accent) 7%, var(--car
 .nav .subnav a[aria-current="page"] { background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); font-weight: 600; }
 :where(:root[data-theme="dark"]) .nav .subnav a[aria-current="page"] { color: var(--accent); }
 @media (prefers-color-scheme: dark) { :where(:root:not([data-theme="light"])) .nav .subnav a[aria-current="page"] { color: var(--accent); } }
-.shell.collapsed .nav .subnav { display: none; }
+.shell.collapsed .sidebar .nav .subnav { display: none; }
 .ask-card { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 12%, var(--card)); color: var(--ink); text-decoration: none !important; margin-bottom: 8px; }
 .ask-card:hover { background: color-mix(in srgb, var(--accent) 18%, var(--card)); }
 .ask-card svg { color: var(--accent); flex: none; }
@@ -1248,17 +1248,16 @@ table.data tfoot td { background: color-mix(in srgb, var(--accent) 7%, var(--car
 @media (prefers-color-scheme: dark) { :where(:root:not([data-theme="light"])) .invite-form.stacked .invite-cta { color: var(--accent); } }
 
 /* Settings */
-.settings-layout { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 20px; align-items: start; }
-@media (max-width: 1000px) { .settings-layout { grid-template-columns: 1fr; } }
-.settings-nav { display: grid; gap: 4px; padding: 12px; position: sticky; top: 96px; }
-.settings-nav button { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border: 0; border-radius: 12px; background: none; font: inherit; text-align: left; color: var(--ink-2); cursor: pointer; }
-.settings-nav button:hover { background: var(--soft); }
-.settings-nav button strong { display: block; font-size: 14.5px; color: var(--ink); font-weight: 600; }
-.settings-nav button[aria-current="page"] { background: color-mix(in srgb, var(--accent) 12%, var(--card)); }
-.settings-nav button[aria-current="page"] strong, .settings-nav button[aria-current="page"] svg { color: var(--accent); }
-:where(:root[data-theme="dark"]) .settings-nav button[aria-current="page"] strong, :where(:root[data-theme="dark"]) .settings-nav button[aria-current="page"] svg { color: var(--accent); }
-@media (prefers-color-scheme: dark) { :where(:root:not([data-theme="light"])) .settings-nav button[aria-current="page"] strong, :where(:root:not([data-theme="light"])) .settings-nav button[aria-current="page"] svg { color: var(--accent); } }
-@media (max-width: 1000px) { .settings-nav { position: static; display: flex; overflow-x: auto; } .settings-nav button { flex: none; } .settings-nav .xsmall { display: none; } }
+/* The settings pages are in the sidebar; the strip shows where the sidebar has no room for them. */
+.settings-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
+.settings-nav { display: none; gap: 4px; padding: 8px; overflow-x: auto; min-width: 0; max-width: 100%; }
+.shell.collapsed .settings-nav { display: flex; }
+@media (max-width: 900px) { .settings-nav { display: flex; } }
+.settings-nav a { flex: none; display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; font-size: 14px; font-weight: 600; color: var(--ink); text-decoration: none; }
+.settings-nav a svg { color: var(--ink-2); }
+.settings-nav a:hover { background: var(--soft); }
+.settings-nav a[aria-current="page"], .settings-nav a[aria-current="page"] svg { color: var(--accent); }
+.settings-nav a[aria-current="page"] { background: color-mix(in srgb, var(--accent) 12%, var(--card)); }
 .settings-h { font-size: 18px; letter-spacing: -0.02em; }
 .usage-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 12px; }
 .usage-grid > div { display: grid; gap: 6px; padding: 16px 18px; align-content: start; }
@@ -1483,8 +1482,8 @@ button.count-card:hover { border-color: color-mix(in srgb, var(--tint) 50%, var(
 .nav-toggle:hover { background: var(--soft); color: var(--ink); }
 .nav-toggle svg { transition: transform 0.15s; transform: rotate(-90deg); }
 .nav-parent.open .nav-toggle svg { transform: none; }
-.shell.collapsed .nav-toggle { display: none; }
-.shell.collapsed .nav-parent > a { padding-right: 10px; }
+.shell.collapsed .sidebar .nav-toggle { display: none; }
+.shell.collapsed .sidebar .nav-parent > a { padding-right: 10px; }
 .nav-parent > a .nav-badge, .nav-parent > a .attn { margin-right: 4px; }
 
 /* Ask box in the Intelligence summary card: one field with the send button. */
@@ -1511,7 +1510,6 @@ button.count-card:hover { border-color: color-mix(in srgb, var(--tint) 50%, var(
 @media (max-width: 700px) { .pack-grid, .topic-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 400px) { .pack-grid, .topic-grid { grid-template-columns: minmax(0, 1fr); } }
 .pack, .topic { overflow-wrap: anywhere; }
-.settings-nav { min-width: 0; max-width: 100%; }
 .intel-rows a span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .intel-headline, .intel-body { overflow-wrap: anywhere; }
 .intel-ask { flex-wrap: wrap; }

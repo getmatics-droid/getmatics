@@ -8,7 +8,7 @@
  * "Planned", in the integration catalog only.
  */
 
-import type { Capability, Workspace } from "./api";
+import type { Capability, Me, Workspace } from "./api";
 
 export type Tab = "dashboard" | "sales" | "website" | "insights" | "campaigns" | "reports" | "data" | "ai" | "settings";
 export type ModuleGroup = "analyse" | "connect" | "manage";
@@ -106,3 +106,30 @@ export const ADV_LEVELS: { id: AdvLevel; label: string; conditional?: boolean; d
   { id: "products", label: "Products", conditional: true, description: "Product performance from Shopping and Performance Max." },
   { id: "asset_groups", label: "Asset groups", conditional: true, description: "Performance Max asset groups." },
 ];
+
+/** Settings pages: the sidebar's sub menu under Settings (URL: ?tab=settings&section=). */
+export type SettingsSection = "workspace" | "goals" | "costs" | "team" | "connections" | "data" | "notifications" | "billing" | "organization";
+
+const SETTINGS: { id: SettingsSection; label: string; sub: string; requires?: Capability; admin?: boolean }[] = [
+  { id: "workspace", label: "Workspace", sub: "General workspace settings" },
+  { id: "goals", label: "Business goals", sub: "Targets and what counts as a result" },
+  { id: "costs", label: "Your costs", sub: "What profit takes off your sales" },
+  { id: "team", label: "Team & Access", sub: "Team members and roles", requires: "view_team" },
+  { id: "connections", label: "Connections", sub: "Your integrated accounts", requires: "view_integrations" },
+  { id: "data", label: "Data & Sync", sub: "Refresh schedule and history", requires: "view_integrations" },
+  { id: "notifications", label: "Notifications", sub: "Alerts, reports and updates" },
+  { id: "billing", label: "Billing & Plan", sub: "Subscription and usage" },
+  { id: "organization", label: "Organization", sub: "Name, account type and report branding", admin: true },
+];
+
+/** The settings pages this person may open. The first one is always there. */
+export function settingsSections(me: Me, workspace: Workspace) {
+  const role = me.organizations.find((o) => o.id === workspace.organization_id)?.role;
+  const isAdmin = role === "owner" || role === "admin";
+  return SETTINGS.filter((x) => (!x.requires || workspace.capabilities.includes(x.requires)) && (!x.admin || isAdmin));
+}
+
+/** The settings page an address asks for, if this person may open it. */
+export function settingsSection(me: Me, workspace: Workspace, asked: string | null): SettingsSection {
+  return settingsSections(me, workspace).find((x) => x.id === asked)?.id ?? "workspace"; // also old ?section=profile
+}

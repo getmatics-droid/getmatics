@@ -1,7 +1,7 @@
 "use client";
 
 /*
- * Settings (Dec 2026 redesign): a section list on the left; workspace details, goals, team,
+ * Settings (Dec 2026 redesign): one section at a time, picked in the sidebar; workspace details, goals, team,
  * connections, data & sync, notifications, billing and organization. Things that do not
  * exist yet (email reports) are labelled "Coming soon" or explained, never faked.
  * A target that is not set shows "Not set", never zero.
@@ -11,7 +11,7 @@ import { FormEvent, ReactNode, useEffect, useState } from "react";
 import Link from "next/link";
 import { AccountSync, AccountType, api, GoogleAdsConnection, Me, Plan, ROLE_LABEL, SyncStatus, Targets, Workspace } from "@/lib/api";
 import { ago, fmtDateTime, fmtDay, historyLabel } from "@/lib/format";
-import { SOURCES } from "@/lib/modules";
+import { SettingsSection, settingsSections, SOURCES } from "@/lib/modules";
 import { getTheme, setTheme, Theme } from "@/lib/theme";
 import { CONNECTION, SYNC_STATE } from "@/lib/status";
 import { handleError } from "@/lib/session";
@@ -25,8 +25,6 @@ import { CostsCard } from "./Costs";
 import { TeamCard } from "./Team";
 import { ReportBrandingCard } from "./ReportBranding";
 import { BillingSection } from "./Billing";
-
-type SettingsSection = "workspace" | "goals" | "costs" | "team" | "connections" | "data" | "notifications" | "billing" | "organization";
 
 function Saved({ msg }: { msg: { ok: boolean; text: string } | null }) {
   if (!msg) return null;
@@ -205,17 +203,17 @@ function Appearance() {
   );
 }
 
-const SECTIONS: { id: SettingsSection; label: string; sub: string; icon: ReactNode }[] = [
-  { id: "workspace", label: "Workspace", sub: "General workspace settings", icon: <IconHome size={20} /> },
-  { id: "goals", label: "Business goals", sub: "Targets and what counts as a result", icon: <IconTarget size={20} /> },
-  { id: "costs", label: "Your costs", sub: "What profit takes off your sales", icon: <IconWallet size={20} /> },
-  { id: "team", label: "Team & Access", sub: "Team members and roles", icon: <IconUsers size={20} /> },
-  { id: "connections", label: "Connections", sub: "Your integrated accounts", icon: <IconLink size={20} /> },
-  { id: "data", label: "Data & Sync", sub: "Refresh schedule and history", icon: <IconDatabase size={20} /> },
-  { id: "notifications", label: "Notifications", sub: "Alerts, reports and updates", icon: <IconBell size={20} /> },
-  { id: "billing", label: "Billing & Plan", sub: "Subscription and usage", icon: <IconCard size={20} /> },
-  { id: "organization", label: "Organization", sub: "Name, account type and report branding", icon: <IconBuilding size={20} /> },
-];
+const ICON: Record<SettingsSection, ReactNode> = {
+  workspace: <IconHome size={20} />,
+  goals: <IconTarget size={20} />,
+  costs: <IconWallet size={20} />,
+  team: <IconUsers size={20} />,
+  connections: <IconLink size={20} />,
+  data: <IconDatabase size={20} />,
+  notifications: <IconBell size={20} />,
+  billing: <IconCard size={20} />,
+  organization: <IconBuilding size={20} />,
+};
 
 export function SettingsView({
   me,
@@ -226,6 +224,7 @@ export function SettingsView({
   head,
   setHead,
   onPlan,
+  section,
 }: {
   me: Me;
   workspace: Workspace;
@@ -235,20 +234,9 @@ export function SettingsView({
   head: ReactNode;
   setHead?: (section: { title: string; crumb?: string; subtitle?: string }) => void;
   onPlan: (plan: Plan) => void;
+  section: SettingsSection;
 }) {
   const [workspace, setWorkspace] = useState(initial);
-  const [view, setViewState] = useState<SettingsSection>(() => {
-    const v = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("section") : null;
-    const legacy: Record<string, SettingsSection> = { profile: "workspace" };
-    const id = legacy[v ?? ""] ?? v;
-    return (SECTIONS.some((x) => x.id === id) ? id : "workspace") as SettingsSection;
-  });
-  const setView = (v: SettingsSection) => {
-    setViewState(v);
-    const url = new URL(window.location.href);
-    url.searchParams.set("section", v);
-    window.history.replaceState(null, "", url.toString());
-  };
   const [t, setT] = useState<Targets | null>(null);
   const [mapVersion, setMapVersion] = useState(0);
   const [aiCount, setAiCount] = useState<number | null>(null);
@@ -271,11 +259,9 @@ export function SettingsView({
 
   const org = me.organizations.find((o) => o.id === workspace.organization_id);
   const isAdmin = !!org && (org.role === "owner" || org.role === "admin");
-  const canSee = (id: SettingsSection) =>
-    id === "team" ? workspace.capabilities.includes("view_team") : id === "connections" || id === "data" ? workspace.capabilities.includes("view_integrations") : id === "organization" ? isAdmin : true;
-  const sections = SECTIONS.filter((x) => canSee(x.id));
-  const current = canSee(view) ? view : "workspace";
-  const sec = SECTIONS.find((x) => x.id === current)!;
+  const sections = settingsSections(me, workspace);
+  const sec = sections.find((x) => x.id === section) ?? sections[0];
+  const current = sec.id;
   useEffect(
     () =>
       setHead?.(
@@ -295,15 +281,13 @@ export function SettingsView({
     <>
       {head}
       <div className="settings-layout">
+        {/* The sections are in the sidebar; this strip is for the icon-only sidebar and phones. */}
         <nav className="card settings-nav" aria-label="Settings sections">
           {sections.map((x) => (
-            <button key={x.id} type="button" aria-current={current === x.id ? "page" : undefined} onClick={() => setView(x.id)}>
-              {x.icon}
-              <span className="grow">
-                <strong>{x.label}</strong>
-                <span className="xsmall muted">{x.sub}</span>
-              </span>
-            </button>
+            <Link key={x.id} href={workspaceHref(workspace.id, "settings", `&section=${x.id}`)} aria-current={current === x.id ? "page" : undefined}>
+              {ICON[x.id]}
+              {x.label}
+            </Link>
           ))}
         </nav>
 
