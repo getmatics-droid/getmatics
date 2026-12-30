@@ -38,6 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from getmatics import audit
 from getmatics.auth.routes import current_user_id
+from getmatics.billing import plans
 from getmatics.db import tenant_session
 from getmatics.metrics import quality, sales, service, web
 from getmatics.metrics.insights import _Fmt
@@ -45,6 +46,7 @@ from getmatics.tenancy import permissions
 from getmatics.tenancy.models import Organization, OrganizationMember, OrgRole, Workspace
 
 router = APIRouter(prefix="/api", tags=["client reports"])
+ReportsPlan = Depends(plans.require_pro("The client report"))
 UserId = Annotated[uuid.UUID, Depends(current_user_id)]
 
 MAX_MONTHS_BACK = 36
@@ -515,7 +517,7 @@ async def _require(s: AsyncSession, workspace_id: uuid.UUID, capability: str, me
         raise HTTPException(403, message)
 
 
-@router.get("/workspaces/{workspace_id}/client-report")
+@router.get("/workspaces/{workspace_id}/client-report", dependencies=[ReportsPlan])
 async def get_report(workspace_id: uuid.UUID, month: str, user_id: UserId) -> dict[str, Any]:
     async with tenant_session(user_id) as s:
         await _require(s, workspace_id, "export", "Your role cannot create client reports")
@@ -539,7 +541,7 @@ class NotesIn(BaseModel):
     _strip = field_validator("summary", "next_steps")(_blank)
 
 
-@router.put("/workspaces/{workspace_id}/client-report/notes")
+@router.put("/workspaces/{workspace_id}/client-report/notes", dependencies=[ReportsPlan])
 async def put_notes(workspace_id: uuid.UUID, body: NotesIn, user_id: UserId) -> dict[str, Any]:
     """Empty text goes back to the automatic summary / no next steps."""
     async with tenant_session(user_id) as s:

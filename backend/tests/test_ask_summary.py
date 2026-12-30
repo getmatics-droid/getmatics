@@ -230,7 +230,7 @@ async def test_ask_endpoint_built_in_then_ai_with_daily_limit(client, monkeypatc
         r = await client.post(url, json=body)
         assert r.json()["source"] == "built_in" and "used up" in r.json()["notes"][0]
         st = (await client.get(url)).json()
-        assert st == {"ai": True, "remaining_today": 0, "deeper": ask.DEEPER}
+        assert st == {"ai": True, "remaining_today": 0, "deeper": ask.DEEPER, "credits": None}
     finally:
         monkeypatch.delenv("GEMINI_API_KEY")
         get_settings.cache_clear()

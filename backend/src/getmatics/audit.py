@@ -88,6 +88,8 @@ ACTIONS = {
     "fix.done",
     "fix.dismissed",
     "fix.restored",
+    "billing.checkout_started",
+    "billing.subscription_changed",
     "ai_connection.granted",
     "ai_connection.revoked",
 }

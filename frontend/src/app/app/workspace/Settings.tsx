@@ -3,13 +3,13 @@
 /*
  * Settings (Dec 2026 redesign): a section list on the left; workspace details, goals, team,
  * connections, data & sync, notifications, billing and organization. Things that do not
- * exist yet (email reports, billing) are labelled "Coming soon" or explained, never faked.
+ * exist yet (email reports) are labelled "Coming soon" or explained, never faked.
  * A target that is not set shows "Not set", never zero.
  */
 
 import { FormEvent, ReactNode, useEffect, useState } from "react";
 import Link from "next/link";
-import { AccountSync, AccountType, api, GoogleAdsConnection, Me, ROLE_LABEL, SyncStatus, Targets, Workspace } from "@/lib/api";
+import { AccountSync, AccountType, api, GoogleAdsConnection, Me, Plan, ROLE_LABEL, SyncStatus, Targets, Workspace } from "@/lib/api";
 import { ago, fmtDateTime, fmtDay, historyLabel } from "@/lib/format";
 import { SOURCES } from "@/lib/modules";
 import { getTheme, setTheme, Theme } from "@/lib/theme";
@@ -24,6 +24,7 @@ import { ConversionMapping, GoalProgressCard } from "./Goals";
 import { CostsCard } from "./Costs";
 import { TeamCard } from "./Team";
 import { ReportBrandingCard } from "./ReportBranding";
+import { BillingSection } from "./Billing";
 
 type SettingsSection = "workspace" | "goals" | "costs" | "team" | "connections" | "data" | "notifications" | "billing" | "organization";
 
@@ -224,6 +225,7 @@ export function SettingsView({
   status,
   head,
   setHead,
+  onPlan,
 }: {
   me: Me;
   workspace: Workspace;
@@ -232,6 +234,7 @@ export function SettingsView({
   status: SyncStatus | null;
   head: ReactNode;
   setHead?: (section: { title: string; crumb?: string; subtitle?: string }) => void;
+  onPlan: (plan: Plan) => void;
 }) {
   const [workspace, setWorkspace] = useState(initial);
   const [view, setViewState] = useState<SettingsSection>(() => {
@@ -308,7 +311,7 @@ export function SettingsView({
           {current === "workspace" && (
             <>
               <WorkspaceDetails workspace={workspace} onSaved={setWorkspace} />
-              <Section title="Usage" sub="What this workspace uses today. There are no plan limits yet.">
+              <Section title="Usage" sub="What this workspace uses today.">
                 <div className="usage-grid">
                   <div>
                     <IconLink />
@@ -491,18 +494,7 @@ export function SettingsView({
           )}
 
           {current === "billing" && (
-            <Section title="Billing & Plan">
-              <div className="empty" style={{ padding: "28px 12px" }}>
-                <span className="icon-sq lg">
-                  <IconCard size={20} />
-                </span>
-                <h2>Billing is not set up yet</h2>
-                <p>There is no plan or invoice to manage. Usage for this workspace is on the Workspace page.</p>
-                <button className="btn btn-secondary" onClick={() => setView("workspace")}>
-                  See usage
-                </button>
-              </div>
-            </Section>
+            <BillingSection workspace={workspace} onPlan={onPlan} />
           )}
 
           {current === "organization" && isAdmin && org && (

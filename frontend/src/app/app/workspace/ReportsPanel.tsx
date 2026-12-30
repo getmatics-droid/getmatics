@@ -21,6 +21,8 @@ import { defaultMonth, monthName } from "@/lib/report";
 import { handleError } from "@/lib/session";
 import { IconBars, IconBox, IconCampaigns, IconDownload, IconInfo, IconLock, IconReports, IconTarget, IconTrend, IconUsers, IconWallet, IconCursor } from "@/components/icons";
 import { Range } from "@/components/RangePicker";
+import { ProNote } from "@/components/ProGate";
+import { usePlan } from "@/lib/plan";
 import { Chip, Note } from "@/components/ui";
 import { ErrorState, LoadingState } from "@/components/states";
 import { ChartCard, Donut, Legend, LineChart, StatCard, useToggleSet } from "@/components/viz";
@@ -123,7 +125,7 @@ export function ReportsPanel({
   account,
   accounts,
   head,
-  canExport = true,
+  canExport: mayExport = true,
 }: {
   workspaceId: string;
   range: Range;
@@ -132,6 +134,8 @@ export function ReportsPanel({
   head: ReactNode;
   canExport?: boolean;
 }) {
+  const { full } = usePlan().plan;
+  const canExport = mayExport && full;
   const [reports, setReports] = useState<ReportInfo[] | null>(null);
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -210,6 +214,7 @@ export function ReportsPanel({
     <>
       {head}
       <div className="stack">
+        {!full && <ProNote title="Report downloads are part of Pro">On Free you can see the figures here. Pro adds CSV files and the monthly client report as PDF.</ProNote>}
         {canExport && (
           <section className="card card-pad spread" style={{ flexWrap: "wrap" }}>
             <span className="row" style={{ gap: 14 }}>
@@ -361,7 +366,7 @@ export function ReportsPanel({
               </button>
             )}
           </div>
-          {!canExport && (
+          {!mayExport && (
             <div style={{ padding: "0 22px 14px" }}>
               <Note icon={<IconLock />}>Your role can view reports but not download them. Ask an owner, admin or manager.</Note>
             </div>

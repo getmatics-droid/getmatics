@@ -14,6 +14,8 @@
 //   DEMO=ready DEMO_FIXES=1 node dev/demo-server.mjs     # ... plus finished fixes with results
 //   DEMO=ready DEMO_SHOPIFY=1 DEMO_COSTS=1 ...           # ... with "Your costs" filled in
 //   (DEMO_COSTS=missing: most products have no cost per item in Shopify)
+//   DEMO=ready DEMO_PLAN=free node dev/demo-server.mjs   # ... on the Free plan, or DEMO_PLAN=pro
+//   (DEMO_ROLE and DEMO=agency work with it: other workspaces then need Pro)
 //   open http://localhost:4000
 //
 // Development only. Nothing here is used by the real app.
@@ -241,7 +243,7 @@ if (SCENARIO === "agency") {
 function clientRow(id) {
   const ws = state.workspaces[id];
   const d = ws.demo;
-  const base = { id, name: ws.name, role: DEMO_ROLE, objective: d?.objective ?? "not_set", connection: state.conns[id].status, accounts: d ? 1 : 0, currency: d?.currency ?? null, mixed_currency: false, importing: false };
+  const base = { id, name: ws.name, role: DEMO_ROLE, plan: planOf(id), objective: d?.objective ?? "not_set", connection: state.conns[id].status, accounts: d ? 1 : 0, currency: d?.currency ?? null, mixed_currency: false, importing: false };
   if (!d) return { ...base, spend: null, spend_previous: null, period: null, kpi: null, goals: { on_track: 0, at_risk: 0, off_track: 0, unavailable: 0, no_data: 0 }, last_synced_at: null, data_to: null };
   const [key, label, unit, higher, value, reason, target, st] = d.kpi;
   return { ...base, spend: d.spend, spend_previous: d.prev, period: null, kpi: { key, label, unit, higher_is_better: higher, value, reason, target, state: st }, goals: d.goals, last_synced_at: d.synced, data_to: d.data_to };
@@ -255,9 +257,38 @@ const progressOf = (wsId) => {
   return Math.min(100, ((Date.now() - started) / (IMPORT_SECONDS * 1000)) * 100);
 };
 
+// DEMO_PLAN: the first workspace's plan. Without it billing is off, as in the real app.
+const DEMO_PLAN = process.env.DEMO_PLAN;
+const bought = {}; // workspace id -> how often it is paid
+const cancelled = {};
+let weeklyLeft = Number(process.env.DEMO_CREDITS ?? 5);
+let earned = Number(process.env.DEMO_EARNED ?? 0);
+if (DEMO_PLAN === "pro") bought.ws1 = "year";
+function planOf(id) {
+  const name = !DEMO_PLAN ? "off" : bought[id] ? "pro" : id === "ws1" ? "free" : "locked";
+  return { name, full: name === "off" || name === "pro" };
+}
+const demoCredits = () => ({ weekly: 5, weekly_left: weeklyLeft, earned, resets_on: addDays(iso(today), 7 - ((today.getUTCDay() + 6) % 7)) });
+function billingOut(id) {
+  const plan = planOf(id);
+  const end = addDays(iso(today), bought[id] === "year" ? 340 : 21) + "T09:00:00Z";
+  const admin = DEMO_ROLE === "owner" || DEMO_ROLE === "admin";
+  return {
+    plan,
+    credits: DEMO_PLAN ? demoCredits() : null,
+    referral: DEMO_PLAN && DEMO_ROLE === "owner" ? { link: "https://app.getmatics.com/r/k3Vq8LmZx2A", credits_each: 25, joined: 3, paid: 1 } : null,
+    can_manage: admin,
+    can_pay: Boolean(DEMO_PLAN),
+    test_mode: Boolean(DEMO_PLAN) && !process.env.DEMO_LIVE,
+    currency: "USD",
+    prices: { month: 19.99, year: 179.88 },
+    subscription: bought[id] ? { status: process.env.DEMO_PAST_DUE ? "past_due" : "active", interval: bought[id], period_end: end, ends_at: cancelled[id] ? end : null } : null,
+  };
+}
+
 function wsOut(id) {
   const ws = state.workspaces[id];
-  return { ...ws, google_ads_status: state.conns[id].status };
+  return { ...ws, google_ads_status: state.conns[id].status, plan: planOf(id) };
 }
 
 const orgOf = (wsId) => state.orgs.find((o) => o.workspaces.includes(wsId));
@@ -1461,6 +1492,28 @@ async function api(req, res, url) {
     for (const w of siblings(ws)) for (const a of state.conns[w].accounts) if (a.customer_id === keep[1]) a.selected = false;
     return json(res, connOut(ws));
   }
+  if (rest === "/billing" || rest === "/billing/refresh") return json(res, billingOut(ws));
+  if (rest === "/billing/checkout") {
+    // Stripe's own page is skipped: straight back as if the test card had been paid.
+    bought[ws] = (await body(req)).interval;
+    return json(res, { url: `/app/workspace/?id=${ws}&tab=settings&section=billing&checkout=cs_test_demo` });
+  }
+  if (rest === "/billing/portal") {
+    const { action } = await body(req);
+    if (action === "month" || action === "year") bought[ws] = action;
+    if (action === "cancel") cancelled[ws] = true;
+    if (action === "manage") delete cancelled[ws];
+    return json(res, { url: `/app/workspace/?id=${ws}&tab=settings&section=billing&billing=updated` });
+  }
+  // What the real API refuses for a plan (billing/plans.py), so a page that asks shows it.
+  const plan = planOf(ws);
+  if (!plan.full) {
+    const figures = /^\/(metrics|sales|website|fixes|ask|insights|store|web-summary)/.test(rest);
+    const refuse = (detail) => (console.log("402", rest, url.search), json(res, { detail }, 402));
+    if (plan.name === "locked" && figures) return refuse("This workspace needs the Pro plan. Its data is kept. See Settings > Billing & Plan.");
+    if (q.start && q.start < addDays(iso(today), -31)) return refuse("The Free plan shows the last 30 days. Older data is part of the Pro plan.");
+    if (/^\/(fixes|client-report|reports\/)/.test(rest)) return refuse("This is part of the Pro plan.");
+  }
   if (rest === "/google-ads") return json(res, connOut(ws));
   if (rest === "/connections/check") {
     const changed = LOST.length > 0 && !state.lostSeen?.[ws];
@@ -1579,12 +1632,15 @@ async function api(req, res, url) {
   }
   // In-app questions: the real matcher (and Gemini, when GEMINI_API_KEY is set in the
   // environment) on the same demo figures.
-  if (rest === "/ask" && req.method === "GET") return json(res, { ai: Boolean(process.env.GEMINI_API_KEY), remaining_today: process.env.GEMINI_API_KEY ? 30 : null, deeper: "" });
+  if (rest === "/ask" && req.method === "GET") return json(res, { ai: Boolean(process.env.GEMINI_API_KEY), remaining_today: process.env.GEMINI_API_KEY ? 30 : null, deeper: "", credits: planOf(ws).full ? null : demoCredits() });
   if (rest === "/ask" && req.method === "POST") {
     const b = await body(req);
     const iq = { ...q, start: b.start, end: b.end, account: b.account?.[0] };
     try {
-      return json(res, await runInsights({ inputs: insightInputs(ws, iq), question: b.question, page: b.page }, "getmatics.ask"));
+      if (!plan.full && weeklyLeft + earned === 0) return json(res, { detail: "You have used your credits for this week. Pro includes more questions every day." }, 402);
+      const out = await runInsights({ inputs: insightInputs(ws, iq), question: b.question, page: b.page }, "getmatics.ask");
+      if (!plan.full && out.source !== "none") weeklyLeft ? weeklyLeft-- : earned--;
+      return json(res, { ...out, credits: plan.full ? null : demoCredits() });
     } catch (err) {
       return json(res, { detail: `Questions need the backend's Python environment: ${err.message}` }, 501);
     }
@@ -1592,6 +1648,15 @@ async function api(req, res, url) {
   if (rest === "/metrics/insights") {
     try {
       const out = await runInsights(insightInputs(ws, q));
+      if (!plan.full) {
+        // Same as insights.basic() in the backend: the three most urgent findings.
+        const rank = ["critical", "warning", "opportunity", "info", "good"];
+        const found = ["alerts", "recommendations"].flatMap((k) => out[k].filter((r) => r.severity !== "none").map((r) => [k, r]));
+        const kept = [...found].sort((a, b) => rank.indexOf(a[1].severity) - rank.indexOf(b[1].severity)).slice(0, 3);
+        for (const k of ["alerts", "recommendations"]) out[k] = kept.filter((x) => x[0] === k).map((x) => x[1]);
+        out.limited = { shown: kept.length, hidden: found.length - kept.length, questions: out.questions.filter((x) => x.status !== "unavailable").length };
+        out.questions = [];
+      }
       const e = envelope(sc, [], null);
       return json(res, { ...out, platform: q.platform ?? null, accounts: e.accounts, data_quality: e.data_quality, warnings: [] });
     } catch (err) {

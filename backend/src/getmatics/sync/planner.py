@@ -26,6 +26,7 @@ from sqlalchemy import and_, delete, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from getmatics.billing import plans
 from getmatics.db import system_session
 from getmatics.integrations.meta_ads import reports as meta_reports
 from getmatics.integrations.models import (
@@ -149,7 +150,7 @@ async def account_channels(session: AsyncSession, account_id: uuid.UUID) -> set[
 async def enqueue_next_backfill(
     session: AsyncSession, account: AdAccount, report: Report, today: date
 ) -> bool:
-    if account.history_paused:
+    if account.history_paused or not await plans.is_full(session, account.workspace_id):
         return False
     cov = (await coverage_for(session, account.id)).get(report.name)
     if cov is None:
@@ -180,7 +181,7 @@ async def active_accounts(
     )
     if workspace_id is not None:
         stmt = stmt.where(AdAccount.workspace_id == workspace_id)
-    return list((await session.scalars(stmt)).all())
+    return await plans.unlocked(session, list((await session.scalars(stmt)).all()))
 
 
 async def plan(
@@ -219,7 +220,8 @@ async def plan(
                 queued += await enqueue(session, account, report, "recent", recent_from, today)
                 queued += await enqueue_next_backfill(session, account, report, today)
             months = dates.monthly_range(today, account.history_months)
-            if months and not account.history_paused:
+            full = await plans.is_full(session, account.workspace_id)
+            if months and full and not account.history_paused:
                 for report in reports.monthly:
                     existing = cov.get(report.name)
                     if existing is None or existing[0] > months[0]:
@@ -236,7 +238,8 @@ async def queue_history(session: AsyncSession, account: AdAccount) -> int:
     for report in reports.daily:
         queued += await enqueue_next_backfill(session, account, report, today)
     months = dates.monthly_range(today, account.history_months)
-    if months and not account.history_paused:
+    full = await plans.is_full(session, account.workspace_id)
+    if months and full and not account.history_paused:
         cov = await coverage_for(session, account.id)
         for report in reports.monthly:
             existing = cov.get(report.name)

@@ -35,6 +35,7 @@ type Alerts = { critical: number; warning: number } | "error" | undefined;
 
 /** One status per client, worst first. */
 function clientStatus(r: ClientRow): [string, Tone] {
+  if (r.plan?.name === "locked") return ["Needs Pro", "neutral"];
   if (r.connection === "needs_reconnect") return ["Reconnect needed", "bad"];
   if (r.connection === "error") return ["Connection error", "bad"];
   if (r.connection === "not_connected" || r.connection === "disconnected") return ["Not connected", "neutral"];
@@ -67,7 +68,7 @@ function useAlerts(rows: ClientRow[] | undefined): Record<string, Alerts> {
   useEffect(() => {
     if (!rows) return;
     let cancelled = false;
-    const queue = rows.filter((r) => r.accounts > 0).map((r) => r.id);
+    const queue = rows.filter((r) => r.accounts > 0 && r.plan?.name !== "locked").map((r) => r.id);
     const worker = async () => {
       for (let id = queue.shift(); id && !cancelled; id = queue.shift()) {
         try {
@@ -171,7 +172,7 @@ function RowActions({ row, canManage, onArchived }: { row: ClientRow; canManage:
   }
   return (
     <span className="row" style={{ gap: 2, justifyContent: "flex-end" }}>
-      {row.role && ["owner", "admin", "manager", "analyst"].includes(row.role) && (
+      {row.role && ["owner", "admin", "manager", "analyst"].includes(row.role) && row.plan?.full !== false && (
         <Link className="btn btn-ghost btn-sm" href={`/app/report/?id=${row.id}`} title={`Monthly report for ${row.name}`}>
           Report
         </Link>
@@ -347,7 +348,7 @@ export function AgencyOverview({ org, addClient }: { org: Organization; addClien
                         )}
                       </td>
                       <td>
-                        {r.accounts === 0 ? (
+                        {r.accounts === 0 || r.plan?.name === "locked" ? (
                           <span className="small muted">—</span>
                         ) : a === undefined ? (
                           <span className="small muted">Checking…</span>

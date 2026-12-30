@@ -28,6 +28,8 @@ import { handleError } from "@/lib/session";
 import { ChartCard, ColumnChart, DeltaPill, Donut, Legend, LineChart, Slice, Spark, StatCard, useToggleSet } from "@/components/viz";
 import { IconAlert, IconArrowRight, IconBars, IconCalendar, IconCheckCircle, IconCursor, IconInfo, IconMoney, IconSpark, IconTarget, IconWallet } from "@/components/icons";
 import { Range } from "@/components/RangePicker";
+import { ProNote } from "@/components/ProGate";
+import { usePlan } from "@/lib/plan";
 import { Note, Segmented } from "@/components/ui";
 import { ErrorState, LoadingState } from "@/components/states";
 import { workspaceHref } from "@/components/AppShell";
@@ -46,7 +48,7 @@ interface Payload {
   key: string;
   summary: Envelope<SummaryRow, Totals>;
   trend: TrendEnv;
-  prevTrend: TrendEnv;
+  prevTrend: TrendEnv | null;
   campaigns: Envelope<MetricRow>;
   split: TrendEnv;
   devices: Envelope<MetricRow>;
@@ -104,6 +106,7 @@ export function Dashboard({
   importing: boolean;
 }) {
   const router = useRouter();
+  const { full } = usePlan().plan;
   const [data, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -136,7 +139,8 @@ export function Dashboard({
     Promise.all([
       get<Envelope<SummaryRow, Totals>>("summary", { ...p, compare }),
       get<TrendEnv>("trend", { ...p, granularity: g }),
-      get<TrendEnv>("trend", { ...prev, granularity: g }),
+      // Days before the last 30 are part of Pro.
+      full ? get<TrendEnv>("trend", { ...prev, granularity: g }) : Promise.resolve(null),
       get<Envelope<MetricRow>>("rank/campaigns", { ...all, limit: "50" }),
       get<TrendEnv>("trend", { ...all, granularity: g, split: "campaign" }),
       get<Envelope<MetricRow>>("breakdown/device", p),
@@ -162,7 +166,7 @@ export function Dashboard({
 
   const series = useMemo(() => seriesOf(trendRows, range.start, range.end, g, metric), [trendRows, range, g, metric]);
   const prevSeries = useMemo(
-    () => seriesOf((data?.prevTrend.results ?? []) as Record<string, unknown>[], prevRange.start, prevRange.end, g, metric),
+    () => seriesOf((data?.prevTrend?.results ?? []) as Record<string, unknown>[], prevRange.start, prevRange.end, g, metric),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [data, prevRange.start, prevRange.end, g, metric],
   );
@@ -178,7 +182,13 @@ export function Dashboard({
 
   const noStore = store !== null && store.stores.length === 0;
   const summary = !campaign && <IntelligenceSummary workspaceId={workspaceId} page="overview" range={range} account={account} platform={platform} insights={insights} />;
-  const fixes = !campaign && <FixThisWeek workspaceId={workspaceId} account={account} platform={platform} />;
+  const fixes =
+    !campaign &&
+    (full ? (
+      <FixThisWeek workspaceId={workspaceId} account={account} platform={platform} />
+    ) : (
+      <ProNote title="Fix this week is part of Pro">A short list of what to fix first, ranked by the money at stake.</ProNote>
+    ));
 
   // ---------- states ----------
   if (!data && error) {
@@ -266,7 +276,7 @@ export function Dashboard({
                     ? "The first days are still importing. This fills in within a few minutes."
                     : "No campaign activity has been imported for these accounts."}
               </p>
-              {s.last_activity && (
+              {s.last_activity && full && (
                 <div className="row wrap" style={{ justifyContent: "center" }}>
                   <button className="btn btn-primary" onClick={() => setRange({ preset: "custom", start: iso(addDays(parseDay(s.last_activity!), -29)), end: s.last_activity! })}>
                     Show the 30 days up to {fmtDay(s.last_activity)} <IconArrowRight />
@@ -464,7 +474,7 @@ export function Dashboard({
                     <Legend
                       items={[
                         { key: "cur", label: `${fmtDay(range.start)} – ${fmtDay(range.end)}`, color: trendColor },
-                        { key: "prev", label: compare === "year" ? "Previous year" : "Previous period", color: "var(--muted)", dashed: true },
+                        ...(full ? [{ key: "prev", label: compare === "year" ? "Previous year" : "Previous period", color: "var(--muted)", dashed: true }] : []),
                       ]}
                       hidden={hiddenTrend}
                       onToggle={toggleTrend}
@@ -474,7 +484,7 @@ export function Dashboard({
                     labels={series.labels}
                     series={[
                       { key: "cur", label: def.label, color: trendColor, values: series.values },
-                      { key: "prev", label: compare === "year" ? "Previous year" : "Previous period", color: "var(--muted)", values: prevSeries.values, labels: prevSeries.labels, dashed: true },
+                      ...(full ? [{ key: "prev", label: compare === "year" ? "Previous year" : "Previous period", color: "var(--muted)", values: prevSeries.values, labels: prevSeries.labels, dashed: true }] : []),
                     ]}
                     hidden={hiddenTrend}
                     format={(v) => def.fmt(v, currency)}

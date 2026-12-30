@@ -37,13 +37,15 @@ from pydantic import BaseModel, Field, model_validator
 
 from getmatics import audit
 from getmatics.auth.routes import current_user_id
+from getmatics.billing import plans
 from getmatics.db import tenant_session
 from getmatics.integrations import service as integrations
 from getmatics.metrics import costs, fixes, goals, sales, service, targets, web
 from getmatics.metrics import insights as insights_service
 from getmatics.metrics.dictionary import METRICS
 
-router = APIRouter(prefix="/api", tags=["metrics"])
+router = APIRouter(prefix="/api", tags=["metrics"], dependencies=[Depends(plans.gate)])
+FixesPlan = Depends(plans.require_pro('"Fix this week"'))
 UserId = Annotated[uuid.UUID, Depends(current_user_id)]
 Accounts = Annotated[list[str] | None, Query(alias="account")]
 
@@ -246,7 +248,7 @@ async def insights(
     account: Accounts = None,
     platform: str | None = None,
 ):
-    return await _call(
+    out = await _call(
         user_id,
         workspace_id,
         start,
@@ -257,6 +259,8 @@ async def insights(
         ),
         platform=platform,
     )
+    full = (await plans.for_workspace(workspace_id)).full
+    return out if full else insights_service.basic(out)
 
 
 @router.get("/workspaces/{workspace_id}/metrics/find")
@@ -445,14 +449,14 @@ async def _fixes(user_id, workspace_id, account, platform, change=None) -> dict[
     return await _call(user_id, workspace_id, None, None, account, fn, platform=platform)
 
 
-@router.get("/workspaces/{workspace_id}/fixes")
+@router.get("/workspaces/{workspace_id}/fixes", dependencies=[FixesPlan])
 async def get_fixes(
     workspace_id: uuid.UUID, user_id: UserId, account: Accounts = None, platform: str | None = None
 ):
     return await _fixes(user_id, workspace_id, account, platform)
 
 
-@router.post("/workspaces/{workspace_id}/fixes")
+@router.post("/workspaces/{workspace_id}/fixes", dependencies=[FixesPlan])
 async def act_on_fix(
     workspace_id: uuid.UUID,
     body: FixIn,
@@ -471,7 +475,7 @@ async def act_on_fix(
     return await _fixes(user_id, workspace_id, account, platform, change)
 
 
-@router.delete("/workspaces/{workspace_id}/fixes/{fix_id}")
+@router.delete("/workspaces/{workspace_id}/fixes/{fix_id}", dependencies=[FixesPlan])
 async def restore_fix(
     workspace_id: uuid.UUID,
     fix_id: uuid.UUID,

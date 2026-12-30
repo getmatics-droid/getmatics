@@ -22,6 +22,7 @@ from typing import Any
 from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 
+from getmatics.billing import plans
 from getmatics.db import system_session
 from getmatics.integrations import crypto
 from getmatics.integrations.google_ads.gateway import GoogleError, ReconnectNeeded
@@ -303,7 +304,7 @@ async def sync_source(
 async def active_source_ids() -> list[uuid.UUID]:
     async with system_session() as s:
         rows = await s.scalars(
-            select(m.WebSource.id)
+            select(m.WebSource)
             .join(Integration, Integration.id == m.WebSource.integration_id)
             .join(Workspace, Workspace.id == m.WebSource.workspace_id)
             .where(
@@ -311,7 +312,7 @@ async def active_source_ids() -> list[uuid.UUID]:
                 Workspace.archived_at.is_(None),
             )
         )
-        return list(rows)
+        return [x.id for x in await plans.unlocked(s, list(rows))]
 
 
 async def run_all(gateway: GoogleWebGateway) -> dict[str, str]:

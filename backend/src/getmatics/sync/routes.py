@@ -21,6 +21,7 @@ from sqlalchemy import func, or_, select, update
 
 from getmatics import audit
 from getmatics.auth.routes import current_user_id
+from getmatics.billing import plans
 from getmatics.config import get_settings
 from getmatics.db import system_session, tenant_session
 from getmatics.integrations import service as integrations
@@ -128,6 +129,7 @@ async def _require_read(session, workspace_id: uuid.UUID) -> None:
 
 async def build_status(user_id: uuid.UUID, workspace_id: uuid.UUID) -> SyncStatus:
     now = datetime.now(UTC)
+    plan = await plans.for_workspace(workspace_id)
     async with tenant_session(user_id) as s:
         await _require_read(s, workspace_id)
         manage = await integrations.can_manage(s, workspace_id)
@@ -223,7 +225,8 @@ async def build_status(user_id: uuid.UUID, workspace_id: uuid.UUID) -> SyncStatu
         cat = planner.catalogue(a.platform)
         st = status.account_status(
             history_months=a.history_months,
-            history_paused=a.history_paused,
+            # Free and locked workspaces import no older history until they are on Pro.
+            history_paused=a.history_paused or not plan.full,
             time_zone=a.time_zone,
             accessible=a.accessible,
             connection=str(own.value) if own is not None else conn,
@@ -337,6 +340,8 @@ async def pause_history(
     workspace_id: uuid.UUID, body: HistoryChange, user_id: UserId
 ) -> SyncStatus:
     """Pause (cancel queued history jobs) or resume an account's historical import."""
+    if not body.paused and not (await plans.for_workspace(workspace_id)).full:
+        raise HTTPException(402, "Importing older history is part of the Pro plan.")
     async with tenant_session(user_id) as s:
         await _require_manage(s, workspace_id)
         account_id = await s.scalar(
@@ -413,7 +418,9 @@ async def list_reports(workspace_id: uuid.UUID, user_id: UserId) -> list[ReportI
     ]
 
 
-@router.get("/reports/{report}/export")
+@router.get(
+    "/reports/{report}/export", dependencies=[Depends(plans.require_pro("Downloading reports"))]
+)
 async def export_report(
     workspace_id: uuid.UUID,
     report: str,

@@ -16,7 +16,7 @@
 
 import Link from "next/link";
 import { FormEvent, useEffect, useId, useRef, useState } from "react";
-import { AdPlatform, api, AskAnswer, Insights, PageSummary, PLATFORM_LABEL, SummaryPage } from "@/lib/api";
+import { AdPlatform, api, AskAnswer, Credits, Insights, PageSummary, PLATFORM_LABEL, SummaryPage } from "@/lib/api";
 import { fmtDay } from "@/lib/format";
 import { handleError } from "@/lib/session";
 import { IconArrowRight, IconClose, IconExternal, IconInfo, IconSend, IconSpark } from "@/components/icons";
@@ -24,6 +24,7 @@ import { Range, rangeLabel } from "@/components/RangePicker";
 import { workspaceHref } from "@/components/AppShell";
 import type { Tab } from "@/lib/modules";
 import { useInsights } from "./Insights";
+import { usePlan } from "@/lib/plan";
 
 const PAGE_LABEL: Record<SummaryPage, string> = { overview: "Overview", advertising: "Advertising", sales: "Sales", website: "Website" };
 
@@ -160,6 +161,9 @@ export function AskPanel({
   const [answer, setAnswer] = useState<(AskAnswer & { question: string }) | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ai, setAi] = useState(false);
+  const [credits, setCredits] = useState<Credits | null>(null);
+  const { plan, billing } = usePlan();
+  const left = credits && credits.weekly_left + credits.earned;
 
   useEffect(() => {
     if (autoFocus) input.current?.focus();
@@ -168,7 +172,11 @@ export function AskPanel({
     let live = true;
     api
       .askStatus(workspaceId)
-      .then((st) => live && setAi(st.ai))
+      .then((st) => {
+        if (!live) return;
+        setAi(st.ai);
+        setCredits(st.credits ?? null);
+      })
       .catch(() => undefined);
     return () => {
       live = false;
@@ -189,6 +197,7 @@ export function AskPanel({
         account: account ? [account] : undefined,
       });
       setAnswer({ ...a, question });
+      setCredits(a.credits ?? null);
     } catch (err) {
       setError(handleError(err, "Could not answer the question."));
     } finally {
@@ -218,9 +227,9 @@ export function AskPanel({
           onChange={(e) => setQ(e.target.value)}
           placeholder={`e.g. ${examples[0]}`}
           maxLength={500}
-          disabled={busy}
+          disabled={busy || left === 0}
         />
-        <button className="btn btn-primary icon-btn" disabled={busy || q.trim().length < 2} aria-label="Ask" title="Ask">
+        <button className="btn btn-primary icon-btn" disabled={busy || left === 0 || q.trim().length < 2} aria-label="Ask" title="Ask">
           <IconSend size={16} />
         </button>
         {onClose && (
@@ -229,7 +238,15 @@ export function AskPanel({
           </button>
         )}
       </form>
-      {!answer && !busy && !error && (
+      {credits && (
+        <p className="xsmall muted ask-credits">
+          {left === 0
+            ? `You have used your credits. ${credits.weekly} new ones on ${fmtDay(credits.resets_on)}. `
+            : `${left} credit${left === 1 ? "" : "s"} left${credits.earned ? "" : " this week"}. One question uses one credit. `}
+          <Link href={billing}>{left === 0 ? "Get more" : "Plans and credits"}</Link>
+        </p>
+      )}
+      {!answer && !busy && !error && left !== 0 && (
         <div className="ask-examples">
           {examples.map((e) => (
             <button
@@ -260,7 +277,7 @@ export function AskPanel({
           </a>
         </p>
       )}
-      <div className="ask-deeper xsmall muted">
+      {plan.full && <div className="ask-deeper xsmall muted">
         <span>For deeper questions, ask Claude or ChatGPT with the getmatics connection.</span>
         <span className="row" style={{ gap: 8 }}>
           <Link href={workspaceHref(workspaceId, "ai")}>Connect Claude</Link>
@@ -268,12 +285,13 @@ export function AskPanel({
             Open in ChatGPT <IconExternal size={12} />
           </button>
         </span>
-      </div>
+      </div>}
     </div>
   );
 }
 
 function AnswerView({ a, onAsk }: { a: AskAnswer & { question: string }; onAsk: (q: string) => void }) {
+  const { full } = usePlan().plan;
   const period = a.period ? `${fmtDay(a.period.start)} – ${fmtDay(a.period.end, true)}` : null;
   return (
     <div className="ask-answer">
@@ -299,7 +317,7 @@ function AnswerView({ a, onAsk }: { a: AskAnswer & { question: string }; onAsk: 
       ) : (
         <>
           <p className="ask-a">
-            getmatics can&apos;t answer that here yet. Try one of these, or ask Claude or ChatGPT with the getmatics connection for a deeper look.
+            getmatics can&apos;t answer that here yet{a.credits ? ", so it used no credit" : ""}. Try one of these{full ? ", or ask Claude or ChatGPT with the getmatics connection for a deeper look" : ""}.
           </p>
           <div className="ask-examples">
             {[...a.related.map((r) => r.question), ...(a.suggestions ?? [])]

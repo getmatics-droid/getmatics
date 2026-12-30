@@ -50,6 +50,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from getmatics.auth.routes import current_user_id
+from getmatics.billing import credits, plans
 from getmatics.config import get_settings
 from getmatics.db import tenant_session
 from getmatics.integrations import service as integrations
@@ -373,11 +374,13 @@ async def answer(
     body: AskIn,
     workspace_id,
     ai: tuple[dict[str, Any], dict[str, Any]] | None = None,
+    earned: bool = False,
 ):
     """Website questions get the built-in answer: their figures never go to Gemini.
 
     ``ai``: the figures for Gemini when they differ from ``inp``/``res`` (gathered
-    without Meta Ads). Built-in answers always use the full figures."""
+    without Meta Ads). Built-in answers always use the full figures.
+    ``earned``: go on with referral credits once the day's questions are used up."""
     s = get_settings()
     meta_left_out = ai is not None
     ai_inp, ai_res = ai or (inp, res)
@@ -403,7 +406,9 @@ async def answer(
     elif meta_left_out and about_meta(body.question):
         # Meta questions never go to Gemini; the built-in answers below can still match.
         base["notes"].append(META_LEFT_OUT)
-    elif s.gemini_configured and remaining(workspace_id) > 0:
+    elif s.gemini_configured and (
+        remaining(workspace_id) > 0 or (earned and await credits.take_earned(workspace_id))
+    ):
         _count(workspace_id)
         try:
             text = await gemini(body.question, digest(ai_inp, ai_res, body.page))
@@ -452,6 +457,7 @@ async def ask(workspace_id: uuid.UUID, body: AskIn, user_id: UserId) -> dict[str
     start = body.start or end - timedelta(days=29)
     if start > end or (end - start).days > 1500:
         raise HTTPException(422, "Invalid period")
+    plan = await plans.check(user_id, workspace_id, start)
     try:
         async with tenant_session(user_id) as s:
             scope = await service.resolve(s, workspace_id, start, end, body.account)
@@ -473,7 +479,18 @@ async def ask(workspace_id: uuid.UUID, body: AskIn, user_id: UserId) -> dict[str
     except service.BadRequest as exc:
         raise HTTPException(422, str(exc)) from exc
     res = insights.build(inp)
-    return await answer(inp, res, body, workspace_id, ai)
+    credit = None if plan.full else await credits.take(workspace_id)
+    if not plan.full and credit is None:
+        raise HTTPException(
+            402, "You have used your credits for this week. Pro includes more questions every day."
+        )
+    out = None
+    try:
+        out = await answer(inp, res, body, workspace_id, ai, earned=plan.name == "pro")
+    finally:
+        if credit and (out is None or out["source"] == "none"):
+            await credits.give_back(workspace_id, credit)
+    return {**out, "credits": None if plan.full else await credits.balance(workspace_id)}
 
 
 @router.get("/workspaces/{workspace_id}/ask")
@@ -482,11 +499,14 @@ async def ask_status(workspace_id: uuid.UUID, user_id: UserId) -> dict[str, Any]
     async with tenant_session(user_id) as s:
         if not await integrations.can_read(s, workspace_id):
             raise HTTPException(404, "Workspace not found")
+    plan = await plans.check(user_id, workspace_id)
     s = get_settings()
     return {
         "ai": s.gemini_configured,
         "remaining_today": remaining(workspace_id) if s.gemini_configured else None,
         "deeper": DEEPER,
+        # On the Free plan every question costs a credit; null on other plans.
+        "credits": None if plan.full else await credits.balance(workspace_id),
     }
 
 

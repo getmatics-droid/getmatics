@@ -26,6 +26,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from getmatics import __version__
+from getmatics.billing import plans
 from getmatics.config import get_settings
 from getmatics.db import system_session, tenant_session
 from getmatics.logging_setup import configure_logging
@@ -96,6 +97,9 @@ class DatabaseTokenVerifier:
             )
         # Archived workspaces refuse AI access until restored.
         if not permissions.can(role, "ai") or archived is not None:
+            return None
+        # ChatGPT and Claude are part of Pro. The connection works again after upgrading.
+        if not (await plans.for_workspace(grant.workspace_id)).full:
             return None
         return AccessToken(
             token=token,

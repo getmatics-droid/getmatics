@@ -458,6 +458,32 @@ async def insights(
     }
 
 
+FREE_FINDINGS = 3
+
+
+def basic(result: dict[str, Any]) -> dict[str, Any]:
+    """The Free plan's insights: the figures and the most urgent findings, without the
+    answered questions. ``limited`` says what was left out."""
+    found = [
+        (kind, r)
+        for kind in ("alerts", "recommendations")
+        for r in result[kind]
+        if r["severity"] != "none"
+    ]
+    kept = sorted(found, key=lambda x: _rank(x[1]["severity"]))[:FREE_FINDINGS]
+    return {
+        **result,
+        "alerts": [r for k, r in kept if k == "alerts"],
+        "recommendations": [r for k, r in kept if k == "recommendations"],
+        "questions": [],  # people ask them with their credits instead
+        "limited": {
+            "shown": len(kept),
+            "hidden": len(found) - len(kept),
+            "questions": sum(q["status"] != "unavailable" for q in result["questions"]),
+        },
+    }
+
+
 # --- building ---------------------------------------------------------------------
 
 _SYMBOL = {"USD": "$", "EUR": "€", "GBP": "£", "CAD": "CA$", "AUD": "A$", "INR": "₹", "JPY": "¥"}

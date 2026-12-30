@@ -51,6 +51,35 @@ export type GoogleAdsStatus =
   | "error"
   | "disconnected";
 
+/** What a workspace may use (backend billing/plans.py). */
+export interface Plan {
+  name: "off" | "included" | "pro" | "free" | "locked";
+  full: boolean;
+}
+
+export type BillingInterval = "month" | "year";
+
+/** One question in the app costs one credit. */
+export interface Credits {
+  weekly: number;
+  weekly_left: number;
+  earned: number;
+  resets_on: string;
+}
+
+export interface Billing {
+  plan: Plan;
+  credits: Credits | null;
+  /** Only for the person who created the account. */
+  referral: { link: string; credits_each: number; joined: number; paid: number } | null;
+  can_manage: boolean;
+  can_pay: boolean;
+  test_mode: boolean;
+  currency: string;
+  prices: Record<BillingInterval, number>;
+  subscription: { status: string; interval: BillingInterval | null; period_end: string | null; ends_at: string | null } | null;
+}
+
 export interface Workspace extends Profile {
   id: string;
   organization_id: string;
@@ -59,6 +88,7 @@ export interface Workspace extends Profile {
   role: WorkspaceRole | null;
   capabilities: Capability[];
   archived_at?: string | null;
+  plan?: Plan;
 }
 
 export interface TeamMember {
@@ -516,6 +546,8 @@ export interface AskAnswer {
   deeper: string;
   notes: string[];
   remaining_today: number | null;
+  /** What is left on the Free plan; null on other plans. */
+  credits?: Credits | null;
 }
 
 // ---------- Google Analytics 4 and Search Console (backend integrations/google_web, metrics/web.py) ----------
@@ -734,6 +766,10 @@ function fixesUrl(workspaceId: string, f: FixFilter, path = "") {
   return `/api/workspaces/${encodeURIComponent(workspaceId)}/fixes${path}${q ? `?${q}` : ""}`;
 }
 
+function billingUrl(workspaceId: string, path = "") {
+  return `/api/workspaces/${encodeURIComponent(workspaceId)}/billing${path}`;
+}
+
 function googleAds(workspaceId: string, platform: AdPlatform = "google_ads") {
   return `/api/workspaces/${encodeURIComponent(workspaceId)}/${platform === "meta_ads" ? "meta-ads" : "google-ads"}`;
 }
@@ -883,13 +919,20 @@ export const api = {
   },
   ask: (workspaceId: string, body: { question: string; page: string; start?: string; end?: string; account?: string[] }) =>
     request<AskAnswer>(`/api/workspaces/${encodeURIComponent(workspaceId)}/ask`, { method: "POST", body: JSON.stringify(body) }),
+  billing: (workspaceId: string) => request<Billing>(billingUrl(workspaceId)),
+  billingRefresh: (workspaceId: string, checkout?: string) =>
+    request<Billing>(billingUrl(workspaceId, "/refresh"), { method: "POST", body: JSON.stringify({ checkout }) }),
+  billingCheckout: (workspaceId: string, interval: BillingInterval) =>
+    request<{ url: string }>(billingUrl(workspaceId, "/checkout"), { method: "POST", body: JSON.stringify({ interval }) }),
+  billingPortal: (workspaceId: string, action: "manage" | "cancel" | "card" | BillingInterval) =>
+    request<{ url: string }>(billingUrl(workspaceId, "/portal"), { method: "POST", body: JSON.stringify({ action }) }),
   fixes: (workspaceId: string, filter: FixFilter) => request<FixList>(fixesUrl(workspaceId, filter)),
   actOnFix: (workspaceId: string, filter: FixFilter, key: string, action: "done" | "dismissed") =>
     request<FixList>(fixesUrl(workspaceId, filter), { method: "POST", body: JSON.stringify({ key, action }) }),
   restoreFix: (workspaceId: string, filter: FixFilter, id: string) =>
     request<FixList>(fixesUrl(workspaceId, filter, `/${encodeURIComponent(id)}`), { method: "DELETE" }),
   askStatus: (workspaceId: string) =>
-    request<{ ai: boolean; remaining_today: number | null; deeper: string }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/ask`),
+    request<{ ai: boolean; remaining_today: number | null; deeper: string; credits?: Credits | null }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/ask`),
   targets: (workspaceId: string) =>
     request<Targets>(`/api/workspaces/${encodeURIComponent(workspaceId)}/targets`),
   goalProgress: (workspaceId: string) =>
@@ -1224,6 +1267,8 @@ export interface Insights {
   rules: string[];
   data_quality: DataQuality;
   warnings: string[];
+  /** On the Free plan: findings shown and left out, and questions left out. */
+  limited?: { shown: number; hidden: number; questions: number };
 }
 
 // ---------- agency overview (backend getmatics/metrics/portfolio.py) ----------
@@ -1255,6 +1300,7 @@ export interface ClientRow {
   last_synced_at: string | null;
   data_to: string | null;
   importing: boolean;
+  plan?: Plan;
 }
 
 export interface AgencyOverview {

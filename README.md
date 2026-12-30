@@ -179,6 +179,12 @@ other event counts in All conversions. Conversions are never added across platfo
 the assistant's answers. App setup, keys and the development-mode limits:
 [docs/meta-ads-setup.md](docs/meta-ads-setup.md).
 
+## Paid plans
+
+Free and Pro (per workspace, with Stripe) are built but off until `BILLING_ACCESS` and
+`BILLING_STARTS_ON` are set. What each plan includes, how to try it in Stripe's test mode
+and the go-live checklist: [docs/billing.md](docs/billing.md).
+
 ## Checking imported data against Google Ads
 
 `python -m getmatics.reconcile` re-runs each report's query live for a period and
