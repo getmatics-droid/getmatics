@@ -102,12 +102,9 @@ def test_paid_and_archived_workspaces_leave_the_free_one_unused(cfg):
     assert _names(rows) == ["pro", "free", "free", "locked"]
 
 
-def test_exempt_accounts_and_shopify_stores_are_not_limited(cfg):
+def test_exempt_accounts_are_not_limited(cfg):
     cfg(billing_exempt="reviewer@example.com", billing_access="all", stripe_secret_key="sk_live_x")
-    assert _names([_row(email="Reviewer@example.com"), _row(store=True)]) == ["included"] * 2
-    # With a test key there are no real charges, so stores can be tested like the rest.
-    cfg(billing_access="m@example.com", stripe_secret_key="sk_test_x")
-    assert _names([_row(store=True)]) == ["free"]
+    assert _names([_row(email="Reviewer@example.com"), _row()]) == ["included", "free"]
 
 
 def test_history_limit(cfg):

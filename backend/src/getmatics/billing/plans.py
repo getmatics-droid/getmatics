@@ -1,10 +1,7 @@
 """Which plan each workspace is on, and what that plan includes.
 
   off       billing is not switched on for this account: everything works
-  included  everything works without paying: accounts in BILLING_EXEMPT, and (with real
-            payments) workspaces with a Shopify store. Shopify requires its own billing
-            for merchants who come through our Shopify app; until that is built they
-            can't pay, so they are not limited either
+  included  everything works without paying: accounts in BILLING_EXEMPT
   pro       paid, per workspace: everything works
   free      one workspace per account, with every data source: the last FREE_DAYS days,
             basic insights and a few credits a week for in-app questions. No ChatGPT or Claude, no
@@ -33,8 +30,6 @@ from getmatics.auth.routes import current_user_id
 from getmatics.billing.models import subscriptions
 from getmatics.config import get_settings
 from getmatics.db import system_session, tenant_session
-from getmatics.integrations.models import Integration, IntegrationStatus
-from getmatics.integrations.shopify.models import ShopifyStore
 from getmatics.tenancy import permissions
 from getmatics.tenancy.models import Organization, User, Workspace
 
@@ -76,7 +71,6 @@ class Row:
     created_at: datetime
     archived: bool = False
     paid: bool = False
-    store: bool = False
 
 
 def decide(rows: Iterable[Row], today: date | None = None) -> dict[uuid.UUID, Plan]:
@@ -91,7 +85,7 @@ def decide(rows: Iterable[Row], today: date | None = None) -> dict[uuid.UUID, Pl
             continue
         if r.paid:
             out[r.id] = Plan("pro")
-        elif s.billing_exempt_for(r.email) or (r.store and s.stripe_livemode):
+        elif s.billing_exempt_for(r.email):
             out[r.id] = Plan("included")
         elif r.archived:
             out[r.id] = Plan("free")  # hidden and not syncing; leaves the free one unused
@@ -116,11 +110,6 @@ async def states(
         sub.livemode.is_(get_settings().stripe_livemode),
         sub.status.in_(PAID_STATUSES),
     )
-    store = exists().where(
-        ShopifyStore.workspace_id == Workspace.id,
-        Integration.id == ShopifyStore.integration_id,
-        Integration.status != IntegrationStatus.DISCONNECTED,
-    )
     stmt = (
         select(
             Workspace.id,
@@ -129,7 +118,6 @@ async def states(
             Workspace.created_at,
             Workspace.archived_at.is_not(None),
             paid,
-            store,
         )
         .join(Organization, Organization.id == Workspace.organization_id)
         .join(User, User.id == Organization.created_by)

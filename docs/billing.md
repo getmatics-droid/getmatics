@@ -54,9 +54,11 @@ To stop, empty `BILLING_ACCESS` and restart: everyone has everything again.
 
 ## Before charging customers
 
-- [ ] The Shopify review is finished. Shopify requires its own billing for merchants who
-      install through its app. Until that is built, a workspace with a connected store
-      keeps everything for free once payments are live, and cannot buy Pro.
+- [ ] The Shopify review is finished, and Shopify has confirmed in writing that merchants
+      who come through its app may pay for getmatics with Stripe. Its App Store
+      requirement 1.2.1 says app charges must use Shopify's own billing. The plan here:
+      the Shopify app and connection are free on every plan, and a workspace with a store
+      has the same Free and Pro plans, paid with Stripe, as any other.
 - [ ] `BILLING_EXEMPT` has the sign-in emails of the sample accounts used by the ChatGPT,
       Claude and Shopify reviewers. Without it they lose ChatGPT and Claude access.
 - [ ] Your own email is in `BILLING_EXEMPT` too, if you don't want to pay for your workspaces.
