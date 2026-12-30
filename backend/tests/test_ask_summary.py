@@ -267,3 +267,61 @@ def test_picking_one_platform_leaves_the_store_out_of_the_overview():
     s = insights.build(inp)["summaries"]
     assert s["overview"]["status"] == "no_data"
     assert s["overview"]["headline"] == "No Meta Ads activity in this period."
+
+
+async def test_chat_sends_earlier_ai_turns_only(monkeypatch):
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.update(json.loads(request.content))
+        return httpx.Response(
+            200, json={"candidates": [{"content": {"parts": [{"text": "Because of X."}]}}]}
+        )
+
+    turns = [
+        ask.Turn(question="Which campaigns waste money?", answer="Display.", source="ai"),
+        ask.Turn(question="Best products?", answer="Tents, Meta spend $99", source="built_in"),
+        ask.Turn(question="How is Facebook doing?", answer="Not included.", source="ai"),
+    ]
+    kept = ask.history_for_ai(turns)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        await ask.gemini("Why?", {"a": 1}, http=http, chat=True, history=kept)
+    assert [c["role"] for c in seen["contents"]] == ["user", "model", "user"]
+    assert "$99" not in json.dumps(seen) and "Facebook" not in json.dumps(seen["contents"])
+    assert "conversation" in seen["systemInstruction"]["parts"][0]["text"]
+
+
+@pytest.mark.usefixtures("database")
+async def test_chat_page_passes_history_through_the_endpoint(client, monkeypatch):  # noqa: F811
+    ws = await seed_metrics(client)
+    seen = {}
+
+    async def fake(question, data, http=None, chat=False, history=None):
+        seen.update(chat=chat, history=history, page=data["page_open"])
+        return "Follow-up answer."
+
+    monkeypatch.setenv("GEMINI_API_KEY", "k-test")
+    monkeypatch.setattr(ask, "gemini", fake)
+    get_settings.cache_clear()
+    ask._usage.clear()
+    turn = {"question": "Which campaigns waste money?", "answer": "Display.", "source": "ai"}
+    body = {
+        "question": "Why is that?",
+        "page": "chat",
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "account": ["111-000-0011"],
+        "history": [turn],
+    }
+    try:
+        r = await client.post(f"/api/workspaces/{ws}/ask", json=body)
+        assert r.status_code == 200, r.text
+        assert r.json()["answer"] == "Follow-up answer."
+        assert seen["chat"] and seen["page"] == "chat"
+        assert [t.question for t in seen["history"]] == [turn["question"]]
+        r = await client.post(f"/api/workspaces/{ws}/ask", json={**body, "history": [turn] * 7})
+        assert r.status_code == 422
+    finally:
+        monkeypatch.delenv("GEMINI_API_KEY")
+        get_settings.cache_clear()
+        ask._usage.clear()

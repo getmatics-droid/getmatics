@@ -28,11 +28,13 @@ import { Popover } from "./Popover";
 import { ADV_LEVELS, AdvLevel, GROUP_LABEL, ModuleGroup, MODULES, Tab, visibleModules } from "@/lib/modules";
 import { IconCart, IconGlobe, IconSpark } from "./icons";
 import { initials } from "./ui";
+import { clearChats } from "@/lib/chats";
 
 export type { Tab } from "@/lib/modules";
 
 const ICONS: Record<Tab, (p: { size?: number }) => ReactNode> = {
   dashboard: IconDashboard,
+  chat: IconSpark,
   sales: IconCart,
   website: IconGlobe,
   insights: IconBulb,
@@ -217,7 +219,7 @@ function UserRow({ me }: { me: Me }) {
           {me.email}
         </span>
       </span>
-      <a className="btn btn-ghost btn-sm icon-btn" href="/auth/logout" title="Sign out" aria-label="Sign out">
+      <a className="btn btn-ghost btn-sm icon-btn" href="/auth/logout" onClick={clearChats} title="Sign out" aria-label="Sign out">
         <IconLogout />
       </a>
     </div>
@@ -284,12 +286,12 @@ export function AppShell({
           </nav>
         )}
         <div className="sidebar-foot">
-          {workspace && workspace.capabilities.includes("ai") && (
-            <Link className="ask-card" href={workspaceHref(workspace.id, "ai")}>
+          {workspace && tab !== "chat" && (
+            <Link className="ask-card" href={workspaceHref(workspace.id, "chat")}>
               <IconSpark size={20} />
               <span className="grow" style={{ lineHeight: 1.3 }}>
-                <span style={{ display: "block", fontWeight: 600 }}>Ask Get Matics</span>
-                <span className="xsmall muted">Ask about this data in ChatGPT or Claude</span>
+                <span style={{ display: "block", fontWeight: 600 }}>Ask getmatics AI</span>
+                <span className="xsmall muted">Get insights from this workspace&apos;s data</span>
               </span>
             </Link>
           )}

@@ -52,7 +52,8 @@ export default function Privacy() {
         </li>
         <li>
           <b>Questions you ask in getmatics</b>: the text of a question you ask getmatics AI insights. We do not store
-          it; it is sent to Google&apos;s Gemini API to be answered (see below).
+          it on our servers; it is sent to Google&apos;s Gemini API to be answered (see below). Your chats on the
+          getmatics AI page are kept only in your browser, until you delete them or sign out there.
         </li>
         <li>
           <b>Security records</b>: an audit log of connections, disconnections, AI access granted or revoked, and
@@ -89,7 +90,9 @@ export default function Privacy() {
         the selected period to Google&apos;s Gemini API, which writes the answer. The summary can include totals and
         names of campaigns, keywords, search terms and products, with their Google Ads figures (spend, clicks,
         conversions, conversion value), your store&apos;s sales totals and product sales, goals and targets. It never
-        includes customer names, emails, phone numbers, addresses or access tokens.
+        includes customer names, emails, phone numbers, addresses or access tokens. On the getmatics AI page, a
+        follow-up question is sent together with up to six earlier questions and AI answers of the same chat, so it
+        can be understood.
       </p>
       <p>
         It never includes Meta Ads data either: no Meta ad account, campaign, ad set or ad names, no Meta figures, and

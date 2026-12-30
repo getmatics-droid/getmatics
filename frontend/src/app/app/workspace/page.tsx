@@ -12,6 +12,7 @@ import { AccountFilter, Note } from "@/components/ui";
 import { NeedsConnectionState, ReconnectManyState, ReconnectState, StaleState } from "@/components/states";
 
 const STALE_AFTER_MS = 30 * 3600 * 1000;
+import { Chat } from "./Chat";
 import { AiConnections } from "./AiConnections";
 import { Advertising } from "./Advertising";
 import { ADV_LEVELS, AdvLevel } from "@/lib/modules";
@@ -279,7 +280,7 @@ function WorkspacePage() {
   const needsAttention =
     conn.status === "needs_reconnect" || conn.status === "error" || meta?.status === "needs_reconnect" || webLost.length > 0 || !!storeLost || status?.summary.state === "attention";
   const lastSync = accounts.map((a) => a.last_synced_at).filter(Boolean).sort().reverse()[0] ?? null;
-  const usesRange = tab === "dashboard" || tab === "sales" || tab === "website" || tab === "insights" || tab === "campaigns" || tab === "reports";
+  const usesRange = tab === "dashboard" || tab === "chat" || tab === "sales" || tab === "website" || tab === "insights" || tab === "campaigns" || tab === "reports";
 
   const toolbar = usesRange ? (
     <>
@@ -329,6 +330,7 @@ function WorkspacePage() {
   const title = sh ? sh.title : tab === "campaigns" ? (platform === "meta_ads" && level === "ad_groups" ? "Ad sets" : advLevel.label) : TABS.find((t) => t.id === tab)!.label;
   const SUBTITLE: Partial<Record<Tab, string>> = {
     dashboard: hasStore ? "Your store sales and advertising performance at a glance." : "Your advertising performance at a glance.",
+    chat: "Ask about your ads, sales and goals, and get insights from this workspace's data.",
     sales: "Verified sales from your Shopify store, next to your ad spend.",
     website: "Website traffic from Google Analytics and organic search from Search Console.",
     insights: "What's working, what's not and what to do next.",
@@ -389,7 +391,7 @@ function WorkspacePage() {
   const lost: { source: string; href: string; since: string | null; disconnected?: boolean }[] = [];
   if (tab !== "data") {
     const synced = (p: string) => (status?.accounts ?? []).filter((a) => (a.platform ?? "google_ads") === p).map((a) => a.last_synced_at).filter(Boolean).sort().reverse()[0] ?? null;
-    const usesStore = tab === "dashboard" || tab === "sales" || tab === "insights";
+    const usesStore = tab === "dashboard" || tab === "chat" || tab === "sales" || tab === "insights";
     if (tab !== "website") {
       const adsLost = (c: AdConnection | null) => c?.status === "needs_reconnect" || (c?.status === "disconnected" && c.accounts.some((a) => a.selected));
       if (adsLost(conn)) lost.push({ source: "Google Ads", href: connectHref, since: synced("google_ads"), disconnected: conn.status === "disconnected" });
@@ -516,6 +518,19 @@ function WorkspacePage() {
           meta={meta}
           setMeta={setMeta}
           metaReturned={metaReturned}
+        />
+      )}
+      {tab === "chat" && (
+        <Chat
+          key={`${me.id}-${workspace.id}`}
+          userId={me.id}
+          workspaceId={workspace.id}
+          range={range}
+          account={account}
+          accountName={accounts.find((a) => a.customer_id === account)?.name ?? account}
+          hasStore={hasStore}
+          canConnectAi={workspace.capabilities.includes("ai")}
+          head={head}
         />
       )}
       {tab === "ai" && <AiConnections workspaceId={workspace.id} head={head} />}

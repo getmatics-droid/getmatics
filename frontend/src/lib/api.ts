@@ -770,7 +770,7 @@ export const api = {
       `/api/workspaces/${encodeURIComponent(workspaceId)}/metrics/${path}?${q}`,
     );
   },
-  ask: (workspaceId: string, body: { question: string; page: string; start?: string; end?: string; account?: string[] }) =>
+  ask: (workspaceId: string, body: { question: string; page: string; start?: string; end?: string; account?: string[]; history?: { question: string; answer: string; source: "ai" | "built_in" }[] }) =>
     request<AskAnswer>(`/api/workspaces/${encodeURIComponent(workspaceId)}/ask`, { method: "POST", body: JSON.stringify(body) }),
   askStatus: (workspaceId: string) =>
     request<{ ai: boolean; remaining_today: number | null; deeper: string }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/ask`),

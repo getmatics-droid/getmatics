@@ -10,7 +10,7 @@
 
 import type { Capability, Workspace } from "./api";
 
-export type Tab = "dashboard" | "sales" | "website" | "insights" | "campaigns" | "reports" | "data" | "ai" | "settings";
+export type Tab = "dashboard" | "chat" | "sales" | "website" | "insights" | "campaigns" | "reports" | "data" | "ai" | "settings";
 export type ModuleGroup = "analyse" | "connect" | "manage";
 export type SourceId = "google_ads" | "meta_ads" | "tiktok_ads" | "shopify" | "woocommerce" | "ga4" | "search_console" | "crm" | "finance";
 
@@ -34,6 +34,7 @@ export interface ModuleDef {
 // URL ids (dashboard, campaigns, data) stay as they were so old links keep working.
 export const MODULES: ModuleDef[] = [
   { id: "dashboard", label: "Overview", group: "analyse", source: "google_ads", description: "Key figures, trend, goals and what needs attention." },
+  { id: "chat", label: "getmatics AI", group: "analyse", description: "Ask questions about this workspace and get insights from its data." },
   { id: "sales", label: "Sales", group: "analyse", source: "shopify", description: "Store sales, products, customers and profit from Shopify." },
   { id: "website", label: "Website", group: "analyse", requires: "website", source: "ga4", description: "Website traffic from Google Analytics and organic search from Search Console." },
   { id: "insights", label: "Insights", group: "analyse", source: "google_ads", description: "What is working, what to fix and answers to common questions." },

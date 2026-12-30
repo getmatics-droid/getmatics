@@ -1356,7 +1356,7 @@ async function api(req, res, url) {
     const b = await body(req);
     const iq = { ...q, start: b.start, end: b.end, account: b.account?.[0] };
     try {
-      return json(res, await runInsights({ inputs: insightInputs(ws, iq), question: b.question, page: b.page }, "getmatics.ask"));
+      return json(res, await runInsights({ inputs: insightInputs(ws, iq), question: b.question, page: b.page, history: b.history }, "getmatics.ask"));
     } catch (err) {
       return json(res, { detail: `Questions need the backend's Python environment: ${err.message}` }, 501);
     }
