@@ -1,0 +1,25 @@
+---
+import Base from "../layouts/Base.astro";
+import Icon from "../components/Icon.astro";
+import Mock from "../components/Mock.astro";
+import { APP, ext } from "../data/nav";
+const rows = [
+  { mock: "connect", t: "1. Connect your first account", x: "Create a workspace for your business, open Integrations and sign in to one platform. A Shopify store plus one ad account is the best start, because together they give you profit.", ticks: ["You approve read-only access on the platform’s own page", "Choose which accounts belong to this workspace"] },
+  { mock: "history", t: "2. Let the history arrive", x: "Recent days are ready within minutes. Older months fill in behind them, and you can already look around while that happens." },
+  { mock: "costs", t: "3. Enter your costs", x: "Open Settings, then Your costs. Add your payment fee, the average courier cost and your monthly bills. Leave out what you don’t know: it’ll be listed as not included." },
+  { mock: "goals", t: "4. Set one goal", x: "Pick the figure you care about most this month: sales, cost per lead or an ad budget. Advice gets sharper once getmatics knows your target." },
+  { mock: "fixes", t: "5. Act on the first insight", x: "Open Insights and read the most urgent one with the numbers behind it. If you agree, make the change in the ad platform. On Pro, Fix this week turns these into a list and checks whether each fix worked." },
+];
+---
+<Base title="Getting started | getmatics" description="Five steps from sign-up to your first useful answer in getmatics: connect an account, import history, enter costs, set a goal and act on the first insight." crumbs={[["Getting started", "/getting-started/"]]} cta={{ title: "Ready when you are", text: "The Free plan is enough to follow all of this for one business." }}>
+  <section class="ph ph--mid"><div class="wrap ph__one"><h1 data-words>From sign-up to your first answer</h1><p class="ph__lead" data-hero-in>Five short steps. You can stop after the first one and still learn something.</p><div class="btns" data-hero-in><a class="btn btn--lg" href={APP}>Create your workspace<Icon name="arrow" size={18} /></a></div></div></section>
+  <section class="sec"><div class="wrap rows">{rows.map((r) => <div class="row"><div data-rise><h2>{r.t}</h2><p class="row__t">{r.x}</p>{r.ticks && <ul class="ticks">{r.ticks.map((t) => <li><Icon name="check" />{t}</li>)}</ul>}</div><div class="row__v"><Mock name={r.mock} /></div></div>)}</div></section>
+  <section class="sec sec--soft"><div class="wrap">
+    <div class="head" data-rise><h2>When you want more</h2></div>
+    <div class="cards">
+      <a class="card" href="/features/chatgpt-and-claude/" data-rise><span class="card__i"><Icon name="chat" size={24} /></span><h3>Connect ChatGPT or Claude</h3><p>Ask about your numbers in the assistant you already use.</p><span class="more">See how<Icon name="arrow" size={18} /></span></a>
+      <a class="card" href="/glossary/" data-rise><span class="card__i"><Icon name="book" size={24} /></span><h3>Look up a metric</h3><p>Every figure in getmatics, explained in plain words.</p><span class="more">Open the glossary<Icon name="arrow" size={18} /></span></a>
+      <a class="card" href={ext.support} data-rise><span class="card__i"><Icon name="heart" size={24} /></span><h3>Get help</h3><p>Stuck on a step? Write to us and a person replies.</p><span class="more">Contact support<Icon name="arrow" size={18} /></span></a>
+    </div>
+  </div></section>
+</Base>

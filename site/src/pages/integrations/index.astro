@@ -1,0 +1,29 @@
+---
+import Base from "../../layouts/Base.astro";
+import Icon from "../../components/Icon.astro";
+import Mock from "../../components/Mock.astro";
+import Faq from "../../components/Faq.astro";
+import { integrations } from "../../data/integrations";
+const data = integrations.filter((i) => i.kind !== "Assistant"), ai = integrations.filter((i) => i.kind === "Assistant");
+const faq = [
+  { q: "Do I need all of them?", a: "No. One source is enough to start. Shopify with an ad account gives you profit, and the website sources add the rest of the story." },
+  { q: "Can getmatics change anything in these accounts?", a: "No. Every connection is read-only." },
+  { q: "What happens when I disconnect?", a: "Updates stop. Your imported history stays until you delete it, which an owner or admin can do in Integrations." },
+  { q: "Do you plan more sources?", a: "Yes. Tell us which one you need through support, because that decides the order." },
+];
+---
+<Base title="Integrations | getmatics" description="Connect Google Ads, Meta Ads, Shopify, Google Analytics 4 and Search Console to getmatics, and read the result in ChatGPT or Claude." crumbs={[["Integrations", "/integrations/"]]}>
+  <section class="ph ph--mid"><div class="wrap ph__one"><h1 data-words>All your numbers in one place</h1><p class="ph__lead" data-hero-in>Five sources come in and two assistants can read the result. Each connection takes a sign-in, not a spreadsheet.</p></div></section>
+  <section class="sec"><div class="wrap">
+    <div class="head head--left" data-rise><h2>Data that comes in</h2></div>
+    <div class="cards cards--3">{data.map((i) => <a class="card" href={`/integrations/${i.slug}/`} data-rise><span class="card__i"><img src={`/icons/${i.logo}.svg`} alt="" /></span><h3>{i.name}</h3><p>{i.blurb}</p><span class="more">What it imports<Icon name="arrow" size={18} /></span></a>)}
+      <a class="card card--ask" href="https://getmatics.com/support/" data-rise><span class="card__i"><Icon name="plug" size={24} /></span><h3>Need another source?</h3><p>Tell us which one. What people ask for decides what we build next.</p><span class="more">Suggest a source<Icon name="arrow" size={18} /></span></a></div>
+    <div class="head head--left" data-rise style="margin-top:clamp(64px,7vw,96px)"><h2>Assistants that answer</h2></div>
+    <div class="cards">{ai.map((i) => <a class="card" href={`/integrations/${i.slug}/`} data-rise><span class="card__i"><img src={`/icons/${i.logo}.svg`} alt="" /></span><h3>{i.name}</h3><p>{i.blurb}</p><span class="more">How to connect it<Icon name="arrow" size={18} /></span></a>)}</div>
+  </div></section>
+  <section class="sec sec--soft"><div class="wrap rows">
+    <div class="row"><div data-rise><h2>Connected in one afternoon, up to date from then on</h2><p class="row__t">After the first import, updates run by themselves. If a connection drops, getmatics tells you which one and how to fix it.</p></div><div class="row__v"><Mock name="connect" /></div></div>
+    <div class="row"><div data-rise><h2>Bring your history with you</h2><p class="row__t">You decide how far back to go. Start with six months, or ask for everything the platform still keeps.</p></div><div class="row__v"><Mock name="history" /></div></div>
+  </div></section>
+  <Faq items={faq} />
+</Base>

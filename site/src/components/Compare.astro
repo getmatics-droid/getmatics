@@ -1,0 +1,12 @@
+---
+import { compare } from "../data/compare";
+const cols = [["ads", "Google Ads", "/icons/google-ads.svg"], ["shop", "Shopify", "/icons/shopify.svg"], ["gm", "Joined in getmatics", "/icon.svg"]] as const;
+const figure = (t: string) => /^\$?\d/.test(t);
+---
+<div data-rise>
+<table class="cmp">
+  <thead><tr><th scope="col"><span class="sr">Question</span></th>{cols.map(([k, n, i]) => <th scope="col" class={k === "gm" ? "me" : ""}><span><img src={i} alt="" />{n}</span></th>)}</tr></thead>
+  <tbody>{compare.map((c) => <tr><th scope="row">{c.q}</th>{cols.map(([k, n]) => <td class={k === "gm" ? "me" : ""}><span class="who" aria-hidden="true">{n}</span><div><b class={figure(c[k][0]) ? "" : "no"}>{c[k][0]}</b><small>{c[k][1]}</small></div></td>)}</tr>)}</tbody>
+</table>
+<p class="note">Sample data for the last 30 days. What Google Ads and Shopify show depends on your setup. The profit here is after product cost and ad spend. Add your payment fees, courier cost and fixed monthly costs and it takes them off too; a cost you leave blank isn’t included.</p>
+</div>

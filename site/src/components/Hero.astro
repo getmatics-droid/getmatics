@@ -1,0 +1,102 @@
+---
+// Home hero: a centred headline over a soft wash, and the dashboard with its data sources around it.
+// Three views of the product take turns (scripts/hero.ts); the dots pick one, the button pauses.
+import Icon from "./Icon.astro";
+import "../styles/hero.css";
+import { APP } from "../data/nav";
+const rail = ["grid", "spark", "cart", "globe", "bulb", "megaphone", "file"];
+const views = ["Overview", "getmatics AI", "Client report"];
+const railOn = [0, 1, 6];
+const s1 = "M0 78 C20 74 30 60 50 62 S85 74 100 66 S135 40 150 44 S185 58 200 50 S235 22 250 27 S285 18 300 12";
+const s2 = "M0 112 C30 108 45 104 70 106 S115 98 140 100 S185 108 210 103 S265 96 300 99";
+---
+<section class="hero">
+  <div class="hero__wash" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div class="wrap hero__head">
+    <h1 data-words>Know what you really made. <em>Fix what’s costing you.</em></h1>
+    <p class="hero__lead" data-hero-in>getmatics puts your store, ads and website in one place, works out the profit, and tells you what to fix this week. Ask it anything, in the app, ChatGPT or Claude.</p>
+    <div class="btns" data-hero-in><a class="btn btn--lg" href={APP}>Get started free<Icon name="arrow" size={18} /></a><a class="btn btn--lg btn--line" href="#do">See what it does</a></div>
+  </div>
+  <div class="stage" data-stage>
+    <div class="orbit" aria-hidden="true">
+      <svg class="orbit__l" viewBox="0 0 220 420"><path d="M20 120 H96 Q120 120 120 144 V256 Q120 280 144 280 H220" /><path class="flow" pathLength="100" d="M20 120 H96 Q120 120 120 144 V256 Q120 280 144 280 H220" /></svg>
+      <svg class="orbit__r" viewBox="0 0 220 420"><path d="M0 60 H76 Q100 60 100 84 V206 Q100 230 124 230 H200" /><path class="flow" pathLength="100" d="M200 230 H124 Q100 230 100 206 V84 Q100 60 76 60 H0" /></svg>
+      <span class="ob ob--1"><img src="/icons/shopify.svg" alt="" /></span>
+      <span class="ob ob--2"><img src="/icons/google-ads.svg" alt="" /></span>
+      <span class="ob ob--3"><img src="/icons/meta.svg" alt="" /></span>
+      <span class="ob ob--4"><img src="/icons/google-analytics.svg" alt="" /></span>
+      <span class="ob ob--5"><img src="/icons/google-search-console.svg" alt="" /></span>
+      <span class="chip chip--1"><Icon name="check" size={14} />Profit after ads</span>
+      <span class="chip chip--2"><Icon name="lock" size={14} />Read-only</span>
+      <span class="ob ob--6"><img src="/icons/openai.svg" alt="" /></span>
+      <span class="ob ob--7"><img src="/icons/claude.svg" alt="" /></span>
+    </div>
+    <div class="dash" data-dash role="img" aria-label="The getmatics workspace with sample data. The overview shows 18,184 dollars of estimated profit on 48,293 dollars of sales and the three things to fix this week; then getmatics AI answers a question, and a client report appears with the agency’s own branding.">
+      <div class="dash__rail" aria-hidden="true"><img src="/icon.svg" alt="" width="30" height="30" />{rail.map((r, i) => <span class={i === 0 ? "is-on" : ""} data-rail={railOn.indexOf(i)}><Icon name={r} size={19} /></span>)}<b>SR</b></div>
+      <div class="dash__views" aria-hidden="true">
+        <div class="view is-on" data-view>
+          <div class="v1__top">
+            <div>
+              <p class="v__crumb">Northwind Outdoor, last 30 days</p>
+              <p class="v__t">You kept <b data-count="18184" data-pre="$">$18,184</b> from $48,293 of sales</p>
+              <div class="v1__ask"><p data-type="Did we make money on tents after ads?">Did we make money on tents after ads?</p><div><Icon name="plus" size={18} /><i><Icon name="send" size={15} /></i></div></div>
+            </div>
+            <div class="v1__fix"><p>Fix this week</p>
+              <div><i class="d d--r"></i><span>Pause “Display, prospecting”</span><b>$3,473</b></div>
+              <div><i class="d d--a"></i><span>Check price and stock on 2 products</span><b>$769</b></div>
+              <div><i class="d d--g"></i><span>Raise the Brand search budget</span><b class="ok">Room to grow</b></div>
+            </div>
+          </div>
+          <div class="v1__kpi">
+            {[["Estimated profit", "18184", "$", "58.5%", "up", "p"], ["Net sales", "48293", "$", "24.8%", "up", ""], ["Orders", "612", "", "18.2%", "up", ""], ["Ad spend", "11709", "$", "6.2%", "down", "o"], ["New customers", "318", "", "11.6%", "up", "g"]].map(([n, v, p, d, k, c]) => (
+              <div class={`k k--${c}`}><b>{n}</b><small>Last 30 days</small><p data-count={v} data-pre={p}>{p}{Number(v).toLocaleString("en-US")}</p><span><u class={k}>{d}</u> vs. the 30 before</span></div>
+            ))}
+          </div>
+          <div class="v1__row">
+            <div class="bx"><b>Where each sale goes</b><small>Share of net sales</small><div class="ring"><i></i><p>37.7%<small>kept</small></p></div><p class="key"><span><i style="background:#075cf3"></i>Profit</span><span><i style="background:#f0885c"></i>Ads</span><span><i style="background:#c5d0e4"></i>Products</span></p></div>
+            <div class="bx bx--b"><b>Ad spend by campaign</b><small>Last 30 days</small>
+              <div class="hb">{[["Display, prospecting", "$3,473", 100], ["PMax, all products", "$2,040", 59], ["Shopping, tents", "$2,016", 58], ["Advantage+", "$1,860", 54], ["Search, brand", "$1,080", 31]].map(([n, v, w]) => <div><span style={`--w:${w}%`}><u></u><em>{n}</em></span><b>{v}</b></div>)}</div></div>
+            <div class="bx"><b>Sales and ad spend</b><small>By day</small>
+              <svg class="ac" viewBox="0 0 300 130" preserveAspectRatio="none"><defs><linearGradient id="g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#075cf3" stop-opacity=".22" /><stop offset="1" stop-color="#075cf3" stop-opacity="0" /></linearGradient><linearGradient id="g2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f0885c" stop-opacity=".22" /><stop offset="1" stop-color="#f0885c" stop-opacity="0" /></linearGradient></defs>
+                <path class="ac__g" d="M0 20H300M0 50H300M0 80H300M0 110H300" /><path fill="url(#g1)" d={`${s1} V130 H0Z`} /><path fill="url(#g2)" d={`${s2} V130 H0Z`} /><path class="ac__l" pathLength="1" d={s1} /><path class="ac__l ac__l--o" pathLength="1" d={s2} /></svg>
+              <p class="key"><span><i style="background:#075cf3"></i>Net sales</span><span><i style="background:#f0885c"></i>Ad spend</span></p></div>
+          </div>
+        </div>
+        <div class="view" data-view>
+          <div class="v2">
+            <p class="v__crumb">getmatics AI</p>
+            <div class="v2__q">Which campaigns are wasting money, and where should it go instead?</div>
+            <div class="v2__a"><span class="gl"><Icon name="spark" size={18} /></span><div>
+              <p class="v2__h">Two campaigns took $5,489 and gave little back.</p>
+              <p>Display, prospecting recorded no conversions at all. Shopping, tents returned 22 cents of conversion value per dollar. Brand search beats its target but runs out of budget early in the day.</p>
+              <table><thead><tr><th>Campaign</th><th>Spend</th><th>Conversions</th><th>ROAS</th><th>What to do</th></tr></thead><tbody>
+                <tr><td>Display, prospecting</td><td>$3,473</td><td>0</td><td>0.00×</td><td><span class="tag tag--bad">Pause or fix</span></td></tr>
+                <tr><td>Shopping, tents</td><td>$2,016</td><td>6</td><td>0.22×</td><td><span class="tag tag--warn">Check prices</span></td></tr>
+                <tr><td>Search, brand</td><td>$1,080</td><td>150</td><td>9.96×</td><td><span class="tag tag--ok">Raise budget</span></td></tr></tbody></table>
+            </div></div>
+            <div class="v2__in"><span>Ask about your ads, sales or goals</span><i><Icon name="send" size={16} /></i></div>
+          </div>
+        </div>
+        <div class="view" data-view>
+          <div class="v3"><div class="v3__bar"><p class="v__crumb">Client report</p><span class="mb">Edit text</span><span class="mb mb--on">Save as PDF</span></div>
+            <div class="rp rp--lg">
+              <div class="rp__top"><span class="rp__logo"><i></i>Bright Ads Studio</span><small>Monthly report</small></div>
+              <p class="rp__t">Northwind Outdoor<small>November 2026</small></p>
+              <div class="rp__two"><ul><li>Net sales were $48,293 from 612 orders, up 24.8% on October.</li><li>Ad spend was $11,709, down 6.2%. Net sales were 4.1 times ad spend.</li><li>Unpaid Google Search brought 18,420 clicks, up 12.4%.</li></ul>
+              <div class="rp__k"><div>Net sales<b>$48,293</b></div><div>Orders<b>612</b></div><div>Ad spend<b>$11,709</b></div><div>Sales per $1 of ads<b>$4.12</b></div></div></div>
+              <p class="rp__s">Net sales by day</p>
+              <div class="rp__b">{[46, 58, 55, 49, 52, 60, 57, 44, 62, 66, 54, 50, 47, 45, 48, 68, 60, 61, 64, 70, 72, 58, 56, 66, 74, 76, 88, 70, 64, 58].map((h) => <i style={`height:${h}%`}></i>)}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="dots" data-dots>
+      {views.map((v, i) => <button type="button" aria-label={`Show ${v}`} aria-pressed={i === 0 ? "true" : "false"}><i></i></button>)}
+      <button class="dots__p" type="button" aria-label="Pause" data-pause><Icon name="pause" size={14} /></button>
+    </div>
+  </div>
+</section>
+<script>
+  import "../scripts/hero";
+</script>

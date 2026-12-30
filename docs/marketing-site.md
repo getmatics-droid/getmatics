@@ -1,7 +1,7 @@
 # Marketing site (getmatics.com)
 
 The marketing pages live in `site/`: an [Astro](https://astro.build) project that
-builds plain HTML (no JavaScript by default). On the server it is the `site` service
+builds plain HTML (scripts only add menus and movement). On the server it is the `site` service
 in `deploy/prod/compose.yml`: Docker builds it with Node and serves the result with
 nginx, behind Caddy. Nothing needs Node on your own computer.
 

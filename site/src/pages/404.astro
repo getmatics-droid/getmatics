@@ -1,13 +1,7 @@
 ---
 import Base from "../layouts/Base.astro";
+import Icon from "../components/Icon.astro";
 ---
-<Base title="Page not found | getmatics">
-  <main id="top">
-    <section class="section" aria-labelledby="nf-h">
-      <div class="wrap stack-4">
-        <h1 id="nf-h">Page not found</h1>
-        <p><a class="link" href="/">Back to the home page</a></p>
-      </div>
-    </section>
-  </main>
+<Base title="Page not found | getmatics" cta={false}>
+  <section class="ph ph--mid"><div class="wrap ph__one"><h1>This page isn’t here</h1><p class="ph__lead">The address may have changed. These are good places to start again.</p><div class="btns"><a class="btn btn--lg" href="/">Go to the home page<Icon name="arrow" size={18} /></a><a class="btn btn--lg btn--line" href="/features/">See the features</a></div></div></section>
 </Base>
