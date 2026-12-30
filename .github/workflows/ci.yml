@@ -74,3 +74,5 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker build -t getmatics:ci .
       - run: docker build -t getmatics-site:ci site
+      - name: Database backup, off-server copy, restore and failure alerts
+        run: docker tag getmatics:ci getmatics:latest && sh deploy/prod/test-backup.sh

@@ -56,5 +56,5 @@ test that proves it; run `uv run pytest` in `backend/`. Updated with each releas
 | HTTPS on a stable domain | Open |
 | Separate production project, database and secrets | Open |
 | Error reporting and alerts | Open |
-| Backup restore tested | Open |
+| Backup restore tested | Done in CI (`deploy/prod/test-backup.sh`) |
 | Data deletion on request (workspace, account) | Open (decision pending) |

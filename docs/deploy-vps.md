@@ -63,7 +63,7 @@ PowerShell shows it) as a new line in `/home/deploy/.ssh/authorized_keys`.
 | Database | Postgres is reachable only from the Docker network. The app uses a non-superuser role that cannot bypass Row Level Security; the superuser password is only for maintenance |
 | App | Production refuses to start without its secrets, uses secure cookies, hides the API docs, rate-limits sign-in, OAuth and MCP (docs/security-checklist.md) |
 | Containers | The app runs as a non-root user inside its container |
-| Backups | Nightly database dump kept 14 days on the server, plus an off-server copy (below) |
+| Backups | Nightly database dump, checked, kept 14 days on the server, plus an off-server copy and a failure alert once set up (below) |
 
 ## DNS
 
@@ -126,31 +126,59 @@ ones start, so the switch itself is a few seconds.
 
 ## Backups
 
-The `backup` service writes `deploy/prod/backups/getmatics-YYYYMMDD-HHMM.dump`
-every night at 02:30 (server time) and keeps 14 days. Copy them off the server too,
-so a lost server does not mean lost data. Two options:
+The `backup` service saves the whole database to
+`deploy/prod/backups/getmatics-YYYYMMDD-HHMMSS.dump` every night at 02:30 (server
+time), and once right after it starts if the last good backup is old. Each file is
+read back completely before it counts as a backup. Files are kept 14 days, and old
+ones are only deleted after a new one worked. A failed run is tried again every hour.
 
-- **Provider backups**: Hostinger includes weekly VPS backups; Hetzner and
-  DigitalOcean sell them as an add-on. Simple, but weekly and on the same provider.
-- **Daily copy to object storage** (recommended, a few cents a month): create a
-  bucket on Cloudflare R2 or Backblaze B2 with a key limited to that bucket, then
-  ```bash
-  sudo apt-get install -y rclone
-  rclone config            # add a remote named "offsite" (S3 compatible)
-  crontab -e               # as deploy, add:
-  # 0 4 * * * rclone copy ~/getmatics/deploy/prod/backups offsite:getmatics-backups --max-age 48h
-  ```
-  Set a lifecycle rule on the bucket to delete files older than 30 days.
+It runs as the `postgres` superuser: the app's own role is held back by Row Level
+Security and cannot dump the database.
+
+```bash
+docker compose -f deploy/prod/compose.yml logs --tail 20 backup    # "backup saved: ..."
+docker compose -f deploy/prod/compose.yml ps backup                # healthy = last run worked
+docker compose -f deploy/prod/compose.yml exec backup sh /usr/local/bin/backup.sh once   # back up now
+```
+
+Two settings in `deploy/prod/.env` make it safe against losing the server. After
+changing them run `docker compose -f deploy/prod/compose.yml up -d backup`, then the
+"back up now" command above.
+
+**1. Failure alert.** Create a free check at [healthchecks.io](https://healthchecks.io)
+with period 1 day and grace 3 hours, and put its ping URL in `BACKUP_PING_URL`. It
+emails you when a backup fails, and also when no backup arrives (server down).
+
+**2. Copy off the server.** For example Cloudflare R2 (first 10 GB free):
+1. R2 > Create bucket `getmatics-backups`. Keep it private.
+2. R2 > Manage API tokens > Create: "Object Read & Write", only this bucket.
+3. In `.env`: `BACKUP_S3_ENDPOINT` (`https://ACCOUNT_ID.r2.cloudflarestorage.com`),
+   `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`.
+4. Bucket > Settings > Object lifecycle: delete objects after 30 days (more than the
+   14 kept on the server, or deleted files are uploaded again).
+
+Any S3-compatible storage works. The backups hold customer data: never make the bucket
+public.
 
 Also keep a copy of `deploy/prod/.env` (above all `CREDENTIALS_ENCRYPTION_KEY`) in a
-password manager: without it, restored Google connections cannot be decrypted.
+password manager: without it, restored connections cannot be decrypted. Backups do not
+contain it.
 
-Restore into an empty database:
+**What can still be lost:** changes made since the last backup, at most about a day.
+Ads, store and website figures are imported again; settings, goals and new members
+from that day are not.
+
+**Restore.** This replaces the database with the backup. If anything goes wrong,
+nothing is changed (`--single-transaction`):
 ```bash
+docker compose -f deploy/prod/compose.yml stop app mcp sync
 docker compose -f deploy/prod/compose.yml exec -T db \
   pg_restore -U postgres -d getmatics --clean --if-exists --no-owner --role=getmatics \
-  < deploy/prod/backups/getmatics-YYYYMMDD-HHMM.dump
+  --single-transaction < deploy/prod/backups/getmatics-YYYYMMDD-HHMMSS.dump
+docker compose -f deploy/prod/compose.yml up -d
 ```
+CI runs the backup, the off-server copy, this restore and the failure alerts on every
+change (`deploy/prod/test-backup.sh`).
 
 ## Logs and checks
 
