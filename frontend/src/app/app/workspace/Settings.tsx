@@ -225,7 +225,10 @@ export function SettingsView({
   setHead,
   onPlan,
   section,
+  connected,
 }: {
+  /** How many data sources this workspace has connected. */
+  connected: number;
   me: Me;
   workspace: Workspace;
   accounts: AccountSync[];
@@ -301,7 +304,7 @@ export function SettingsView({
                     <IconLink />
                     <span className="small ink-2">Connected sources</span>
                     <strong className="tabular">
-                      {conn.status === "connected" || conn.status === "error" ? 1 : 0} <span className="muted small">of {SOURCES.length} known</span>
+                      {connected} <span className="muted small">of {SOURCES.length} known</span>
                     </strong>
                     <div className="meter">
                       <div style={{ width: `${((conn.status === "connected" || conn.status === "error" ? 1 : 0) / SOURCES.length) * 100}%` }} />

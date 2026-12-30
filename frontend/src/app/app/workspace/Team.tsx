@@ -9,7 +9,7 @@ import { FormEvent, ReactNode, useCallback, useEffect, useRef, useState } from "
 import { api, Invitation, Organization, ROLE_HELP, ROLE_LABEL, Team, Workspace } from "@/lib/api";
 import { fmtDay } from "@/lib/format";
 import { handleError } from "@/lib/session";
-import { IconBars, IconBriefcase, IconChat, IconCheckCircle, IconCopy, IconCrown, IconDownload, IconEye, IconLayers, IconLink, IconLock, IconMail, IconMore, IconPlus, IconSearch, IconSettings, IconShield, IconUsers } from "@/components/icons";
+import { IconBars, IconBriefcase, IconChat, IconCheckCircle, IconCopy, IconCrown, IconDownload, IconEye, IconLink, IconMail, IconMore, IconPlus, IconSearch, IconSettings, IconShield, IconUsers } from "@/components/icons";
 import { Popover } from "@/components/Popover";
 import { LoadingState } from "@/components/states";
 import { Chip, initials, Note } from "@/components/ui";
@@ -207,13 +207,10 @@ function AccessIcons({ role }: { role: string }) {
   );
 }
 
-function Tile({ icon, label, value, color, sub }: { icon: ReactNode; label: string; value: ReactNode; color: string; sub?: ReactNode }) {
+function Tile({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
   return (
-    <div className="stat-card" style={{ ["--tint" as string]: color, minHeight: 112 }}>
-      <span className="stat-card-label">
-        <span className="stat-card-icon">{icon}</span>
-        {label}
-      </span>
+    <div className="stat-card">
+      <span className="stat-card-label">{label}</span>
       <span className="stat-card-value">{value}</span>
       {sub && <span className="stat-card-foot">{sub}</span>}
     </div>
@@ -285,10 +282,10 @@ export function TeamCard({ workspace, org }: { workspace: Workspace; org: Organi
   return (
     <div className="stack">
       <div className="stat-grid">
-        <Tile icon={<IconUsers />} label="Team members" value={team.members.length} color="var(--c-growth)" sub={`with access to ${workspace.name}`} />
-        <Tile icon={<IconLayers />} label="Roles" value={ROLE_ORDER.length} color="var(--c-conv)" sub="Owner to client viewer" />
-        <Tile icon={<IconLock />} label="Admins" value={admins} color="var(--c-traffic)" sub="Owners and admins" />
-        <Tile icon={<IconMail />} label="Pending invites" value={pending.length} color="var(--c-decline)" sub={pending.some((i) => i.status === "expired") ? "Some have expired" : "Awaiting sign-in"} />
+        <Tile label="Team members" value={team.members.length} sub={`with access to ${workspace.name}`} />
+        <Tile label="Roles" value={ROLE_ORDER.length} sub="Owner to client viewer" />
+        <Tile label="Admins" value={admins} sub="Owners and admins" />
+        <Tile label="Pending invites" value={pending.length} sub={pending.some((i) => i.status === "expired") ? "Some have expired" : "Awaiting sign-in"} />
       </div>
 
       {error && <Note tone="bad" title="That didn't work">{error}</Note>}

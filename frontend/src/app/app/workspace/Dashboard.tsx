@@ -25,8 +25,8 @@ import { groupSums, MetricKey, metricOf, METRICS } from "@/lib/metrics";
 import { colorMap, METRIC_COLOR, OTHER } from "@/lib/palette";
 import { bucketLabel, bucketTooltip, Compare, COMPARE_LABEL, comparisonRange, granularityFor, seriesOf } from "@/lib/periods";
 import { handleError } from "@/lib/session";
-import { ChartCard, ColumnChart, DeltaPill, Donut, Legend, LineChart, Slice, Spark, StatCard, useToggleSet } from "@/components/viz";
-import { IconAlert, IconArrowRight, IconBars, IconCalendar, IconCheckCircle, IconCursor, IconInfo, IconMoney, IconSpark, IconTarget, IconWallet } from "@/components/icons";
+import { ChartCard, ColumnChart, DeltaPill, Donut, HBars, Legend, LineChart, Slice, Spark, StatCard, useToggleSet } from "@/components/viz";
+import { IconAlert, IconArrowRight, IconCalendar, IconCursor, IconInfo } from "@/components/icons";
 import { Range } from "@/components/RangePicker";
 import { ProNote } from "@/components/ProGate";
 import { usePlan } from "@/lib/plan";
@@ -61,13 +61,6 @@ export { granularityFor };
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const TREND_METRICS: MetricKey[] = ["conversions_value", "cost", "conversions", "roas", "clicks", "cost_per_conversion"];
-const CARD_ICON: Partial<Record<MetricKey, ReactNode>> = {
-  cost: <IconWallet />,
-  conversions_value: <IconMoney />,
-  conversions: <IconTarget />,
-  roas: <IconBars />,
-};
-
 export const campaignKey = (r: { account?: unknown; campaign_id?: unknown }) => `${r.account}-${r.campaign_id}`;
 
 function StatusChip({ status }: { status: unknown }) {
@@ -181,7 +174,7 @@ export function Dashboard({
   );
 
   const noStore = store !== null && store.stores.length === 0;
-  const summary = !campaign && <IntelligenceSummary workspaceId={workspaceId} page="overview" range={range} account={account} platform={platform} insights={insights} />;
+  const summary = !campaign && <IntelligenceSummary workspaceId={workspaceId} page="overview" range={range} account={account} platform={platform} insights={insights} profitShown={!!profit && !!store && store.stores.length > 0} />;
   const fixes =
     !campaign &&
     (full ? (
@@ -431,11 +424,9 @@ export function Dashboard({
         {!campaign && !account && <StoreStrip workspaceId={workspaceId} data={store} platform={platform} />}
 
         <div className="stat-grid">
-          {(["cost", "conversions_value", "conversions", "roas"] as MetricKey[]).map((k, i) => (
+          {(["cost", "conversions_value", "conversions", "roas"] as MetricKey[]).map((k) => (
             <StatCard
               key={k}
-              hero={i === 0}
-              icon={CARD_ICON[k]}
               label={k === "cost" ? "Ad spend" : k === "conversions_value" ? "Conversion value" : METRICS[k].label}
               value={METRICS[k].fmt(t[k]?.current, currency)}
               exact={METRICS[k].fmt(t[k]?.current, currency)}
@@ -588,7 +579,7 @@ export function Dashboard({
             </ChartCard>
           </div>
 
-          <div className="span-8">
+          <div className="span-12">
             <section className="card">
               <div className="card-head">
                 <h2>Campaign performance</h2>
@@ -612,11 +603,11 @@ export function Dashboard({
                     <thead>
                       <tr>
                         <th>Campaign</th>
-                        <th>Status</th>
+                        <th className="hide-sm">Status</th>
                         <th className="num">Spend</th>
                         <th className="num hide-sm">Clicks</th>
                         <th className="num hide-sm">CTR</th>
-                        <th className="num">Conv.</th>
+                        <th className="num hide-sm">Conv.</th>
                         <th className="num hide-sm">Cost / conv.</th>
                         <th className="num">Conv. value</th>
                         <th className="num">ROAS</th>
@@ -637,13 +628,13 @@ export function Dashboard({
                               </span>
                             </span>
                           </td>
-                          <td>
+                          <td className="hide-sm">
                             <StatusChip status={r.status} />
                           </td>
                           <td className="num">{METRICS.cost.fmt(r.cost, r.currency)}</td>
                           <td className="num hide-sm">{METRICS.clicks.fmt(r.clicks, r.currency)}</td>
                           <td className="num hide-sm">{METRICS.ctr.fmt(r.ctr, r.currency)}</td>
-                          <td className="num">{METRICS.conversions.short(r.conversions, r.currency)}</td>
+                          <td className="num hide-sm">{METRICS.conversions.short(r.conversions, r.currency)}</td>
                           <td className="num hide-sm">{METRICS.cost_per_conversion.fmt(r.cost_per_conversion, r.currency)}</td>
                           <td className="num">{METRICS.conversions_value.fmt(r.conversions_value, r.currency)}</td>
                           <td className="num">{METRICS.roas.fmt(r.roas, r.currency)}</td>
@@ -663,7 +654,7 @@ export function Dashboard({
               </div>
             </section>
           </div>
-          <div className="span-4 stack" style={{ alignContent: "start" }}>
+          <div className="span-12 card-pair">
             <GoalProgressCard workspaceId={workspaceId} compact canEdit={canEditGoals} />
             {s.results.length > 1 && !campaign && (
               <section className="card">
@@ -672,14 +663,14 @@ export function Dashboard({
                   <span className="xsmall muted">Spend</span>
                 </div>
                 <div className="card-body">
-                  {s.results.map((r) => (
-                    <div key={r.account} className="spread small" style={{ padding: "6px 0" }}>
-                      <button className="btn-link" onClick={() => setAccount(r.account)} title="Show only this account">
-                        {r.account_name ?? r.account}
-                      </button>
-                      <span className="tabular">{METRICS.cost.fmt((r.cost as Change | undefined)?.current, r.currency)}</span>
-                    </div>
-                  ))}
+                  <HBars
+                    color={METRIC_COLOR.cost}
+                    onPick={setAccount}
+                    items={s.results.map((r) => {
+                      const spend = (r.cost as Change | undefined)?.current;
+                      return { key: r.account, label: r.account_name ?? r.account, value: toNum(spend), display: METRICS.cost.fmt(spend, r.currency), title: "Show only this account" };
+                    })}
+                  />
                 </div>
               </section>
             )}

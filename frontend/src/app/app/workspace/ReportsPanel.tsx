@@ -2,12 +2,10 @@
 
 /*
  * Reports (Dec 2026 redesign): headline figures for the period, conversion value against
- * spend over time, spend by campaign type, report packs and every downloadable file.
+ * spend over time, spend by campaign type and every downloadable file, by kind.
  *
- * Only Google Ads data exists, so the mockup's revenue, orders, profit and revenue by
- * channel are replaced by Google-reported figures (conversion value is never called
- * revenue). Customer reports need Shopify and are shown as planned, without an action.
- * There is no saved-report history yet, so the table lists the report files themselves.
+ * Figures are the ad platforms' own (conversion value is never called revenue). There is
+ * no saved-report history yet, so the table lists the report files themselves.
  */
 
 import Link from "next/link";
@@ -19,59 +17,26 @@ import { colorMap, METRIC_COLOR } from "@/lib/palette";
 import { bucketLabel, bucketTooltip, granularityFor, seriesOf } from "@/lib/periods";
 import { defaultMonth, monthName } from "@/lib/report";
 import { handleError } from "@/lib/session";
-import { IconBars, IconBox, IconCampaigns, IconDownload, IconInfo, IconLock, IconReports, IconTarget, IconTrend, IconUsers, IconWallet, IconCursor } from "@/components/icons";
+import { IconDownload, IconInfo, IconLock, IconReports } from "@/components/icons";
 import { Range } from "@/components/RangePicker";
 import { ProNote } from "@/components/ProGate";
 import { usePlan } from "@/lib/plan";
-import { Chip, Note } from "@/components/ui";
+import { Note } from "@/components/ui";
 import { ErrorState, LoadingState } from "@/components/states";
 import { ChartCard, Donut, Legend, LineChart, StatCard, useToggleSet } from "@/components/viz";
 
 type Totals = Record<string, Change>;
-type Pack = "performance" | "advertising" | "products" | "customers" | "custom";
+type Pack = "all" | "performance" | "advertising" | "products";
 
-const PACKS: { id: Pack; title: string; text: string; icon: ReactNode; color: string; reports: string[]; planned?: string }[] = [
-  {
-    id: "performance",
-    title: "Performance report",
-    text: "Spend, clicks, conversions and conversion value over time",
-    icon: <IconTrend size={22} />,
-    color: "var(--c-growth)",
-    reports: ["campaign_daily", "campaign_monthly", "conversion_actions"],
-  },
+const PACKS: { id: Pack; title: string; reports: string[] }[] = [
+  { id: "all", title: "All files", reports: [] },
+  { id: "performance", title: "Performance", reports: ["campaign_daily", "campaign_monthly", "conversion_actions"] },
   {
     id: "advertising",
-    title: "Advertising report",
-    text: "Campaign, ad group, ad, keyword and search term performance",
-    icon: <IconCampaigns size={22} />,
-    color: "var(--c-conv)",
+    title: "Advertising",
     reports: ["campaign_daily", "ad_group_daily", "ad_daily", "keyword_daily", "search_term_daily", "campaigns", "ad_groups", "ads", "keywords"],
   },
-  {
-    id: "products",
-    title: "Product report",
-    text: "Shopping and Performance Max products and asset groups",
-    icon: <IconBox size={22} />,
-    color: "var(--c-traffic)",
-    reports: ["product_daily", "asset_group_daily", "asset_groups"],
-  },
-  {
-    id: "customers",
-    title: "Customer report",
-    text: "New vs. returning customers and lifetime value",
-    icon: <IconUsers size={22} />,
-    color: "var(--c-attention)",
-    reports: [],
-    planned: "Needs Shopify (planned)",
-  },
-  {
-    id: "custom",
-    title: "All report files",
-    text: "Pick any report, breakdown or settings file",
-    icon: <IconBars size={22} />,
-    color: "var(--c-decline)",
-    reports: [],
-  },
+  { id: "products", title: "Products", reports: ["product_daily", "asset_group_daily", "asset_groups"] },
 ];
 
 const GROUP_OF: Record<string, string> = {
@@ -95,13 +60,6 @@ const GROUP_OF: Record<string, string> = {
 };
 const ORDER = Object.keys(GROUP_OF);
 const orderOf = (n: string) => (ORDER.includes(n) ? ORDER.indexOf(n) : ORDER.length);
-
-const CARD_ICON: Partial<Record<MetricKey, ReactNode>> = {
-  cost: <IconWallet />,
-  conversions: <IconTarget />,
-  conversion_rate: <IconCursor />,
-  roas: <IconBars />,
-};
 
 function coverage(report: ReportInfo, accounts: AccountSync[]): { text: string; ready: boolean } {
   if (report.kind === "entity") return { text: "Latest settings", ready: accounts.length > 0 };
@@ -140,10 +98,9 @@ export function ReportsPanel({
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
-  const [pack, setPack] = useState<Pack>("custom");
+  const [pack, setPack] = useState<Pack>("all");
   const [hidden, toggle] = useToggleSet();
   const latest = useRef("");
-  const files = useRef<HTMLElement>(null);
   const g = granularityFor(range);
   const key = `${range.start}|${range.end}|${account}`;
 
@@ -169,7 +126,6 @@ export function ReportsPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceId, key, g, retry]);
 
-  const byName = useMemo(() => Object.fromEntries((reports ?? []).map((r) => [r.name, r])), [reports]);
   const accountName = accounts.find((a) => a.customer_id === account)?.name ?? account;
   const currency = data?.summary.currency ?? null;
   const totals = data?.summary.totals ?? null;
@@ -196,9 +152,8 @@ export function ReportsPanel({
 
   const packDef = PACKS.find((p) => p.id === pack)!;
   const listed = (reports ?? [])
-    .filter((r) => pack === "custom" || packDef.reports.includes(r.name))
+    .filter((r) => pack === "all" || packDef.reports.includes(r.name))
     .sort((a, b) => orderOf(a.name) - orderOf(b.name));
-  const packReady = (p: (typeof PACKS)[number]) => p.reports.some((n) => byName[n] && coverage(byName[n], accounts).ready);
 
   if (error && !reports && !data) {
     return (
@@ -240,11 +195,9 @@ export function ReportsPanel({
           <LoadingState variant="kpis" label="Loading report figures" />
         ) : totals ? (
           <div className="stat-grid">
-            {(["cost", "conversions", "conversion_rate", "roas"] as MetricKey[]).map((k, i) => (
+            {(["cost", "conversions", "conversion_rate", "roas"] as MetricKey[]).map((k) => (
               <StatCard
                 key={k}
-                hero={i === 0}
-                icon={CARD_ICON[k]}
                 label={k === "cost" ? "Ad spend" : k === "conversion_rate" ? "Conversion rate" : METRICS[k].label}
                 value={METRICS[k].fmt(totals[k]?.current, currency)}
                 change={totals[k]}
@@ -268,7 +221,7 @@ export function ReportsPanel({
             <div className="span-8">
               <ChartCard
                 title="Conversion value vs. ad spend"
-                subtitle={`${fmtDay(range.start, true)} – ${fmtDay(range.end, true)} by ${g} · Google-reported`}
+                subtitle={`${fmtDay(range.start, true)} – ${fmtDay(range.end, true)} by ${g} · platform-reported`}
                 csv={() => ({ headers: ["Period", "Conversion value", "Spend"], rows: value.labels.map((l, i) => [l, value.values[i], spend.values[i]]) })}
                 filename="conversion-value-vs-spend"
               >
@@ -304,7 +257,7 @@ export function ReportsPanel({
             <div className="span-4">
               <ChartCard
                 title="Spend by campaign type"
-                subtitle="Google Ads only; other channels need their integration"
+                subtitle={accounts.some((a) => a.platform === "meta_ads") ? "Google Ads types and Meta Ads objectives" : undefined}
                 csv={() => ({ headers: ["Campaign type", "Spend", "Share"], rows: types.map(([k, v]) => [k, v, typeTotal ? `${((v / typeTotal) * 100).toFixed(1)}%` : null]) })}
               >
                 {(big) =>
@@ -324,47 +277,20 @@ export function ReportsPanel({
           </div>
         )}
 
-        <section className="card">
+        <section className="card" style={{ overflow: "hidden" }}>
           <div className="card-head">
-            <h2>Create a report</h2>
-            <span className="xsmall muted">CSV files for {fmtRange(range.start, range.end)}{account ? ` · ${accountName}` : ""}</span>
+            <h2>Report files</h2>
+            <span className="xsmall muted">
+              CSV, {fmtRange(range.start, range.end)}
+              {account ? ` · ${accountName}` : ""}
+            </span>
           </div>
-          <div className="card-body">
-            <div className="pack-grid">
-              {PACKS.map((p) => {
-                const disabled = !!p.planned || (p.id !== "custom" && reports !== null && !packReady(p));
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className={`pack ${pack === p.id ? "on" : ""}`}
-                    style={{ ["--tint" as string]: p.color }}
-                    disabled={disabled}
-                    aria-pressed={pack === p.id}
-                    onClick={() => {
-                      setPack(p.id);
-                      files.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-                    }}
-                  >
-                    <span className="pack-icon">{p.icon}</span>
-                    <strong>{p.title}</strong>
-                    <span className="small muted">{p.text}</span>
-                    {p.planned ? <Chip>{p.planned}</Chip> : disabled ? <Chip>No data imported</Chip> : null}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </section>
-
-        <section className="card" ref={files} style={{ overflow: "hidden", scrollMarginTop: 90 }}>
-          <div className="card-head">
-            <h2>{pack === "custom" ? "Report files" : packDef.title}</h2>
-            {pack !== "custom" && (
-              <button className="btn-link small" onClick={() => setPack("custom")}>
-                Show all files
+          <div className="view-tabs" role="group" aria-label="Kind of report" style={{ marginBottom: mayExport ? 0 : 14 }}>
+            {PACKS.map((p) => (
+              <button key={p.id} type="button" aria-pressed={pack === p.id} onClick={() => setPack(p.id)}>
+                {p.title}
               </button>
-            )}
+            ))}
           </div>
           {!mayExport && (
             <div style={{ padding: "0 22px 14px" }}>
@@ -382,8 +308,6 @@ export function ReportsPanel({
                   <tr>
                     <th>Report name</th>
                     <th>Data available</th>
-                    <th>Format</th>
-                    <th>Status</th>
                     <th className="num">Download</th>
                   </tr>
                 </thead>
@@ -394,33 +318,20 @@ export function ReportsPanel({
                     return (
                       <tr key={r.name}>
                         <td>
-                          <span className="row" style={{ gap: 12 }}>
-                            <span className="icon-sq">
-                              <IconReports />
-                            </span>
-                            <span>
-                              <span style={{ display: "block", fontWeight: 500 }}>{r.title}</span>
-                              <span className="cell-sub">{GROUP_OF[r.name] ?? titleCase(r.kind)}</span>
-                            </span>
-                          </span>
+                          <span style={{ display: "block", fontWeight: 500 }}>{r.title}</span>
+                          <span className="cell-sub">{GROUP_OF[r.name] ?? titleCase(r.kind)}</span>
                         </td>
-                        <td className="tabular small">{cov.text}</td>
-                        <td>
-                          <span className="file-chip">CSV</span>
-                        </td>
-                        <td>
-                          <Chip tone={cov.ready ? "good" : "neutral"}>{cov.ready ? "Ready" : "Not imported"}</Chip>
-                        </td>
+                        <td className={`tabular small ${cov.ready ? "" : "muted"}`}>{cov.text}</td>
                         <td className="num">
                           <a
-                            className="btn btn-ghost btn-sm icon-btn"
+                            className="btn btn-secondary btn-sm"
                             href={href}
                             download
                             aria-disabled={!cov.ready || !canExport}
                             aria-label={`Download ${r.title} as CSV`}
                             title={`Download ${r.title} as CSV for ${r.kind === "entity" ? "current settings" : fmtRange(range.start, range.end)}`}
                           >
-                            <IconDownload />
+                            <IconDownload /> CSV
                           </a>
                         </td>
                       </tr>

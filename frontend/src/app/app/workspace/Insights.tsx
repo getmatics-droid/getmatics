@@ -28,8 +28,7 @@ import {
   IconCalendar,
   IconCheckCircle,
   IconChevronDown,
-  IconDatabase,
-  IconInfo,
+    IconInfo,
   IconLock,
   IconSearch,
   IconSpark,
@@ -201,16 +200,13 @@ export function Pct({ p, direction }: { p: number | null | undefined; direction:
   );
 }
 
-function CountCard({ icon, label, value, sub, tint, onClick, title }: { icon: ReactNode; label: string; value: string; sub: string; tint: string; onClick?: () => void; title?: string }) {
+function CountCard({ label, value, sub, onClick, title }: { label: string; value: string; sub: string; onClick?: () => void; title?: string }) {
   const Tag = onClick ? "button" : "div";
   return (
-    <Tag className="count-card" style={{ ["--tint" as string]: tint }} onClick={onClick} title={title}>
-      <span className="count-card-label">
-        <span className="count-card-icon">{icon}</span>
-        {label}
-      </span>
-      <span className="count-card-value">{value}</span>
-      <span className="count-card-sub">{sub}</span>
+    <Tag className="stat-card" onClick={onClick} title={title}>
+      <span className="stat-card-label">{label}</span>
+      <span className="stat-card-value">{value}</span>
+      <span className="stat-card-foot">{sub}</span>
     </Tag>
   );
 }
@@ -647,11 +643,9 @@ export function InsightsView({
 
         <div className="stat-grid">
           <CountCard
-            icon={<IconSpark size={20} />}
             label="Review items"
             value={String(reviewCount)}
             sub={reviewCount ? "Need your attention" : "Nothing urgent"}
-            tint="var(--c-growth)"
             onClick={() => {
               setBandFilter(reviewCount ? "high" : null);
               setAreaFilter(null);
@@ -662,22 +656,18 @@ export function InsightsView({
           {!data.limited && (
             <>
           <CountCard
-            icon={<IconCheckCircle size={20} />}
             label="Answered"
             value={String(answered)}
             sub="Business questions"
-            tint="var(--c-growth)"
             onClick={() => {
               setQf("answered");
               scrollTo("questions");
             }}
           />
           <CountCard
-            icon={<IconDatabase size={20} />}
             label="Needs data"
             value={String(needsData)}
             sub="Questions need another source"
-            tint="var(--c-conv)"
             onClick={() => {
               setQf("unavailable");
               scrollTo("questions");
@@ -687,11 +677,9 @@ export function InsightsView({
             </>
           )}
           <CountCard
-            icon={<IconWallet size={20} />}
             label="Spend at issue"
             value={atIssue > 0 ? money(atIssue, cur) : "None"}
             sub={atIssue > 0 ? "Behind the recommended actions" : "Nothing over the thresholds"}
-            tint="var(--c-traffic)"
             title={`Spend without conversions (${money(h.spend_without_conversions, cur)}) plus the estimated spend above ${judged ?? "the account average"} (${money(h.estimated_excess, cur)}). Past spend, not a guaranteed saving.`}
           />
         </div>

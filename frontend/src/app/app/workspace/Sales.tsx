@@ -14,8 +14,8 @@ import { ReactNode, useEffect, useState } from "react";
 import { AdPlatform, PLATFORM_LABEL, api, Change, StoreSales, StoreSalesCurrency, StoreTotals } from "@/lib/api";
 import { fmtDay, money, moneyAxis, num, pct } from "@/lib/format";
 import { handleError } from "@/lib/session";
-import { ChartCard, countChange, Donut, Legend, LineChart, StatCard, useToggleSet } from "@/components/viz";
-import { IconAlert, IconBox, IconCart, IconMoney, IconUsers, IconBars, IconWallet, IconInfo } from "@/components/icons";
+import { barWidth, ChartCard, countChange, Donut, Legend, LineChart, StatCard, useToggleSet } from "@/components/viz";
+import { IconAlert, IconCart, IconInfo } from "@/components/icons";
 import { Range } from "@/components/RangePicker";
 import type { MetricDef } from "@/lib/metrics";
 import { Note } from "@/components/ui";
@@ -184,7 +184,7 @@ function Products({ c, cur }: { c: string; cur: StoreSalesCurrency }) {
                   <span className="truncate" style={{ display: "block", maxWidth: 280 }}>
                     {p.product}
                   </span>
-                  <div className="bar-inline" style={{ width: `${(p.net_sales / max) * 100}%`, background: REVENUE }} />
+                  <div className="bar-inline" style={{ width: barWidth(p.net_sales / max), background: REVENUE }} />
                 </td>
                 <td className="num">{num(p.units)}</td>
                 <td className="num">{money(p.net_sales, c)}</td>
@@ -252,8 +252,6 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
       key="net"
       def={cardDef("money", "up")}
       currency={c}
-      hero
-      icon={<IconMoney />}
       label="Net sales"
       value={money(t.net_sales, c)}
       change={moneyChange(t.net_sales, p.net_sales)}
@@ -266,7 +264,6 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
       key="orders"
       def={cardDef("count", "up")}
       currency={c}
-      icon={<IconCart />}
       label="Orders"
       value={num(t.orders)}
       change={countChange(t.orders, p.orders)}
@@ -279,7 +276,6 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
       key="roas"
       def={cardDef("ratio", "up")}
       currency={c}
-      icon={<IconBars />}
       label="Total ROAS"
       value={b.total_roas == null ? "—" : `${b.total_roas.toFixed(2)}x`}
       change={b.total_roas == null ? null : moneyChange(b.total_roas, pb.total_roas)}
@@ -292,7 +288,6 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
       key="profit"
       def={cardDef("money", "up")}
       currency={c}
-      icon={<IconWallet />}
       label="Estimated profit"
       value={b.estimated_profit == null ? "—" : money(b.estimated_profit, c)}
       change={b.estimated_profit == null ? null : moneyChange(b.estimated_profit, pb.estimated_profit)}
@@ -314,7 +309,6 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
         key="aov"
       def={cardDef("money", "up")}
       currency={c}
-        icon={<IconBox />}
         label="Average order"
         value={money(t.average_order_value, c)}
         change={moneyChange(t.average_order_value, p.average_order_value)}
@@ -329,7 +323,6 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
         key="new"
       def={cardDef("count", "up")}
       currency={c}
-        icon={<IconUsers />}
         label="New customers"
         value={num(t.new_customers)}
         change={countChange(t.new_customers, p.new_customers)}
@@ -341,7 +334,6 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
         key="cac"
       def={cardDef("money", "down")}
       currency={c}
-        icon={<IconWallet />}
         label="Ad spend per new customer"
         value={b.cost_per_new_customer == null ? "—" : money(b.cost_per_new_customer, c)}
         change={b.cost_per_new_customer == null ? null : moneyChange(b.cost_per_new_customer, pb.cost_per_new_customer)}
@@ -353,7 +345,6 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
         key="spend"
       def={cardDef("money", "neutral")}
       currency={c}
-        icon={<IconWallet />}
         label="Ad spend"
         value={b.ad_spend == null ? "—" : money(b.ad_spend, c)}
         change={b.ad_spend == null ? null : moneyChange(b.ad_spend, pb.ad_spend)}
@@ -464,6 +455,7 @@ export function SalesView({
                           axisFormat={(v) => moneyAxis(v, c)}
                           labelFormat={(s) => fmtDay(s)}
                           tooltipLabel={(s) => fmtDay(s, true)}
+                          openEnd={shown.end >= new Date().toLocaleDateString("en-CA")}
                           height={big ? 460 : 260}
                         />
                       </>

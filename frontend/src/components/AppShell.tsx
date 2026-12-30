@@ -279,7 +279,6 @@ export function AppShell({
       return !c;
     });
 
-  const current = TABS.find((t) => t.id === tab);
   return (
     <div className={`shell ${collapsed ? "collapsed" : ""}`}>
       <a className="skip-link" href="#main">
@@ -292,39 +291,35 @@ export function AppShell({
             <IconPanel />
           </button>
         </div>
-        {!collapsed && <Switcher me={me} workspace={workspace} />}
+        {collapsed ? (
+          workspace && (
+            <button className="avatar rail-avatar" onClick={toggle} title={`${workspace.name}: open the sidebar to switch`} aria-label={`${workspace.name}. Expand sidebar to switch workspace`}>
+              {initials(workspace.name)}
+            </button>
+          )
+        ) : (
+          <Switcher me={me} workspace={workspace} />
+        )}
         {workspace && (
           <nav className="nav" aria-label="Workspace">
             <NavLinks me={me} workspace={workspace} tab={tab} attention={attention} collapsed={collapsed} sub={sub} badges={badges} />
           </nav>
         )}
         <div className="sidebar-foot">
-          {workspace && tab !== "chat" && (
-            <Link className="ask-card" href={workspaceHref(workspace.id, "chat")}>
-              <IconSpark size={20} />
-              <span className="grow" style={{ lineHeight: 1.3 }}>
-                <span style={{ display: "block", fontWeight: 600 }}>Ask getmatics AI</span>
-                <span className="xsmall muted">Get insights from this workspace&apos;s data</span>
-              </span>
-            </Link>
-          )}
           {workspace && workspace.plan?.full === false && (
-            <Link className="ask-card" href={workspaceHref(workspace.id, "settings", "&section=billing")}>
-              <IconSpark size={20} />
-              <span className="grow" style={{ lineHeight: 1.3 }}>
-                <span style={{ display: "block", fontWeight: 600 }}>{workspace.plan.name === "free" ? "Free plan" : "Needs Pro"}</span>
-                <span className="xsmall muted">See what Pro adds</span>
-              </span>
+            <Link className="plan-link" href={workspaceHref(workspace.id, "settings", "&section=billing")}>
+              <strong>{workspace.plan.name === "free" ? "Free plan" : "Needs Pro"}</strong>
+              <span>See what Pro adds</span>
             </Link>
           )}
-          {!collapsed && <UserRow me={me} />}
+          <UserRow me={me} />
         </div>
       </aside>
 
       <header className="mobilebar">
         <Brand />
         <div className="row">
-          {current && <span className="small ink-2">{current.label}</span>}
+          {workspace && <span className="small ink-2 truncate">{workspace.name}</span>}
           <button className="btn btn-secondary btn-sm" onClick={() => setMenu(true)} aria-expanded={menu}>
             <IconMenu /> Menu
           </button>
@@ -360,11 +355,10 @@ export function AppShell({
   );
 }
 
-export function PageHead({ title, crumbs, subtitle, children }: { title: ReactNode; crumbs?: ReactNode; subtitle?: ReactNode; children?: ReactNode }) {
+export function PageHead({ title, subtitle, children }: { title: ReactNode; subtitle?: ReactNode; children?: ReactNode }) {
   return (
     <header className="page-head">
       <div>
-        {crumbs && <div className="crumbs">{crumbs}</div>}
         <h1>{title}</h1>
         {subtitle && <div className="page-sub">{subtitle}</div>}
       </div>

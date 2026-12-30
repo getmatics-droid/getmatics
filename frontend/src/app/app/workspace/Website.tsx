@@ -14,8 +14,8 @@ import { ReactNode, useEffect, useState } from "react";
 import { api, Change, GaProperty, GscSite, WebsiteSummary } from "@/lib/api";
 import { countAxis, fmtDay, money, num, pct } from "@/lib/format";
 import { handleError } from "@/lib/session";
-import { ChartCard, countChange, Donut, HBars, Legend, LineChart, StatCard, useToggleSet } from "@/components/viz";
-import { IconBars, IconCursor, IconEye, IconGlobe, IconInfo, IconMoney, IconSearch, IconTarget, IconUsers } from "@/components/icons";
+import { barWidth, ChartCard, countChange, Donut, HBars, Legend, LineChart, StatCard, useToggleSet } from "@/components/viz";
+import { IconGlobe, IconInfo, IconSearch } from "@/components/icons";
 import { Range } from "@/components/RangePicker";
 import type { MetricDef } from "@/lib/metrics";
 import { Note, Segmented } from "@/components/ui";
@@ -106,9 +106,7 @@ function GaCards({ p, compareLabel, compact = false }: { p: GaProperty; compareL
   const cards: ReactNode[] = [
     <StatCard
       key="sessions"
-      hero
       def={cardDef("count", "up")}
-      icon={<IconGlobe />}
       label="Sessions"
       value={num(t.sessions)}
       change={change(t.sessions, v.sessions)}
@@ -120,7 +118,6 @@ function GaCards({ p, compareLabel, compact = false }: { p: GaProperty; compareL
     <StatCard
       key="engagement"
       def={cardDef("pct", "up")}
-      icon={<IconEye />}
       label="Engagement rate"
       value={t.engagement_rate == null ? "—" : pct(t.engagement_rate, 1)}
       change={change(t.engagement_rate, v.engagement_rate)}
@@ -131,7 +128,6 @@ function GaCards({ p, compareLabel, compact = false }: { p: GaProperty; compareL
     <StatCard
       key="new"
       def={cardDef("count", "up")}
-      icon={<IconUsers />}
       label="New users"
       value={num(t.new_users)}
       change={change(t.new_users, v.new_users)}
@@ -143,7 +139,6 @@ function GaCards({ p, compareLabel, compact = false }: { p: GaProperty; compareL
     <StatCard
       key="key"
       def={cardDef("count", "up")}
-      icon={<IconTarget />}
       label="Key events"
       value={num(t.key_events)}
       change={change(t.key_events, v.key_events)}
@@ -158,7 +153,6 @@ function GaCards({ p, compareLabel, compact = false }: { p: GaProperty; compareL
       <StatCard
         key="views"
         def={cardDef("count", "up")}
-        icon={<IconBars />}
         label="Page views"
         value={num(t.page_views)}
         change={change(t.page_views, v.page_views)}
@@ -168,7 +162,6 @@ function GaCards({ p, compareLabel, compact = false }: { p: GaProperty; compareL
       <StatCard
         key="time"
         def={cardDef("count", "up")}
-        icon={<IconEye />}
         label="Engagement time / session"
         value={t.avg_engagement_seconds_per_session == null ? "—" : `${Math.floor(t.avg_engagement_seconds_per_session / 60)}m ${Math.round(t.avg_engagement_seconds_per_session % 60)}s`}
         change={change(t.avg_engagement_seconds_per_session, v.avg_engagement_seconds_per_session)}
@@ -179,7 +172,6 @@ function GaCards({ p, compareLabel, compact = false }: { p: GaProperty; compareL
       <StatCard
         key="tx"
         def={cardDef("count", "up")}
-        icon={<IconTarget />}
         label="Transactions (GA4)"
         value={num(t.transactions)}
         change={change(t.transactions, v.transactions)}
@@ -191,7 +183,6 @@ function GaCards({ p, compareLabel, compact = false }: { p: GaProperty; compareL
         key="rev"
         def={cardDef("money", "up", p.currency)}
         currency={p.currency}
-        icon={<IconMoney />}
         label="Revenue (GA4)"
         value={money(t.revenue, p.currency)}
         change={change(t.revenue, v.revenue)}
@@ -283,7 +274,7 @@ function GaSection({ p, compareLabel, range }: { p: GaProperty; compareLabel: st
         </div>
       </div>
       <div className="grid-12">
-        <div className="span-7">
+        <div className="span-8">
           <section className="card">
             <div className="card-head">
               <h2>Top landing pages</h2>
@@ -307,7 +298,7 @@ function GaSection({ p, compareLabel, range }: { p: GaProperty; compareLabel: st
                         <span className="truncate" style={{ display: "block", maxWidth: 320 }} title={r.name}>
                           {r.name}
                         </span>
-                        <div className="bar-inline" style={{ width: `${(r.sessions / maxPage) * 100}%`, background: TRAFFIC }} />
+                        <div className="bar-inline" style={{ width: barWidth(r.sessions / maxPage), background: TRAFFIC }} />
                       </td>
                       <td className="num">{num(r.sessions)}</td>
                       <td className="num hide-sm">{r.engagement_rate == null ? "—" : pct(r.engagement_rate, 0)}</td>
@@ -327,7 +318,7 @@ function GaSection({ p, compareLabel, range }: { p: GaProperty; compareLabel: st
             </div>
           </section>
         </div>
-        <div className="span-5">
+        <div className="span-4">
           <section className="card" style={{ height: "100%" }}>
             <div className="card-head">
               <h2>Top sources</h2>
@@ -356,9 +347,7 @@ function GscCards({ s, compareLabel }: { s: GscSite; compareLabel: string }) {
   return (
     <div className="stat-grid">
       <StatCard
-        hero
         def={cardDef("count", "up")}
-        icon={<IconCursor />}
         label="Organic clicks"
         value={num(t.clicks)}
         change={change(t.clicks, v.clicks)}
@@ -369,7 +358,6 @@ function GscCards({ s, compareLabel }: { s: GscSite; compareLabel: string }) {
       />
       <StatCard
         def={cardDef("count", "up")}
-        icon={<IconEye />}
         label="Impressions"
         value={num(t.impressions)}
         change={change(t.impressions, v.impressions)}
@@ -380,7 +368,6 @@ function GscCards({ s, compareLabel }: { s: GscSite; compareLabel: string }) {
       />
       <StatCard
         def={cardDef("pct", "up")}
-        icon={<IconTarget />}
         label="CTR"
         value={t.ctr == null ? "—" : pct(t.ctr, 1)}
         change={change(t.ctr, v.ctr)}
@@ -390,7 +377,6 @@ function GscCards({ s, compareLabel }: { s: GscSite; compareLabel: string }) {
       />
       <StatCard
         def={cardDef("position", "down")}
-        icon={<IconBars />}
         label="Average position"
         value={t.position == null ? "—" : t.position.toFixed(1)}
         change={change(t.position, v.position)}
@@ -428,7 +414,7 @@ function GscTable({ title, rows, label }: { title: string; rows: GscSite["querie
                   <span className="truncate" style={{ display: "block", maxWidth: 260 }} title={r.name}>
                     {label === "Page" ? r.name.replace(/^https?:\/\/[^/]+/, "") || "/" : r.name}
                   </span>
-                  <div className="bar-inline" style={{ width: `${(r.clicks / max) * 100}%`, background: SEARCH }} />
+                  <div className="bar-inline" style={{ width: barWidth(r.clicks / max), background: SEARCH }} />
                 </td>
                 <td className="num">{num(r.clicks)}</td>
                 <td className="num hide-sm">{num(r.impressions)}</td>
@@ -578,14 +564,14 @@ export function WebsiteStrip({ workspaceId, range }: { workspaceId: string; rang
   const cards: ReactNode[] = [];
   if (p) {
     cards.push(
-      <StatCard key="s" def={cardDef("count", "up")} icon={<IconGlobe />} label="Website sessions" value={num(p.totals.sessions)} change={change(p.totals.sessions, p.previous.sessions)} color={TRAFFIC} spark={(p.daily ?? []).map((d) => d.sessions)} compareLabel={compareLabel} />,
-      <StatCard key="k" def={cardDef("count", "up")} icon={<IconTarget />} label="Key events (GA4)" value={num(p.totals.key_events)} change={change(p.totals.key_events, p.previous.key_events)} color={NEW} compareLabel={compareLabel} />,
+      <StatCard key="s" def={cardDef("count", "up")} label="Website sessions" value={num(p.totals.sessions)} change={change(p.totals.sessions, p.previous.sessions)} color={TRAFFIC} spark={(p.daily ?? []).map((d) => d.sessions)} compareLabel={compareLabel} />,
+      <StatCard key="k" def={cardDef("count", "up")} label="Key events (GA4)" value={num(p.totals.key_events)} change={change(p.totals.key_events, p.previous.key_events)} color={NEW} compareLabel={compareLabel} />,
     );
   }
   if (s) {
     cards.push(
-      <StatCard key="c" def={cardDef("count", "up")} icon={<IconCursor />} label="Organic clicks" value={num(s.totals.clicks)} change={change(s.totals.clicks, s.previous.clicks)} color={SEARCH} spark={(s.daily ?? []).map((d) => d.clicks)} compareLabel={compareLabel} />,
-      <StatCard key="p" def={cardDef("position", "down")} icon={<IconBars />} label="Avg. search position" value={s.totals.position == null ? "—" : s.totals.position.toFixed(1)} change={change(s.totals.position, s.previous.position)} color={NEW} compareLabel={compareLabel} />,
+      <StatCard key="c" def={cardDef("count", "up")} label="Organic clicks" value={num(s.totals.clicks)} change={change(s.totals.clicks, s.previous.clicks)} color={SEARCH} spark={(s.daily ?? []).map((d) => d.clicks)} compareLabel={compareLabel} />,
+      <StatCard key="p" def={cardDef("position", "down")} label="Avg. search position" value={s.totals.position == null ? "—" : s.totals.position.toFixed(1)} change={change(s.totals.position, s.previous.position)} color={NEW} compareLabel={compareLabel} />,
     );
   }
   return (

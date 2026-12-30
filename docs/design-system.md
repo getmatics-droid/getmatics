@@ -13,7 +13,7 @@ the brand accent.
 | Text | `--ink`, `--ink-2`, `--muted` | Headings and figures, body, secondary text |
 | Lines | `--line`, `--line-strong` | Card borders, table rules |
 | Meaning | `--accent`, `--info`, `--up`, `--down`, `--warn`, `--warn-ink`, `--live` | Actions, neutral info, better, worse, needs care, live dot |
-| Shape | `--radius` (16), `--radius-sm` (10), `--radius-xs` (6) | Cards, inputs and chips, small marks |
+| Shape | `--radius` (12), `--radius-sm` (8), `--radius-xs` (6) | Cards, inputs and chips, small marks |
 | Space | `--space-1` … `--space-8` (4, 8, 12, 16, 24, 32, 40, 48 px) | All padding and gaps |
 | Type | `--text-xs` … `--text-2xl` (12, 13, 14, 16, 20, 26 px), Inter | Labels to page titles |
 | Layout | `--sidebar-w` (248), `--sidebar-w-collapsed` (68) | Sidebar widths |
@@ -28,8 +28,8 @@ New styles use these tokens rather than raw values.
 - The sidebar, the mobile menu and page titles read from the registry.
 - A module whose capability the user lacks is hidden.
 - URL ids never change (`dashboard`, `campaigns`, `data`), so old links keep working.
-- `SOURCES` lists data sources. Planned ones (Shopify, Meta Ads, GA4, CRM) appear only in
-  the "All integrations" card on Integrations, labelled **Planned**, with no button.
+- `SOURCES` lists data sources. Planned ones (TikTok Ads, WooCommerce, CRM,
+  accounting) appear only in the health list on Integrations, labelled **Planned**, with no button.
   Never imply that a planned integration works.
 
 ## Shared states (`components/states.tsx`)
@@ -54,10 +54,25 @@ Rules:
 
 ## Navigation and layout
 
-- Sidebar groups: Analyse, Connect, Manage. Advertising and Settings list their pages under them. It collapses to icons (toggle at the bottom,
+- Sidebar groups: Analyse, Connect, Manage. Advertising and Settings list their pages under them. It collapses to icons (toggle at the top,
   remembered per browser) and starts collapsed below 1180 px. Under 900 px it becomes a menu sheet.
 - A "Skip to content" link is the first focusable element; `<main id="main">` receives focus.
+- A page header is one line: title, one status link to Integrations, then the filters. No
+  breadcrumbs and no line that repeats the title. Subtitles only where a page needs explaining.
+- On a phone, filters sit two per row and their popovers open full width.
 - Page headers are sticky. Long tables use `.table-wrap.scroll` (sticky header, own scroll area).
+
+## Keeping it calm (Dec 2026 refresh)
+
+- Say a figure once per page. If the profit panel shows profit, the summary leaves it out.
+- Key figures are one `.stat-grid` strip of `StatCard`s with hairlines, not separate boxes: label,
+  figure with an optional small sparkline, change. No icons in figures.
+- No gradients, glows, coloured card edges or icon tiles as decoration. An icon marks an action,
+  a platform or a state.
+- Amber and red are for something to fix, never for a healthy figure on a slow week.
+- A wide table takes the full row and keeps its first column in view on small screens. On a phone,
+  drop columns before cutting them off.
+- History and evidence (past fixes, details) sit behind one line that says what is inside.
 
 ## Data colours and charts (Overview and Advertising redesign, Dec 2026)
 
@@ -74,6 +89,9 @@ Rules:
 - Every chart sits in `ChartCard` (`components/viz.tsx`): hover tooltip with exact values,
   dates and % of total or % change; legend toggles; PNG / PDF / CSV export; full screen;
   click-through where a detail view exists. Missing buckets are gaps, never zero.
+- `LineChart` takes `openEnd` when the last day is still running: it is drawn dashed and the
+  tooltip says "so far today", so half a day does not look like a drop.
+- Bars under table names use `barWidth(share)`, so every row is measured against the same length.
 
 ## Fix this week (`workspace/FixThisWeek.tsx`)
 

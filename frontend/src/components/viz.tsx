@@ -41,6 +41,18 @@ export function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, n
   return [ref, w];
 }
 
+/** The height a chart may use: at least `min`, more when its card is taller (cards in a row are equally tall). */
+function useFillHeight(ref: React.RefObject<HTMLElement | null>, min: number): number {
+  const [h, setH] = useState(min);
+  useEffect(() => {
+    if (!ref.current) return;
+    const ro = new ResizeObserver((e) => setH(Math.floor(e[0].contentRect.height)));
+    ro.observe(ref.current);
+    return () => ro.disconnect();
+  }, [ref]);
+  return Math.max(min, h);
+}
+
 function linePath(xs: number[], ys: (number | null)[]): string {
   let d = "";
   let pen = false;
@@ -349,8 +361,9 @@ export function LineChart({
   axisFormat,
   labelFormat,
   tooltipLabel,
-  height = 240,
+  height: minHeight = 240,
   area = true,
+  openEnd = false,
   onPick,
 }: {
   labels: string[];
@@ -362,9 +375,12 @@ export function LineChart({
   tooltipLabel?: (s: string) => string;
   height?: number;
   area?: boolean;
+  /** The last point is today, still counting: drawn dashed, so it never reads as a drop. */
+  openEnd?: boolean;
   onPick?: (index: number) => void;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
+  const height = useFillHeight(ref, minHeight);
   const [hover, setHover] = useState<number | null>(null);
   const shown = series.filter((s) => !hidden?.has(s.key));
   const n = labels.length;
@@ -397,13 +413,13 @@ export function LineChart({
   const cmp = hover !== null ? shown.find((s) => s.dashed)?.values[hover] ?? null : null;
 
   return (
-    <div className={`chart ${onPick ? "clickable" : ""}`} ref={ref} onPointerMove={onMove} onPointerLeave={() => setHover(null)} onClick={() => hover !== null && onPick?.(hover)}>
+    <div className={`chart ${onPick ? "clickable" : ""}`} ref={ref} style={{ minHeight }} onPointerMove={onMove} onPointerLeave={() => setHover(null)} onClick={() => hover !== null && onPick?.(hover)}>
       {width > 0 && (
         <svg className="plot" width={width} height={height} role="img" aria-label={`${series.map((s) => s.label).join(", ")} over time`}>
           <defs>
             {shown.map((s) => (
               <linearGradient key={s.key} id={`fill-${s.key}`} x1="0" x2="0" y1="0" y2="1">
-                <stop offset="0%" stopColor={s.color} stopOpacity={0.22} />
+                <stop offset="0%" stopColor={s.color} stopOpacity={0.12} />
                 <stop offset="100%" stopColor={s.color} stopOpacity={0} />
               </linearGradient>
             ))}
@@ -425,12 +441,14 @@ export function LineChart({
           )}
           {shown.map((s) => {
             const ys = s.values.slice(0, n).map((v) => (v === null ? null : geo.y(v)));
+            const open = openEnd && !s.dashed && n > 2 && ys[n - 1] !== null && ys[n - 2] !== null;
+            const end = open ? n - 2 : n - 1;
             const full = area && !s.dashed && n > 1 && ys.every((y) => y !== null);
             return (
               <g key={s.key}>
-                {full && <path d={`${linePath(xs, ys)}L${xs[n - 1].toFixed(1)},${padT + geo.innerH}L${xs[0].toFixed(1)},${padT + geo.innerH}Z`} fill={`url(#fill-${s.key})`} />}
+                {full && <path d={`${linePath(xs, ys.slice(0, end + 1))}L${xs[end].toFixed(1)},${padT + geo.innerH}L${xs[0].toFixed(1)},${padT + geo.innerH}Z`} fill={`url(#fill-${s.key})`} />}
                 <path
-                  d={linePath(xs, ys)}
+                  d={linePath(xs, ys.slice(0, end + 1))}
                   fill="none"
                   stroke={s.dashed ? "var(--muted)" : s.color}
                   strokeOpacity={s.dashed ? 0.6 : 1}
@@ -438,6 +456,7 @@ export function LineChart({
                   strokeDasharray={s.dashed ? "4 4" : undefined}
                   strokeLinejoin="round"
                 />
+                {open && <path d={`M${xs[end].toFixed(1)},${ys[end]!.toFixed(1)}L${xs[n - 1].toFixed(1)},${ys[n - 1]!.toFixed(1)}`} fill="none" stroke={s.color} strokeOpacity={0.55} strokeWidth={1.5} strokeDasharray="3 4" />}
                 {n === 1 && ys[0] !== null && <circle cx={xs[0]} cy={ys[0]!} r={4} fill={s.color} />}
               </g>
             );
@@ -457,7 +476,7 @@ export function LineChart({
       )}
       {hover !== null && (
         <div className="tooltip" style={{ left: tipX, top: padT }}>
-          <div className="tt-muted">{(tooltipLabel ?? labelFormat)(labels[hover])}</div>
+          <div className="tt-muted">{(tooltipLabel ?? labelFormat)(labels[hover])}{openEnd && hover === n - 1 ? " · so far today" : ""}</div>
           {shown.map((s) => (
             <div className="tt-row" key={s.key}>
               <span>
@@ -490,7 +509,7 @@ export function ColumnChart({
   axisFormat,
   labelFormat = (s) => s,
   tooltipLabel,
-  height = 180,
+  height: minHeight = 180,
   share = false,
   highlight = "max",
   showAxis = true,
@@ -511,6 +530,7 @@ export function ColumnChart({
   onPick?: (index: number) => void;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
+  const height = useFillHeight(ref, minHeight);
   const [hover, setHover] = useState<number | null>(null);
   const n = labels.length;
   const padL = 2;
@@ -529,7 +549,7 @@ export function ColumnChart({
   const labelEvery = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(innerW / 44))));
 
   return (
-    <div className={`chart ${onPick ? "clickable" : ""}`} ref={ref} onPointerLeave={() => setHover(null)}>
+    <div className={`chart ${onPick ? "clickable" : ""}`} ref={ref} style={{ minHeight }} onPointerLeave={() => setHover(null)}>
       {width > 0 && (
         <svg className="plot" width={width} height={height} role="img" aria-label="Bar chart">
           {showAxis && axisFormat &&
@@ -707,6 +727,11 @@ export function HBars({
   );
 }
 
+/** Width of a bar under a table name: its share of one full bar, the same length in every row. */
+export function barWidth(share: number): string {
+  return `calc(min(100%, 280px) * ${Math.max(0, Math.min(1, share)).toFixed(4)})`;
+}
+
 // ---------- sparkline ----------
 
 export function Spark({ values, color, width = 72, height = 22, area = false }: { values: (number | null)[]; color: string; width?: number; height?: number; area?: boolean }) {
@@ -735,7 +760,6 @@ export function Spark({ values, color, width = 72, height = 22, area = false }: 
 // ---------- metric card ----------
 
 export function StatCard({
-  icon,
   label,
   value,
   exact,
@@ -744,14 +768,12 @@ export function StatCard({
   currency,
   color,
   spark,
-  hero = false,
   compareLabel,
   sub,
   tip,
   onClick,
   active,
 }: {
-  icon: ReactNode;
   label: string;
   value: string;
   exact?: string;
@@ -760,7 +782,6 @@ export function StatCard({
   currency?: string | null;
   color: string;
   spark?: (number | null)[];
-  hero?: boolean;
   compareLabel: string;
   /** Replaces the change line (for example "29% of total spend"). */
   sub?: ReactNode;
@@ -771,26 +792,25 @@ export function StatCard({
   const Tag = onClick ? "button" : "div";
   return (
     <Tag
-      className={`stat-card ${hero ? "hero" : ""} ${active ? "active" : ""}`}
+      className={`stat-card ${active ? "active" : ""}`}
       style={{ ["--tint" as string]: color }}
       onClick={onClick}
       aria-pressed={onClick ? !!active : undefined}
       title={[tip, exact ? `Exact: ${exact}` : null].filter(Boolean).join("\n") || undefined}
     >
-      <span className="stat-card-label">
-        <span className="stat-card-icon">{icon}</span>
-        {label}
+      <span className="stat-card-label">{label}</span>
+      <span className="stat-card-row">
+        <span className="stat-card-value">{value}</span>
+        {spark && spark.length > 1 && (
+          <span className="stat-card-spark" aria-hidden="true">
+            <Spark values={spark} color={color} width={72} height={24} />
+          </span>
+        )}
       </span>
-      <span className="stat-card-value">{value}</span>
       <span className="stat-card-foot">
         {sub ?? <DeltaPill change={change ?? null} def={def} currency={currency ?? null} />}
         {!sub && <span className="stat-card-base">{compareLabel}</span>}
       </span>
-      {spark && spark.length > 1 && (
-        <span className="stat-card-spark" aria-hidden="true">
-          <Spark values={spark} color={hero ? "rgb(255 255 255 / 0.55)" : color} width={96} height={30} />
-        </span>
-      )}
     </Tag>
   );
 }
