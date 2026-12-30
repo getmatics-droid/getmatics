@@ -131,7 +131,7 @@ const assistants: { id: string; name: string; icon: string; alt: string; how: st
     alt: "Claude, asked whether the store is really making money, reads getmatics and answers with 18,184 dollars of estimated profit and how it was worked out.",
     how: "Add getmatics as a custom connector, then sign in and pick a workspace.",
     convs: [
-      { q: "Am I really making money?", tool: "Read Shopify and Google Ads, last 30 days", text: "Yes. You kept an estimated <b>$18,184</b>, 37.7% of net sales, before shipping, fees and other costs.", rows: [["Net sales", "$48,293"], ["Product cost", "−$18,400"], ["Ad spend", "−$11,709"]] },
+      { q: "Am I really making money?", tool: "Read Shopify and Google Ads, last 30 days", text: "Yes. You kept an estimated <b>$18,184</b>, 37.7% of net sales. Shipping, payment fees and fixed costs aren’t entered yet, so they’re not included.", rows: [["Net sales", "$48,293"], ["Product cost", "−$18,400"], ["Ad spend", "−$11,709"]] },
       { q: "What should I fix this week?", tool: "Read insights, last 7 days", text: "Start with the search <b>“cheap tents”</b>. It gets clicks but no purchases.", rows: [["Block “cheap tents”", "$210 spent"], ["Check price and stock on Rain poncho", "$96 spent"], ["Raise the Brand search budget", "Room to grow"]] },
     ],
   },
@@ -366,7 +366,7 @@ const cursor = `<svg class="dm-cursor" viewBox="0 0 22 22" aria-hidden="true"><p
             ))}
           </tbody>
         </table>
-        <p class="ws-note">Sample data for the last 30 days. What Google Ads and Shopify show depends on your setup. Estimated profit needs a cost per item in Shopify and doesn’t include shipping, payment fees or other costs.</p>
+        <p class="ws-note">Sample data for the last 30 days. What Google Ads and Shopify show depends on your setup. The estimated profit here is after product cost and ad spend. You can add payment fees, courier cost and fixed monthly costs in getmatics; any cost you leave blank isn’t included.</p>
       </div>
     </section>
 
@@ -544,7 +544,7 @@ const cursor = `<svg class="dm-cursor" viewBox="0 0 22 22" aria-hidden="true"><p
           <div>
             <h2 id="truth-h">Know if you’re really making money, and what to fix this week</h2>
             <p class="t-lead">Ad platforms report the sales they claim. getmatics starts with the sales your store recorded, then takes off product cost and ad spend to show what is left.</p>
-            <p style="color:var(--muted)">You also see which problems to fix first and how much ad spend each one involves. Estimated profit doesn’t include shipping, payment fees or other costs.</p>
+            <p style="color:var(--muted)">You also see which problems to fix first and how much ad spend each one involves. This example is after product cost and ad spend. Add your payment fees, courier cost and fixed monthly costs, and estimated profit takes them off too.</p>
           </div>
           <div class="gm-attr" role="img" aria-label="Example for the last 7 days: 11,268 dollars of Shopify net sales, minus 4,293 dollars of product cost and 2,732 dollars of ad spend, leaves 4,243 dollars of estimated profit. To fix this week: the search “cheap tents” spent 210 dollars with no purchases, a product spent 96 dollars on clicks with no purchases, and the Brand search campaign meets its target but is capped by its budget.">
             <div class="gm-attr__row"><span><img src="/assets/icons/shopify.svg" alt="" />Net sales <em>last 7 days</em></span><b>$11,268</b></div>
