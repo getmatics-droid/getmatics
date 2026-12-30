@@ -17,7 +17,7 @@ const STALE_AFTER_MS = 30 * 3600 * 1000;
 import { Chat } from "./Chat";
 import { AiConnections } from "./AiConnections";
 import { Advertising } from "./Advertising";
-import { ADV_LEVELS, AdvLevel } from "@/lib/modules";
+import { ADV_LEVELS, AdvLevel, settingsSection } from "@/lib/modules";
 import { Compare, COMPARE_LABEL } from "@/lib/periods";
 import { Dashboard } from "./Dashboard";
 import { InsightsView } from "./Insights";
@@ -280,6 +280,7 @@ function WorkspacePage() {
 
   // ---------- the app ----------
   // A tab this role may not open (e.g. Integrations for a client viewer) falls back to Overview.
+  const section = settingsSection(me, workspace, params.get("section"));
   const tab: Tab = visibleTabs(ws).some((t) => t.id === urlTab) ? urlTab : "dashboard";
   // The ad platforms with accounts here; the switch shows only when there are two.
   const platforms = new Set((status?.accounts ?? []).map((a) => a.platform ?? "google_ads"));
@@ -453,7 +454,7 @@ function WorkspacePage() {
   if (locked && tab !== "settings") {
     return (
       <PlanProvider value={planValue(workspace.id, workspace.plan)}>
-        <AppShell me={me} workspace={ws} tab={tab} wide sub={{ level, available }}>
+        <AppShell me={me} workspace={ws} tab={tab} wide sub={{ level, available, section }}>
           <PageHead title={title} crumbs={workspace.name} />
           <ProCard title={`${workspace.name} needs Pro`}>
             Free covers one workspace per account, and yours is already in use. Everything here is kept, and comes back as soon as this workspace is on Pro.
@@ -465,7 +466,7 @@ function WorkspacePage() {
 
   return (
     <PlanProvider value={planValue(workspace.id, workspace.plan)}>
-    <AppShell me={me} workspace={ws} tab={tab} attention={{ data: needsAttention }} wide sub={{ level, available }}>
+    <AppShell me={me} workspace={ws} tab={tab} attention={{ data: needsAttention }} wide sub={{ level, available, section }}>
       {workspace.archived_at && (
         <div style={{ marginBottom: 16 }}>
           <Note
@@ -560,7 +561,7 @@ function WorkspacePage() {
         />
       )}
       {tab === "ai" && <AiConnections workspaceId={workspace.id} head={head} />}
-      {tab === "settings" && <SettingsView me={me} workspace={workspace} accounts={accounts} conn={conn} status={status} head={head} setHead={setSettingsHead} onPlan={(p) => setWorkspace((w) => w && { ...w, plan: p })} />}
+      {tab === "settings" && <SettingsView me={me} workspace={workspace} accounts={accounts} conn={conn} status={status} head={head} setHead={setSettingsHead} section={section} onPlan={(p) => setWorkspace((w) => w && { ...w, plan: p })} />}
     </AppShell>
     </PlanProvider>
   );

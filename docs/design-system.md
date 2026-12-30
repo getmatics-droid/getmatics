@@ -54,7 +54,7 @@ Rules:
 
 ## Navigation and layout
 
-- Sidebar groups: Analyse, Connect, Manage. It collapses to icons (toggle at the bottom,
+- Sidebar groups: Analyse, Connect, Manage. Advertising and Settings list their pages under them. It collapses to icons (toggle at the bottom,
   remembered per browser) and starts collapsed below 1180 px. Under 900 px it becomes a menu sheet.
 - A "Skip to content" link is the first focusable element; `<main id="main">` receives focus.
 - Page headers are sticky. Long tables use `.table-wrap.scroll` (sticky header, own scroll area).

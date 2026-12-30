@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ReactNode, useEffect, useState } from "react";
+import { ReactNode, useEffect, useId, useState } from "react";
 import { ROLE_LABEL } from "@/lib/api";
 import type { Me, Workspace } from "@/lib/api";
 import {
@@ -25,7 +25,7 @@ import {
   LogoMark,
 } from "./icons";
 import { Popover } from "./Popover";
-import { ADV_LEVELS, AdvLevel, GROUP_LABEL, ModuleGroup, MODULES, Tab, visibleModules } from "@/lib/modules";
+import { ADV_LEVELS, AdvLevel, GROUP_LABEL, ModuleGroup, MODULES, SettingsSection, settingsSections, Tab, visibleModules } from "@/lib/modules";
 import { IconCart, IconGlobe, IconSpark } from "./icons";
 import { initials } from "./ui";
 import { clearChats } from "@/lib/chats";
@@ -56,16 +56,57 @@ export function visibleTabs(workspace?: Workspace | null) {
 export interface SubNav {
   level: AdvLevel;
   available: AdvLevel[];
+  section?: SettingsSection;
 }
 
-function NavLinks({ workspace, tab, attention, onPick, collapsed, sub, badges }: { workspace: Workspace; tab?: Tab; attention?: Partial<Record<Tab, boolean>>; onPick?: () => void; collapsed?: boolean; sub?: SubNav; badges?: Partial<Record<Tab, number>> }) {
+/** A nav item with pages of its own (Advertising, Settings). Starts collapsed, and opens on those pages. */
+function NavParent({ link, name, items, active, onPick }: { link: ReactNode; name: string; items: { id: string; label: string; href: string; current: boolean }[]; active: boolean; onPick?: () => void }) {
+  const [open, setOpen] = useState(active);
+  const id = useId();
+  useEffect(() => {
+    if (active) setOpen(true);
+  }, [active]);
+  const label = `${open ? "Hide" : "Show"} ${name} pages`;
+  return (
+    <>
+      <div className={`nav-parent ${open ? "open" : ""}`}>
+        {link}
+        <button type="button" className="nav-toggle" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-controls={id} aria-label={label} title={label}>
+          <IconChevronDown size={16} />
+        </button>
+      </div>
+      {open && (
+        <div className="subnav" id={id} role="group" aria-label={`${name} pages`}>
+          {items.map((i) => (
+            <Link key={i.id} href={i.href} aria-current={i.current ? "page" : undefined} onClick={onPick}>
+              {i.label}
+            </Link>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+function NavLinks({ me, workspace, tab, attention, onPick, collapsed, sub, badges }: { me: Me; workspace: Workspace; tab?: Tab; attention?: Partial<Record<Tab, boolean>>; onPick?: () => void; collapsed?: boolean; sub?: SubNav; badges?: Partial<Record<Tab, number>> }) {
   const tabs = visibleTabs(workspace);
   const groups = (Object.keys(GROUP_LABEL) as ModuleGroup[]).filter((g) => tabs.some((t) => t.group === g));
-  // Items with sub-pages (Advertising) start collapsed, and open on their own pages.
-  const [advOpen, setAdvOpen] = useState(tab === "campaigns");
-  useEffect(() => {
-    if (tab === "campaigns") setAdvOpen(true);
-  }, [tab]);
+  const pages = (t: Tab) =>
+    t === "campaigns"
+      ? ADV_LEVELS.filter((l) => !l.conditional || sub?.available.includes(l.id)).map((l) => ({
+          id: l.id,
+          label: l.label,
+          href: workspaceHref(workspace.id, t, l.id === "campaigns" ? "" : `&level=${l.id}`),
+          current: tab === t && (sub?.level ?? "campaigns") === l.id,
+        }))
+      : t === "settings"
+        ? settingsSections(me, workspace).map((x) => ({
+            id: x.id,
+            label: x.label,
+            href: workspaceHref(workspace.id, t, x.id === "workspace" ? "" : `&section=${x.id}`),
+            current: tab === t && (sub?.section ?? "workspace") === x.id,
+          }))
+        : null;
   return (
     <>
       {groups.map((g) => (
@@ -73,58 +114,30 @@ function NavLinks({ workspace, tab, attention, onPick, collapsed, sub, badges }:
           {!collapsed && <div className="nav-label">{GROUP_LABEL[g]}</div>}
           {tabs
             .filter((t) => t.group === g)
-            .map((t) => (
-              <Link
-                key={t.id}
-                href={workspaceHref(workspace.id, t.id)}
-                aria-current={tab === t.id ? "page" : undefined}
-                onClick={onPick}
-                title={collapsed ? t.label : undefined}
-                aria-label={collapsed ? t.label : undefined}
-              >
-                <t.icon />
-                <span className="nav-text">{t.label}</span>
-                {badges?.[t.id] ? (
-                  <span className="nav-badge" title={`${badges[t.id]} need attention`}>
-                    {badges[t.id]}
-                  </span>
-                ) : attention?.[t.id] ? (
-                  <span className="attn" title="Needs attention" />
-                ) : null}
-              </Link>
-            ))
-            .flatMap((link) =>
-              link.key === "campaigns" && !collapsed
-                ? [
-                    <div className={`nav-parent ${advOpen ? "open" : ""}`} key="adv-parent">
-                      {link}
-                      <button
-                        type="button"
-                        className="nav-toggle"
-                        onClick={() => setAdvOpen((o) => !o)}
-                        aria-expanded={advOpen}
-                        aria-controls="adv-sub"
-                        aria-label={advOpen ? "Hide Advertising pages" : "Show Advertising pages"}
-                        title={advOpen ? "Hide Advertising pages" : "Show Advertising pages"}
-                      >
-                        <IconChevronDown size={16} />
-                      </button>
-                    </div>,
-                    advOpen && <div className="subnav" id="adv-sub" key="adv-sub" role="group" aria-label="Advertising pages">
-                      {ADV_LEVELS.filter((l) => !l.conditional || sub?.available.includes(l.id)).map((l) => (
-                        <Link
-                          key={l.id}
-                          href={workspaceHref(workspace.id, "campaigns", l.id === "campaigns" ? "" : `&level=${l.id}`)}
-                          aria-current={tab === "campaigns" && (sub?.level ?? "campaigns") === l.id ? "page" : undefined}
-                          onClick={onPick}
-                        >
-                          {l.label}
-                        </Link>
-                      ))}
-                    </div>,
-                  ]
-                : [link],
-            )}
+            .map((t) => {
+              const items = collapsed ? null : pages(t.id);
+              const link = (
+                <Link
+                  key={t.id}
+                  href={workspaceHref(workspace.id, t.id)}
+                  aria-current={tab === t.id ? "page" : undefined}
+                  onClick={onPick}
+                  title={collapsed ? t.label : undefined}
+                  aria-label={collapsed ? t.label : undefined}
+                >
+                  <t.icon />
+                  <span className="nav-text">{t.label}</span>
+                  {badges?.[t.id] ? (
+                    <span className="nav-badge" title={`${badges[t.id]} need attention`}>
+                      {badges[t.id]}
+                    </span>
+                  ) : attention?.[t.id] ? (
+                    <span className="attn" title="Needs attention" />
+                  ) : null}
+                </Link>
+              );
+              return items ? <NavParent key={t.id} link={link} name={t.label} items={items} active={tab === t.id} onPick={onPick} /> : link;
+            })}
         </div>
       ))}
     </>
@@ -282,7 +295,7 @@ export function AppShell({
         {!collapsed && <Switcher me={me} workspace={workspace} />}
         {workspace && (
           <nav className="nav" aria-label="Workspace">
-            <NavLinks workspace={workspace} tab={tab} attention={attention} collapsed={collapsed} sub={sub} badges={badges} />
+            <NavLinks me={me} workspace={workspace} tab={tab} attention={attention} collapsed={collapsed} sub={sub} badges={badges} />
           </nav>
         )}
         <div className="sidebar-foot">
@@ -330,7 +343,7 @@ export function AppShell({
             </div>
             {workspace && (
               <nav className="nav sheet-nav" aria-label="Workspace">
-                <NavLinks workspace={workspace} tab={tab} attention={attention} onPick={() => setMenu(false)} sub={sub} badges={badges} />
+                <NavLinks me={me} workspace={workspace} tab={tab} attention={attention} onPick={() => setMenu(false)} sub={sub} badges={badges} />
               </nav>
             )}
             <div style={{ padding: "0 8px" }}>
