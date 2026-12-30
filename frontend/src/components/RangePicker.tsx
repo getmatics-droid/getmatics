@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { addDays, daysBetween, fmtRange, iso, parseDay } from "@/lib/format";
 import { IconCalendar, IconCheck, IconChevronDown, IconChevronLeft, IconChevronRight } from "./icons";
 import { Popover } from "./Popover";
+import { firstFreeDay, FREE_DAYS, usePlan } from "@/lib/plan";
 
 export type Preset =
   | "yesterday"
@@ -80,10 +82,13 @@ export function rangeLabel(r: Range): string {
 
 function Calendar({
   initial,
+  first: firstDay,
   onApply,
   onBack,
 }: {
   initial: Range;
+  /** The earliest day that can be picked. */
+  first: string | null;
   onApply: (r: Range) => void;
   onBack: () => void;
 }) {
@@ -164,7 +169,7 @@ function Calendar({
             <button
               key={day}
               className={cls}
-              disabled={day > today}
+              disabled={day > today || (firstDay !== null && day < firstDay)}
               onClick={() => pick(day)}
               onMouseEnter={() => setHover(day)}
               aria-label={d.toDateString()}
@@ -192,6 +197,9 @@ function Calendar({
 
 export function RangePicker({ value, onChange }: { value: Range; onChange: (r: Range) => void }) {
   const [custom, setCustom] = useState(false);
+  const { plan, billing } = usePlan();
+  const firstDay = plan.full ? null : firstFreeDay();
+  const locked = (p: Preset) => firstDay !== null && presetRange(p).start < firstDay;
   return (
     <Popover
       trigger={(open, toggle) => (
@@ -214,6 +222,7 @@ export function RangePicker({ value, onChange }: { value: Range; onChange: (r: R
         custom ? (
           <Calendar
             initial={value}
+            first={firstDay}
             onBack={() => setCustom(false)}
             onApply={(r) => {
               onChange(r);
@@ -231,6 +240,7 @@ export function RangePicker({ value, onChange }: { value: Range; onChange: (r: R
                     className="menu-item"
                     role="menuitemradio"
                     aria-checked={value.preset === p.value}
+                    disabled={locked(p.value)}
                     onClick={() => {
                       onChange(presetRange(p.value));
                       close();
@@ -238,6 +248,7 @@ export function RangePicker({ value, onChange }: { value: Range; onChange: (r: R
                   >
                     {p.label}
                     {value.preset === p.value && <IconCheck className="check" />}
+                    {locked(p.value) && <span className="pro-chip">Pro</span>}
                   </button>
                 ))}
               </div>
@@ -251,6 +262,11 @@ export function RangePicker({ value, onChange }: { value: Range; onChange: (r: R
                 <IconChevronRight className="check" style={{ color: "var(--muted)" }} />
               )}
             </button>
+            {firstDay && (
+              <p className="menu-note xsmall muted">
+                Free shows the last {FREE_DAYS} days. <Link href={billing}>See Pro</Link>
+              </p>
+            )}
           </div>
         )
       }

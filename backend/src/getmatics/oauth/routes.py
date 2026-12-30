@@ -31,6 +31,7 @@ from sqlalchemy import select
 from getmatics import audit
 from getmatics.auth import tokens
 from getmatics.auth.routes import current_user_id, session_user_id
+from getmatics.billing import plans
 from getmatics.config import get_settings
 from getmatics.db import system_session, tenant_session
 from getmatics.oauth import SCOPE, clients, service
@@ -205,6 +206,15 @@ async def authorize(
         if permissions.can(o.workspace_roles.get(w.id), "ai")
     ]
     app_name = escape(client.client_name or "An app")
+    allowed = await plans.for_workspaces([w.id for _, w in workspaces])
+    if workspaces and not any(allowed.get(w.id, plans.OFF).full for _, w in workspaces):
+        return _page(
+            "AI connections are not included",
+            f"<h1>{app_name} cannot connect yet</h1><p>AI connections are not included in the "
+            "plan of your getmatics workspace.</p>"
+            f'<p><a href="{escape(get_settings().oauth_issuer)}/app/">Open getmatics</a></p>',
+        )
+    workspaces = [(o, w) for o, w in workspaces if allowed.get(w.id, plans.OFF).full]
     if not workspaces:
         return _page(
             "Set up getmatics first",
@@ -277,6 +287,8 @@ async def decide(
         return _error_page("You do not have access to that workspace.")
     if not permissions.can(role, "ai"):
         return _error_page("Your role in that workspace does not include AI access.")
+    if not (await plans.for_workspace(workspace_id)).full:
+        return _error_page("That workspace's plan does not include AI connections.")
     async with system_session() as s:
         client = await s.get(OAuthClient, req["cid"])
         if client is None or not clients.redirect_uri_registered(

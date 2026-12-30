@@ -16,6 +16,8 @@ from getmatics.app_service.api import router as api_router
 from getmatics.ask import router as ask_router
 from getmatics.auth.routes import router as auth_router
 from getmatics.auth.workos import IdentityProvider, WorkOSAuthKit
+from getmatics.billing import routes as billing_routes
+from getmatics.billing.stripe import StripeGateway
 from getmatics.config import Environment, get_settings
 from getmatics.db import get_engine
 from getmatics.integrations import health
@@ -30,6 +32,7 @@ from getmatics.integrations.routes import oauth_router as google_ads_oauth_route
 from getmatics.integrations.shopify import routes as shopify_routes
 from getmatics.integrations.shopify.gateway import ShopifyGateway, ShopifyRest
 from getmatics.logging_setup import configure_logging
+from getmatics.metrics.client_report import router as client_report_router
 from getmatics.metrics.portfolio import router as portfolio_router
 from getmatics.metrics.routes import router as metrics_router
 from getmatics.oauth.routes import api_router as ai_connections_router
@@ -75,6 +78,7 @@ def create_app(
     app.state.identity_provider = identity_provider or WorkOSAuthKit(settings)
     app.state.google_ads = google_ads or GoogleAdsRest(settings)
     app.state.shopify = shopify or ShopifyRest(settings)
+    app.state.stripe = StripeGateway(settings)
     app.state.google_web = google_web or GoogleWebRest(settings)
     app.state.meta_ads = meta_ads or MetaAdsRest(settings)
     app.state.login_checks = {}  # when each login was last checked (integrations.health)
@@ -163,7 +167,11 @@ def create_app(
     app.include_router(ai_connections_router)
     app.include_router(team_router)
     app.include_router(portfolio_router)
+    app.include_router(client_report_router)
     app.include_router(ask_router)
+    app.include_router(billing_routes.router)
+    app.include_router(billing_routes.webhook_router)
+    app.include_router(billing_routes.referral_router)
 
     portal = settings.portal_path
     if (portal / "index.html").is_file():

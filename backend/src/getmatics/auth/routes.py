@@ -10,11 +10,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from sqlalchemy import select
 
 from getmatics.auth import tokens
 from getmatics.auth.workos import AuthError, IdentityProvider
 from getmatics.config import get_settings
 from getmatics.db import identity_session
+from getmatics.tenancy.models import User
 from getmatics.tenancy.service import upsert_user
 
 log = logging.getLogger(__name__)
@@ -23,6 +25,7 @@ SESSION_COOKIE = "gm_session"
 STATE_COOKIE = "gm_oauth_state"
 STATE_MAX_AGE = 600
 RETRY_COOKIE = "gm_login_retry"
+REFERRAL_COOKIE = "gm_ref"  # who invited this visitor, see billing/credits.py
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -108,6 +111,7 @@ async def callback(
     error: str | None = None,
     gm_oauth_state: Annotated[str | None, Cookie()] = None,
     gm_login_retry: Annotated[str | None, Cookie()] = None,
+    gm_ref: Annotated[str | None, Cookie()] = None,
 ):
     if error:
         return _sign_in_problem("Sign-in was cancelled or failed.")
@@ -140,8 +144,15 @@ async def callback(
         raise HTTPException(401, "Sign-in failed. Please try again.") from exc
 
     async with identity_session() as session:
+        known = await session.scalar(
+            select(User.id).where(User.workos_user_id == result.profile.workos_user_id)
+        )
         user = await upsert_user(session, result.profile)
         user_id = user.id
+    if gm_ref and known is None:
+        from getmatics.billing import credits
+
+        await credits.joined(user_id, gm_ref)
 
     settings = get_settings()
     payload = {"uid": str(user_id)}
@@ -156,6 +167,7 @@ async def callback(
     )
     response.delete_cookie(STATE_COOKIE, path="/")
     response.delete_cookie(RETRY_COOKIE, path="/auth")
+    response.delete_cookie(REFERRAL_COOKIE, path="/")
     log.info("user signed in", extra={"user_id": str(user_id)})
     return response
 

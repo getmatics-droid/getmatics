@@ -22,6 +22,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 
 from getmatics.auth.routes import current_user_id
+from getmatics.billing import plans
 from getmatics.db import tenant_session
 from getmatics.integrations import service as integrations
 from getmatics.metrics import goals, service
@@ -79,7 +80,9 @@ def kpi(objective: str, prog: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def client_row(session, ws: Workspace, role: str | None, connection) -> dict[str, Any]:
+async def client_row(
+    session, ws: Workspace, role: str | None, connection, plan: plans.Plan = plans.OFF
+) -> dict[str, Any]:
     tg = await targets_service.get(session, ws.id)
     objective = tg["objective"]
     end = date.today() - timedelta(days=1)
@@ -101,8 +104,9 @@ async def client_row(session, ws: Workspace, role: str | None, connection) -> di
         "last_synced_at": None,
         "data_to": None,
         "importing": False,
+        "plan": plan.out(),
     }
-    if not scope.accounts:
+    if not scope.accounts or plan.locked:
         return row
     prog = await goals.progress(session, scope)
     month = prog.get("month") or {}
@@ -139,10 +143,13 @@ async def overview(session, user_id: uuid.UUID, organization_id: uuid.UUID) -> d
     if org is None and not workspaces:
         raise service.NotFound("organization")
     statuses = await integrations.workspace_statuses(session, [w.id for w in workspaces])
+    states = await plans.for_workspaces([w.id for w in workspaces])
     rows = []
     for ws in workspaces:
         role = await permissions.workspace_role(session, ws.id)
-        rows.append(await client_row(session, ws, role, statuses.get(ws.id)))
+        rows.append(
+            await client_row(session, ws, role, statuses.get(ws.id), states.get(ws.id, plans.OFF))
+        )
     by_currency: dict[str, dict[str, Any]] = {}
     for r in rows:
         if r["currency"] and not r["mixed_currency"] and r["spend"] is not None:

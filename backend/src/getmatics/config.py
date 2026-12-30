@@ -6,6 +6,7 @@ on Cloud Run they come from Secret Manager, exposed as environment variables.
 
 from __future__ import annotations
 
+from datetime import date
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
@@ -21,6 +22,12 @@ class Environment(StrEnum):
     STAGING = "staging"
     PRODUCTION = "production"
     TEST = "test"
+
+
+def _listed(email: str | None, value: str) -> bool:
+    """Whether the email is in a comma-separated list."""
+    listed = {e.strip().lower() for e in value.split(",") if e.strip()}
+    return bool(email) and email.strip().lower() in listed
 
 
 class Settings(BaseSettings):
@@ -105,15 +112,35 @@ class Settings(BaseSettings):
     meta_graph_base_url: str = "https://graph.facebook.com"
     meta_dialog_base_url: str = "https://www.facebook.com"
 
-    # In-app "Ask a business question" (Gemini API, Google AI Studio key). Empty: the
-    # app answers only from its built-in questions and points to Claude and ChatGPT.
-    # On the free tier Google may use prompts to improve its products; only
+    # getmatics AI insights, the in-app questions (Gemini API, paid Google AI Studio
+    # key). Empty: the app answers only from its built-in questions and points to Claude
+    # and ChatGPT.
+    # Use a paid key (billing on): free-tier terms let Google use prompts to improve its
+    # products, which the privacy page rules out. Only
     # aggregated workspace figures are sent (no customer details).
     gemini_api_key: SecretStr = SecretStr("")
     gemini_model: str = "gemini-3.1-flash-lite"
     gemini_api_base_url: str = "https://generativelanguage.googleapis.com"
-    # Questions sent to Gemini per workspace per day (keeps inside free-tier limits).
+    # Questions sent to Gemini per workspace per day (caps cost).
     ask_daily_limit_per_workspace: int = Field(default=30, ge=0)
+
+    # Paid plans (getmatics.billing, docs/billing.md). Nothing changes for anyone until
+    # BILLING_ACCESS and BILLING_STARTS_ON are both set.
+    # BILLING_ACCESS: "" nobody, "all" everyone (only with a live Stripe key), otherwise a
+    # comma-separated list of sign-in emails whose organizations get plans, for testing.
+    billing_access: str = ""
+    # Plans apply from this day (YYYY-MM-DD), so customers can be told about it before.
+    billing_starts_on: date | None = None
+    # Sign-in emails that always have everything for free (reviewers' sample accounts).
+    billing_exempt: str = ""
+    # Credits (one per in-app question): each week on the Free plan, and for referring
+    # someone who buys a plan.
+    free_credits_per_week: int = Field(default=5, ge=0)
+    referral_credits: int = Field(default=25, ge=0)
+    # sk_test_... (or rk_test_...) while testing, sk_live_... for real payments.
+    stripe_secret_key: SecretStr = SecretStr("")
+    stripe_webhook_secret: SecretStr = SecretStr("")
+    stripe_api_base_url: str = "https://api.stripe.com"
 
     # Fernet key(s) that encrypt Google refresh tokens at rest. Comma-separated: the
     # first one encrypts, all of them decrypt (for key rotation). Generate with:
@@ -128,6 +155,11 @@ class Settings(BaseSettings):
     # Folder with the built Next.js portal (static export), served at "/".
     # A relative path is taken from the backend/ folder. The Docker image sets its own.
     portal_dir: str = "../frontend/out"
+
+    @field_validator("billing_starts_on", mode="before")
+    @classmethod
+    def _blank_date(cls, value: object) -> object:
+        return None if value == "" else value
 
     @field_validator("database_url", mode="before")
     @classmethod
@@ -192,11 +224,38 @@ class Settings(BaseSettings):
         return self.app_base_url.rstrip("/") + "/integrations/google/callback"
 
     def google_web_allowed(self, email: str | None) -> bool:
-        value = self.google_web_access.strip().lower()
-        if value == "all":
-            return True
-        allowed = {e.strip() for e in value.split(",") if e.strip()}
-        return bool(email) and email.strip().lower() in allowed
+        return self.google_web_access.strip().lower() == "all" or _listed(
+            email, self.google_web_access
+        )
+
+    @property
+    def stripe_livemode(self) -> bool:
+        """Whether the Stripe key takes real payments."""
+        return "_live_" in self.stripe_secret_key.get_secret_value()
+
+    @property
+    def stripe_configured(self) -> bool:
+        return bool(
+            self.stripe_secret_key.get_secret_value().strip()
+            and self.stripe_webhook_secret.get_secret_value().strip()
+        )
+
+    @property
+    def billing_active(self) -> bool:
+        """Whether plans apply to anyone at all."""
+        return bool(self.billing_access.strip()) and self.billing_starts_on is not None
+
+    def billing_on_for(self, email: str | None, today: date) -> bool:
+        """Whether plans apply to the organizations this person created. "all" counts only
+        when real payments work, so customers never meet limits or a test checkout."""
+        if self.billing_starts_on is None or today < self.billing_starts_on:
+            return False
+        if self.billing_access.strip().lower() == "all":
+            return self.stripe_livemode and self.stripe_configured
+        return _listed(email, self.billing_access)
+
+    def billing_exempt_for(self, email: str | None) -> bool:
+        return _listed(email, self.billing_exempt)
 
     @property
     def google_ads_missing_settings(self) -> list[str]:

@@ -4,6 +4,8 @@ import { ReactNode, useCallback, useEffect, useState } from "react";
 import { GoogleAdsMark, IconArrowRight, IconBars, IconCampaigns, IconCart, IconChat, IconCheck, IconCursor, IconGlobe, IconLink, IconLock, IconSearch, IconSend, IconSpark, IconTarget, IconTrend, IconUsers } from "@/components/icons";
 import { Chip, Empty, Note, Skeleton } from "@/components/ui";
 import { ErrorState } from "@/components/states";
+import { ProCard } from "@/components/ProGate";
+import { usePlan } from "@/lib/plan";
 import { AiConnection, AiConnections as Connections, api } from "@/lib/api";
 import { ago, fmtDay } from "@/lib/format";
 
@@ -192,6 +194,7 @@ function topics(s: AiSources): Topic[] {
 }
 
 export function AiConnections({ workspaceId, head, sources }: { workspaceId: string; head: ReactNode; sources: AiSources }) {
+  const { full } = usePlan().plan;
   const [data, setData] = useState<Connections | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
@@ -219,6 +222,35 @@ export function AiConnections({ workspaceId, head, sources }: { workspaceId: str
     setTimeout(() => setCopied(false), 2500);
     window.open(`https://chatgpt.com/?q=${encodeURIComponent(q.trim())}`, "_blank", "noopener");
   };
+
+  const revoke = async (c: AiConnection) => {
+    await api.revokeAiConnection(c.id);
+    await load();
+  };
+
+  if (!full) {
+    return (
+      <>
+        {head}
+        <div className="stack">
+          <ProCard title="ChatGPT and Claude are part of Pro">
+            With Pro you can ask ChatGPT or Claude about this workspace. On Free, ask questions in getmatics itself, on the Overview and Insights pages.
+          </ProCard>
+          {connected && (
+            <section className="card" style={{ overflow: "hidden" }}>
+              <div className="card-head">
+                <h2>Connected apps</h2>
+                <span className="xsmall muted">Paused until this workspace is on Pro</span>
+              </div>
+              {active.map((c) => (
+                <ConnectionRow key={c.id} c={c} onRevoke={() => revoke(c)} />
+              ))}
+            </section>
+          )}
+        </div>
+      </>
+    );
+  }
 
   return (
     <>
@@ -333,14 +365,7 @@ export function AiConnections({ workspaceId, head, sources }: { workspaceId: str
                 </Empty>
               )}
               {active.map((c) => (
-                <ConnectionRow
-                  key={c.id}
-                  c={c}
-                  onRevoke={async () => {
-                    await api.revokeAiConnection(c.id);
-                    await load();
-                  }}
-                />
+                <ConnectionRow key={c.id} c={c} onRevoke={() => revoke(c)} />
               ))}
               <div className="card-foot" style={{ justifyContent: "flex-start", gap: 20, flexWrap: "wrap" }}>
                 <span className="row small muted">

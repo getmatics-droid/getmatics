@@ -230,7 +230,7 @@ async def test_ask_endpoint_built_in_then_ai_with_daily_limit(client, monkeypatc
         r = await client.post(url, json=body)
         assert r.json()["source"] == "built_in" and "used up" in r.json()["notes"][0]
         st = (await client.get(url)).json()
-        assert st == {"ai": True, "remaining_today": 0, "deeper": ask.DEEPER}
+        assert st == {"ai": True, "remaining_today": 0, "deeper": ask.DEEPER, "credits": None}
     finally:
         monkeypatch.delenv("GEMINI_API_KEY")
         get_settings.cache_clear()
@@ -267,3 +267,85 @@ def test_picking_one_platform_leaves_the_store_out_of_the_overview():
     s = insights.build(inp)["summaries"]
     assert s["overview"]["status"] == "no_data"
     assert s["overview"]["headline"] == "No Meta Ads activity in this period."
+
+
+async def test_chat_sends_earlier_ai_turns_only(monkeypatch):
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.update(json.loads(request.content))
+        return httpx.Response(
+            200, json={"candidates": [{"content": {"parts": [{"text": "Because of X."}]}}]}
+        )
+
+    turns = [
+        ask.Turn(question="Which campaigns waste money?", answer="Display.", source="ai"),
+        ask.Turn(question="Best products?", answer="Tents, Meta spend $99", source="built_in"),
+        ask.Turn(question="How is Facebook doing?", answer="Not included.", source="ai"),
+    ]
+    kept = ask.history_for_ai(turns)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        await ask.gemini("Why?", {"a": 1}, http=http, chat=True, history=kept)
+    assert [c["role"] for c in seen["contents"]] == ["user", "model", "user"]
+    assert "$99" not in json.dumps(seen) and "Facebook" not in json.dumps(seen["contents"])
+    assert "conversation" in seen["systemInstruction"]["parts"][0]["text"]
+
+
+@pytest.mark.usefixtures("database")
+async def test_chat_page_passes_history_through_the_endpoint(client, monkeypatch):  # noqa: F811
+    ws = await seed_metrics(client)
+    seen = {}
+
+    async def fake(question, data, http=None, chat=False, history=None):
+        seen.update(chat=chat, history=history, page=data["page_open"])
+        return "Follow-up answer."
+
+    monkeypatch.setenv("GEMINI_API_KEY", "k-test")
+    monkeypatch.setattr(ask, "gemini", fake)
+    get_settings.cache_clear()
+    ask._usage.clear()
+    turn = {"question": "Which campaigns waste money?", "answer": "Display.", "source": "ai"}
+    body = {
+        "question": "Why is that?",
+        "page": "chat",
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "account": ["111-000-0011"],
+        "history": [turn],
+    }
+    try:
+        r = await client.post(f"/api/workspaces/{ws}/ask", json=body)
+        assert r.status_code == 200, r.text
+        assert r.json()["answer"] == "Follow-up answer."
+        assert seen["chat"] and seen["page"] == "chat"
+        assert [t.question for t in seen["history"]] == [turn["question"]]
+        r = await client.post(f"/api/workspaces/{ws}/ask", json={**body, "history": [turn] * 7})
+        assert r.status_code == 422
+    finally:
+        monkeypatch.delenv("GEMINI_API_KEY")
+        get_settings.cache_clear()
+        ask._usage.clear()
+
+
+def test_profit_answers_name_what_is_included_and_stay_out_of_the_ai_digest():
+    store = _store(profit=1321.0)
+    store["period"]["totals"]["product_cost"] = 4000.0
+    store["period"]["blended"]["estimated_margin"] = 0.11
+    store["period"]["profit"] = {
+        "status": "ok",
+        "basis": "after product cost, ad spend and shipping; payment fees not included",
+        "lines": [
+            {"key": "product_cost", "amount": -4000.0},
+            {"key": "shipping_income", "amount": 1000.0},
+            {"key": "shipping_cost", "amount": -1600.0},
+        ],
+    }
+    inp = _ads_inp(connected=["google_ads", "product_costs", "shopify"], store=store)
+    out = insights.build(inp)
+    q = next(q for q in out["questions"] if q["id"] == "profit")
+    assert "minus $600.00 for the costs you entered" in q["answer"]
+    assert "payment fees not included" in q["answer"]
+    assert "payment fees not included" in out["summaries"]["sales"]["highlight"]["note"]
+    d = ask.digest(inp, out, "overview")
+    assert d["store"]["profit_basis"] == store["period"]["profit"]["basis"]
+    assert "costs you entered" not in json.dumps(d) and "shipping_cost" not in json.dumps(d)

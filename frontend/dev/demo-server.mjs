@@ -8,7 +8,14 @@
 //   DEMO=ready DEMO_SHOPIFY=1 node dev/demo-server.mjs   # ... plus a connected Shopify store
 //   (DEMO_SHOPIFY=importing: the store's history is still importing)
 //   DEMO=ready DEMO_WEB=1 node dev/demo-server.mjs       # ... plus Google Analytics and Search Console
+//   (DEMO_DROP=1 with DEMO_SHOPIFY and DEMO_WEB: fewer visits and orders in the last 30 days)
 //   DEMO=ready DEMO_META=1 node dev/demo-server.mjs      # ... plus a Meta Ads account
+//   DEMO=ready DEMO_BRAND=1 node dev/demo-server.mjs     # ... plus report branding (logo, color)
+//   DEMO=ready DEMO_FIXES=1 node dev/demo-server.mjs     # ... plus finished fixes with results
+//   DEMO=ready DEMO_SHOPIFY=1 DEMO_COSTS=1 ...           # ... with "Your costs" filled in
+//   (DEMO_COSTS=missing: most products have no cost per item in Shopify)
+//   DEMO=ready DEMO_PLAN=free node dev/demo-server.mjs   # ... on the Free plan, or DEMO_PLAN=pro
+//   (DEMO_ROLE and DEMO=agency work with it: other workspaces then need Pro)
 //   open http://localhost:4000
 //
 // Development only. Nothing here is used by the real app.
@@ -17,7 +24,7 @@ import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
 const ROOT = fileURLToPath(new URL("../out/", import.meta.url));
 const PORT = Number(process.env.PORT ?? 4000);
@@ -66,6 +73,7 @@ const META_CAMPAIGNS = [
 ];
 
 const HISTORY_DAYS = 400;
+const dropped = (daysAgo) => (process.env.DEMO_DROP === "1" && daysAgo <= 30 ? 0.76 : 1);
 const FACTS = []; // { date, account, campaign_id, impressions, clicks, cost, conversions, conversions_value }
 // Meta rows come second, so the Google figures are the same with and without them.
 for (const campaigns of [CAMPAIGNS, META_CAMPAIGNS]) for (let i = HISTORY_DAYS; i >= 1; i--) {
@@ -235,7 +243,7 @@ if (SCENARIO === "agency") {
 function clientRow(id) {
   const ws = state.workspaces[id];
   const d = ws.demo;
-  const base = { id, name: ws.name, role: DEMO_ROLE, objective: d?.objective ?? "not_set", connection: state.conns[id].status, accounts: d ? 1 : 0, currency: d?.currency ?? null, mixed_currency: false, importing: false };
+  const base = { id, name: ws.name, role: DEMO_ROLE, plan: planOf(id), objective: d?.objective ?? "not_set", connection: state.conns[id].status, accounts: d ? 1 : 0, currency: d?.currency ?? null, mixed_currency: false, importing: false };
   if (!d) return { ...base, spend: null, spend_previous: null, period: null, kpi: null, goals: { on_track: 0, at_risk: 0, off_track: 0, unavailable: 0, no_data: 0 }, last_synced_at: null, data_to: null };
   const [key, label, unit, higher, value, reason, target, st] = d.kpi;
   return { ...base, spend: d.spend, spend_previous: d.prev, period: null, kpi: { key, label, unit, higher_is_better: higher, value, reason, target, state: st }, goals: d.goals, last_synced_at: d.synced, data_to: d.data_to };
@@ -249,9 +257,38 @@ const progressOf = (wsId) => {
   return Math.min(100, ((Date.now() - started) / (IMPORT_SECONDS * 1000)) * 100);
 };
 
+// DEMO_PLAN: the first workspace's plan. Without it billing is off, as in the real app.
+const DEMO_PLAN = process.env.DEMO_PLAN;
+const bought = {}; // workspace id -> how often it is paid
+const cancelled = {};
+let weeklyLeft = Number(process.env.DEMO_CREDITS ?? 5);
+let earned = Number(process.env.DEMO_EARNED ?? 0);
+if (DEMO_PLAN === "pro") bought.ws1 = "year";
+function planOf(id) {
+  const name = !DEMO_PLAN ? "off" : bought[id] ? "pro" : id === "ws1" ? "free" : "locked";
+  return { name, full: name === "off" || name === "pro" };
+}
+const demoCredits = () => ({ weekly: 5, weekly_left: weeklyLeft, earned, resets_on: addDays(iso(today), 7 - ((today.getUTCDay() + 6) % 7)) });
+function billingOut(id) {
+  const plan = planOf(id);
+  const end = addDays(iso(today), bought[id] === "year" ? 340 : 21) + "T09:00:00Z";
+  const admin = DEMO_ROLE === "owner" || DEMO_ROLE === "admin";
+  return {
+    plan,
+    credits: DEMO_PLAN ? demoCredits() : null,
+    referral: DEMO_PLAN && DEMO_ROLE === "owner" ? { link: "https://app.getmatics.com/r/k3Vq8LmZx2A", credits_each: 25, joined: 3, paid: 1 } : null,
+    can_manage: admin,
+    can_pay: Boolean(DEMO_PLAN),
+    test_mode: Boolean(DEMO_PLAN) && !process.env.DEMO_LIVE,
+    currency: "USD",
+    prices: { month: 19.99, year: 179.88 },
+    subscription: bought[id] ? { status: process.env.DEMO_PAST_DUE ? "past_due" : "active", interval: bought[id], period_end: end, ends_at: cancelled[id] ? end : null } : null,
+  };
+}
+
 function wsOut(id) {
   const ws = state.workspaces[id];
-  return { ...ws, google_ads_status: state.conns[id].status };
+  return { ...ws, google_ads_status: state.conns[id].status, plan: planOf(id) };
 }
 
 const orgOf = (wsId) => state.orgs.find((o) => o.workspaces.includes(wsId));
@@ -733,10 +770,10 @@ const WEB_DAILY = []; // { date, sessions, engaged, newUsers, totalUsers, keyEve
     const dow = new Date(date + "T00:00:00Z").getUTCDay();
     const weekly = [0.82, 1.04, 1.08, 1.05, 1.02, 0.97, 0.86][dow];
     const growth = 0.8 + 0.28 * ((HISTORY_DAYS - i) / HISTORY_DAYS);
-    const sessions = Math.round(1850 * weekly * growth * (0.88 + r() * 0.24));
+    const sessions = Math.round(1850 * weekly * growth * dropped(i) * (0.88 + r() * 0.24));
     const engaged = Math.round(sessions * (0.56 + r() * 0.08));
     const tx = Math.round(sessions * (0.016 + r() * 0.004));
-    const impressions = Math.round(21000 * weekly * growth * (0.9 + r() * 0.2));
+    const impressions = Math.round(21000 * weekly * growth * dropped(i) * (0.9 + r() * 0.2));
     const clicks = Math.round(impressions * (0.041 + r() * 0.008));
     WEB_DAILY.push({
       date, sessions, engaged, newUsers: Math.round(sessions * 0.64), totalUsers: Math.round(sessions * 0.82),
@@ -821,7 +858,7 @@ function websiteOut(ws, q) {
       connected: on,
       sites: on ? [{
         name: "northwind-outdoor.com", site_url: "sc-domain:northwind-outdoor.com", status: "connected", history_complete: true, imported_from: WEB_DAILY[0].date, last_synced_at: new Date().toISOString(), latest_day_with_data: gscLast,
-        totals: g, previous: gscTot(rows(ps, pe, true)),
+        totals: g, previous: gscTot(rows(ps, end > gscLast && start <= gscLast ? addDays(gscLast, -days) : pe, true)),
         queries: GSC_QUERIES.slice(0, limit).map(gscRow), pages: GSC_PAGES.slice(0, limit).map(gscRow),
         daily: rows(start, end, true).map((d) => ({ day: d.date, clicks: d.clicks, impressions: d.impressions, ctr: r2(d.clicks / d.impressions), position: r2(d.posSum / d.impressions, 1) })),
       }] : [],
@@ -845,6 +882,7 @@ const SHOP_PRODUCTS = [
   ["Headlamp 400", 45, 14, 7],
   ["Packable Rain Shell", 129, 51, 5],
 ];
+if (process.env.DEMO_COSTS === "missing") for (const i of [0, 1, 2, 4]) SHOP_PRODUCTS[i][2] = null;
 const SHOP_DAILY = []; // { date, orders, gross, discounts, refunds, newC, retC, lines: {i: [units, net]} }
 {
   let sd = 11;
@@ -855,7 +893,7 @@ const SHOP_DAILY = []; // { date, orders, gross, discounts, refunds, newC, retC,
     const dow = new Date(date + "T00:00:00Z").getUTCDay();
     const weekly = [0.9, 1.0, 1.04, 1.02, 1.0, 1.08, 0.96][dow];
     const growth = 0.75 + 0.3 * ((HISTORY_DAYS - i) / HISTORY_DAYS);
-    const orders = Math.round(34 * weekly * growth * (0.8 + r() * 0.4));
+    const orders = Math.round(34 * weekly * growth * dropped(i) * (0.8 + r() * 0.4));
     const lines = {};
     let gross = 0;
     for (let o = 0; o < orders; o++) {
@@ -969,17 +1007,52 @@ function spendBetween(ws, start, end) {
   return Math.round(scope(ws, { start, end }).rows(start, end).reduce((a, f) => a + f.cost, 0) * 100) / 100;
 }
 
-function blendedOf(t, spend) {
+// Costs the owner entered (same shape as GET /api/workspaces/{id}/costs).
+const costsState = {};
+if (process.env.DEMO_COSTS === "1")
+  costsState.ws1 = [
+    { currency: "USD", kind: "payment_fee", start_date: null, amount: 0.3, percent: 2.9 },
+    { currency: "USD", kind: "shipping", start_date: null, amount: 7.5, percent: null },
+    { currency: "USD", kind: "shipping", start_date: addDays(iso(today), -20), amount: 8, percent: null },
+    { currency: "USD", kind: "fixed_monthly", start_date: null, amount: 6200, percent: null },
+  ];
+const costsOut = (ws) => ({ items: costsState[ws] ?? [], store_currencies: shopifyOut(ws).stores.length ? ["USD"] : [], can_edit: CAPS.manage.includes(DEMO_ROLE) });
+
+// The real calculation (python -m getmatics.metrics.profit) on the demo figures.
+const profitCache = new Map();
+function profitOf(ws, periods) {
+  const input = JSON.stringify(
+    periods.map(({ start, end, totals, spend }) => ({
+      start, end, net_sales: totals.net_sales, ad_spend: spend, costs: costsState[ws] ?? [],
+      days: SHOP_DAILY.filter((d) => d.date >= start && d.date <= end).map((d) => {
+        const lines = Object.entries(d.lines).map(([i, [units, net]]) => ({ units, net, cost: SHOP_PRODUCTS[i][2] }));
+        const add = (rows, f) => Math.round(rows.reduce((a, l) => a + f(l), 0) * 100) / 100;
+        const costed = lines.filter((l) => l.cost != null);
+        return {
+          date: d.date, orders: d.orders, products: Math.round((d.gross - d.discounts) * 100) / 100, shipping: Math.round(d.orders * 640) / 100,
+          line_net: add(lines, (l) => l.net), costed_net: add(costed, (l) => l.net), known_cost: add(costed, (l) => l.units * l.cost),
+          uncosted_units: add(lines.filter((l) => l.cost == null), (l) => l.units),
+        };
+      }),
+    })),
+  );
+  if (!profitCache.has(input)) {
+    const p = spawnSync("uv", ["run", "--quiet", "python", "-m", "getmatics.metrics.profit"], { cwd: BACKEND, input, encoding: "utf8" });
+    if (p.status !== 0) throw new Error(p.stderr);
+    profitCache.set(input, JSON.parse(p.stdout));
+  }
+  return profitCache.get(input);
+}
+
+function blendedOf(t, spend, profit, margin) {
   const r2 = (v) => (v == null ? null : Math.round(v * 100) / 100);
-  const ok = (t.cost_coverage ?? 0) >= 0.9;
-  const profit = ok ? r2(t.net_sales - t.product_cost - (spend || 0)) : null;
   return {
     ad_spend: spend || null,
     total_roas: spend ? r2(t.net_sales / spend) : null,
     cost_per_new_customer: spend && t.new_customers ? r2(spend / t.new_customers) : null,
     ad_spend_share_of_sales: spend && t.net_sales ? Math.round((spend / t.net_sales) * 10000) / 10000 : null,
     estimated_profit: profit,
-    estimated_margin: profit != null && t.net_sales ? Math.round((profit / t.net_sales) * 10000) / 10000 : null,
+    estimated_margin: margin,
   };
 }
 
@@ -1000,12 +1073,13 @@ function salesOut(ws, q) {
   const end = q.end ?? yesterday;
   const start = q.start ?? addDays(end, -29);
   const days = Math.round((Date.parse(end) - Date.parse(start)) / DAY) + 1;
-  const ps = addDays(start, -days);
-  const pe = addDays(start, -1);
+  const back = (d) => `${Number(d.slice(0, 4)) - 1}${d.slice(4)}`;
+  const ps = q.compare === "year" ? back(start) : addDays(start, -days);
+  const pe = q.compare === "year" ? back(end) : addDays(start, -1);
   const store = shopifyOut(ws).stores[0];
   const base = { period: { start, end }, previous_period: { start: ps, end: pe }, source: "Shopify (orders, refunds and product costs as recorded in the store)", connected: !!store, stores: [], currencies: [], warnings: [] };
   if (!store) return { ...base, warnings: ["No Shopify store is connected to this workspace."] };
-  base.stores = [{ name: store.name, currency: "USD", status: "connected", history_complete: store.history_done, last_synced_at: store.orders_synced_at, customers_count: store.customers_count }];
+  base.stores = [{ name: store.name, shop_domain: store.shop_domain, currency: "USD", status: "connected", history_complete: store.history_done, last_synced_at: store.orders_synced_at, customers_count: store.customers_count }];
   if (!store.history_done) base.warnings.push("The store's order history is still importing; figures may be incomplete.");
   const cur = storeTotals(start, end);
   const prev = storeTotals(ps, pe);
@@ -1025,12 +1099,23 @@ function salesOut(ws, q) {
     ["facebook / paid", 0.05],
     ["pos", 0.03],
   ].map(([source, share]) => ({ source, orders: Math.round(cur.totals.orders * share), sales: Math.round(cur.totals.gross_sales * 0.93 * share * 100) / 100 }));
+  const { periods: [profit, before], not_comparable } = profitOf(ws, [
+    { start, end, totals: cur.totals, spend },
+    { start: ps, end: pe, totals: prev.totals, spend: prevSpend },
+  ]);
+  const earlier = not_comparable ? {} : before;
+  const uncosted = topProducts(cur.lines, 50).filter((p) => !p.cost_known).slice(0, 5);
   base.currencies.push({
     currency: "USD",
     totals: cur.totals,
     previous: prev.totals,
-    blended: blendedOf(cur.totals, spend),
-    previous_blended: blendedOf(prev.totals, prevSpend),
+    blended: blendedOf(cur.totals, spend, profit.estimated_profit, profit.margin),
+    previous_blended: blendedOf(prev.totals, prevSpend, earlier.estimated_profit ?? null, earlier.margin ?? null),
+    profit: {
+      ...profit, not_comparable,
+      previous_estimated_profit: earlier.estimated_profit ?? null, previous_profit_from_orders: earlier.profit_from_orders ?? null,
+      products_without_cost: uncosted.map((p) => ({ product: p.product, net_sales: p.net_sales })),
+    },
     top_products: topProducts(cur.lines, Number(q.products ?? 10)),
     channels,
     daily,
@@ -1051,12 +1136,25 @@ function storeInsightInputs(ws, q, s) {
   const lines = storeTotals(sales.period.start, sales.period.end).lines;
   return {
     currency: "USD",
-    costs_known: (cur.totals.cost_coverage ?? 0) >= 0.9,
-    period: { totals: cur.totals, previous: cur.previous, blended: cur.blended, previous_blended: cur.previous_blended, daily: cur.daily, top_products: cur.top_products, profitable_products: topProducts(lines, 10, "profit") },
+    costs_known: cur.profit.status === "ok",
+    period: { totals: cur.totals, previous: cur.previous, blended: cur.blended, previous_blended: cur.previous_blended, profit: cur.profit, daily: cur.daily, top_products: cur.top_products, profitable_products: topProducts(lines, 10, "profit") },
     last_month: block(lmStart, lmEnd, addDays(lmStart, -1).slice(0, 8) + "01", addDays(lmStart, -1)),
     month_to_date: block(monthStart, yesterday, backMonth(monthStart), backMonth(yesterday)),
     last_7_days: block(addDays(yesterday, -6), yesterday, addDays(yesterday, -13), addDays(yesterday, -7)),
     warnings: sales.warnings,
+  };
+}
+
+function webInsightInputs(ws, period, prev) {
+  const w = websiteOut(ws, { ...period, limit: 8 });
+  const p = w.analytics.properties[0];
+  const g = w.search.sites[0];
+  if (!p) return null;
+  const prevTotals = websiteOut(ws, { ...prev, limit: 8 }).analytics.properties[0].channels;
+  return {
+    properties: 1, sites: 1, not_explained: null,
+    ga: { name: p.name, currency: p.currency, totals: p.totals, previous: p.previous, landing_pages: p.landing_pages, not_comparable: null, channels: p.channels.map((c, i) => ({ name: c.name, sessions: c.sessions, previous_sessions: prevTotals[i].sessions, transactions: c.transactions, revenue: c.revenue })) },
+    gsc: { name: g.name, start: period.start, end: g.latest_day_with_data < period.end ? g.latest_day_with_data : period.end, totals: g.totals, previous: g.previous, queries: g.queries, not_comparable: null },
   };
 }
 
@@ -1068,6 +1166,12 @@ function insightInputs(ws, q) {
   if (store) {
     base.store = store;
     base.connected = [...base.connected, "shopify", ...(store.costs_known ? ["product_costs"] : [])];
+  }
+  const site = webInsightInputs(ws, s.period, s.previous_period);
+  if (site) {
+    base.website = site;
+    base.website_open = true;
+    base.connected = [...base.connected, "google_analytics", "search_console"];
   }
   if (!s.totals) return base;
   const at = (start, end) => scope(ws, { ...q, start, end });
@@ -1104,6 +1208,86 @@ function compareTotals(ws, q, start, end, ps, pe) {
   return Object.fromEntries(KEYS.map((k) => [k, change(cur[k], prevRows.length ? prev[k] : null)]));
 }
 
+// ---------- monthly client report ----------
+
+const DEMO_LOGO =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="260" height="60"><circle cx="30" cy="30" r="22" fill="#0e7c66"/><circle cx="30" cy="30" r="9" fill="#ffd166"/><text x="66" y="38" font-family="Georgia,serif" font-size="24" font-weight="700" fill="#1b2430">Bright Ads Studio</text></svg>');
+const brandingState = process.env.DEMO_BRAND ? { name: "Bright Ads Studio", logo: DEMO_LOGO, color: "#0e7c66", contact: "hello@brightads.example · brightads.example", is_set: true } : { name: null, logo: null, color: null, contact: null, is_set: false };
+const reportNotes = {};
+
+async function clientReport(ws, month) {
+  const yesterday = addDays(iso(today), -1);
+  const start = `${month}-01`;
+  const last = addDays(addDays(start, 31).slice(0, 8) + "01", -1);
+  const complete = last <= yesterday;
+  const end = complete ? last : yesterday;
+  const pLast = addDays(start, -1);
+  const pStart = pLast.slice(0, 8) + "01";
+  const days = Math.round((Date.parse(end) - Date.parse(start)) / DAY);
+  const pEnd = complete || addDays(pStart, days) > pLast ? pLast : addDays(pStart, days);
+  const fig = (a, b) => ({ value: a ?? null, previous: b ?? null, change_pct: a != null && b ? Math.round(((a - b) / Math.abs(b)) * 1000) / 10 : null });
+  const figs = (a, b, keys) => Object.fromEntries(keys.map((k) => [k, fig(a[k], b?.[k])]));
+  const names = { google_ads: "Google Ads", meta_ads: "Meta Ads" };
+
+  const cur = salesOut(ws, { start, end, products: "5" }).currencies[0];
+  const prev = salesOut(ws, { start: pStart, end: pEnd }).currencies[0];
+  const sales = cur
+    ? [{
+        currency: "USD",
+        figures: { ...figs(cur.totals, prev.totals, ["net_sales", "orders", "average_order_value", "new_customers", "returning_customers", "refunds"]), ...figs(cur.blended, prev.blended, ["ad_spend", "total_roas", "cost_per_new_customer"]) },
+        daily: cur.daily,
+        products: cur.top_products.map((p) => ({ name: p.product, units: p.units, orders: p.orders, net_sales: p.net_sales })),
+      }]
+    : [];
+
+  const all = ["cost", "impressions", "clicks", "ctr", "avg_cpc", "conversions", "conversion_rate", "cost_per_conversion", "conversions_value", "roas"];
+  const totals = (platform, keys) => {
+    const at = (a, b) => derive(sum(scope(ws, { start: a, end: b, platform }).rows(a, b)));
+    return figs(at(start, end), at(pStart, pEnd), keys);
+  };
+  const sc = scope(ws, { start, end });
+  const platforms = [...new Set(sc.accounts.map((a) => a.platform ?? "google_ads"))];
+  const rows = sc.rows(start, end);
+  const byDay = {};
+  for (const f of rows) {
+    const d = (byDay[f.date] ??= { date: f.date, cost: 0, clicks: 0, conversions: 0 });
+    for (const k of ["cost", "clicks", "conversions"]) d[k] += f[k];
+  }
+  const ranked = rank(sc, "campaigns", { limit: "5" });
+  const ads = rows.length
+    ? {
+        currency: "USD",
+        totals: totals(undefined, platforms.length === 1 ? all : ["cost", "impressions", "clicks", "ctr", "avg_cpc"]),
+        platforms: platforms.map((p) => ({ platform: p, name: names[p], currency: "USD", figures: totals(p, all) })),
+        daily: Object.values(byDay),
+        campaigns: ranked.results.map((c) => ({ name: c.campaign, platform: names[c.platform ?? "google_ads"], currency: "USD", cost: c.cost, conversions: c.conversions, cost_per_conversion: c.cost_per_conversion, conversions_value: c.conversions_value, roas: c.roas })),
+        campaign_count: ranked.total_rows,
+      }
+    : null;
+
+  const web = websiteOut(ws, { start, end, limit: "5" });
+  const webPrev = websiteOut(ws, { start: pStart, end: pEnd, limit: "1" });
+  const website = web.analytics.properties.length
+    ? {
+        analytics: web.analytics.properties.map((g) => ({ name: g.name, figures: figs(g.totals, webPrev.analytics.properties[0].totals, ["sessions", "new_users", "engagement_rate", "key_events"]), channels: g.channels.slice(0, 5).map((c) => ({ name: c.name, sessions: c.sessions })) })),
+        search: web.search.sites.map((g) => ({ name: g.name, figures: figs(g.totals, webPrev.search.sites[0].totals, ["clicks", "impressions", "ctr", "position"]), queries: g.queries.map((x) => ({ name: x.name, clicks: x.clicks, position: x.position })) })),
+      }
+    : null;
+
+  const against = new Date(pStart + "T00:00:00Z").toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
+  const highlights = await runInsights({ report: { sales, ads, website }, against: complete ? against : `the same days of ${against}` }, "getmatics.metrics.client_report");
+  const checks = [...(complete ? [] : ["This month is still running. The report covers it up to yesterday."]), ...(end >= addDays(iso(today), -13) ? ["Conversions from the last 14 days may still go up as Google records late conversions."] : [])];
+  return {
+    workspace: { id: ws, name: state.workspaces[ws].name, organization_id: orgOf(ws).id },
+    month, period: { start, end }, previous_period: { start: pStart, end: pEnd }, complete,
+    branding: { ...brandingState, default_name: orgOf(ws).name },
+    notes: reportNotes[`${ws}|${month}`] ?? { summary: null, next_steps: null, updated_at: null },
+    can_edit: CAPS.manage.includes(DEMO_ROLE), can_brand: DEMO_ROLE === "owner" || DEMO_ROLE === "admin",
+    sales, ads, website, highlights, checks,
+  };
+}
+
 function runInsights(inputs, module = "getmatics.metrics.insights") {
   return new Promise((resolve, reject) => {
     const p = spawn("uv", ["run", "--quiet", "python", "-m", module], { cwd: BACKEND });
@@ -1116,6 +1300,50 @@ function runInsights(inputs, module = "getmatics.metrics.insights") {
     p.stdin.end(JSON.stringify(inputs));
   });
 }
+
+// Fix this week: the real rules (python -m getmatics.metrics.fixes) on the demo figures.
+// DEMO_FIXES=1 starts with four fixes already done, one per kind of result.
+const fixActs = {};
+function fixInputs(ws, q) {
+  const yesterday = addDays(iso(today), -1);
+  const iq = { ...q, start: addDays(yesterday, -27), end: yesterday };
+  const sc = scope(ws, iq);
+  const base = insightInputs(ws, iq);
+  if (!base.totals) return base;
+  const zero = (level, id) => rank(sc, level, { limit: "200" }).results.filter((r) => r.conversions === 0 && r.cost > 0 && (r.status ?? "ENABLED") === "ENABLED").map((r) => ({ ...r, ...id(r) }));
+  const group = (r) => ({ ad_group_ids: [r.campaign_id * 10 + (r.ad_group.endsWith("Broad") ? 1 : 0)] });
+  const products = new Map();
+  for (const r of zero("products", () => ({})).filter((r) => r.campaign_id !== 104)) {
+    const k = `${r.account}|${r.product_title}`;
+    const p = products.get(k) ?? { account: r.account, product_item_id: r.product_title, product_title: r.product_title, cost: 0, clicks: 0 };
+    products.set(k, { ...p, cost: p.cost + r.cost, clicks: p.clicks + r.clicks });
+  }
+  return {
+    ...base,
+    account_platforms: Object.fromEntries(sc.accounts.map((a) => [a.customer_id, a.platform])),
+    account_names: Object.fromEntries(sc.accounts.map((a) => [a.customer_id, a.name])),
+    account_daily: [],
+    zero_terms: zero("search_terms", group),
+    zero_keywords: zero("keywords", (r) => ({ ad_group_id: group(r).ad_group_ids[0] })),
+    zero_products: [...products.values()],
+  };
+}
+const demoFix = (days, kind, title, amount, bar, before, after) => ({
+  id: `demo-${kind}`, status: "done", acted_on: addDays(iso(today), -days), measured: [before && { days: 28, conversions: 0, value: 0, ...before }, after && { conversions: 0, value: 0, ...after }],
+  snapshot: { kind, title, amount, amount_note: "", currency: "USD", bar, tokens: [`demo-${kind}`] },
+});
+if (process.env.DEMO_FIXES === "1")
+  fixActs.ws1 = [
+    demoFix(5, "keywords", "Pause the keyword “trail shoes”", 240, {}, { cost: 240 }, { days: 4, cost: 0 }),
+    demoFix(15, "search_terms", "Block the search “free hiking maps”", 212, {}, { cost: 212 }, { days: 14, cost: 3 }),
+    demoFix(29, "campaign_low", "Rein in “Shopping – Tents”", 1140, { efficiency: 1.6, value: true }, { cost: 4200, conversions: 60, value: 5040 }, { days: 28, cost: 3900, conversions: 66, value: 5850 }),
+    demoFix(23, "products", "Check price and stock on Camp Mug", 131, {}, { cost: 131 }, { days: 22, cost: 99 }),
+  ];
+const fixesOut = async (ws, q) => {
+  const acts = fixActs[ws] ?? [];
+  const out = await runInsights({ inputs: fixInputs(ws, q), acts, measured: Object.fromEntries(acts.map((a) => [a.id, a.measured])) }, "getmatics.metrics.fixes");
+  return { ...out, can_edit: CAPS.manage.includes(DEMO_ROLE) };
+};
 
 // AI connections (one ChatGPT connection, used an hour ago).
 let aiConnections = [
@@ -1168,6 +1396,10 @@ async function api(req, res, url) {
     if (b.account_type) org.account_type = b.account_type;
     if (b.onboarding_complete) org.onboarding_complete = true;
     return json(res, { ...org, workspaces: org.workspaces.map(wsOut) });
+  }
+  if ((m = p.match(/^\/api\/organizations\/([^/]+)\/report-branding$/))) {
+    if (req.method === "PUT") Object.assign(brandingState, await body(req), { is_set: true });
+    return json(res, { ...brandingState, default_name: state.orgs.find((o) => o.id === m[1]).name });
   }
   if ((m = p.match(/^\/api\/organizations\/([^/]+)\/overview$/))) {
     const org = state.orgs.find((o) => o.id === m[1]);
@@ -1260,6 +1492,28 @@ async function api(req, res, url) {
     for (const w of siblings(ws)) for (const a of state.conns[w].accounts) if (a.customer_id === keep[1]) a.selected = false;
     return json(res, connOut(ws));
   }
+  if (rest === "/billing" || rest === "/billing/refresh") return json(res, billingOut(ws));
+  if (rest === "/billing/checkout") {
+    // Stripe's own page is skipped: straight back as if the test card had been paid.
+    bought[ws] = (await body(req)).interval;
+    return json(res, { url: `/app/workspace/?id=${ws}&tab=settings&section=billing&checkout=cs_test_demo` });
+  }
+  if (rest === "/billing/portal") {
+    const { action } = await body(req);
+    if (action === "month" || action === "year") bought[ws] = action;
+    if (action === "cancel") cancelled[ws] = true;
+    if (action === "manage") delete cancelled[ws];
+    return json(res, { url: `/app/workspace/?id=${ws}&tab=settings&section=billing&billing=updated` });
+  }
+  // What the real API refuses for a plan (billing/plans.py), so a page that asks shows it.
+  const plan = planOf(ws);
+  if (!plan.full) {
+    const figures = /^\/(metrics|sales|website|fixes|ask|insights|store|web-summary)/.test(rest);
+    const refuse = (detail) => (console.log("402", rest, url.search), json(res, { detail }, 402));
+    if (plan.name === "locked" && figures) return refuse("This workspace needs the Pro plan. Its data is kept. See Settings > Billing & Plan.");
+    if (q.start && q.start < addDays(iso(today), -31)) return refuse("The Free plan shows the last 30 days. Older data is part of the Pro plan.");
+    if (/^\/(fixes|client-report|reports\/)/.test(rest)) return refuse("This is part of the Pro plan.");
+  }
   if (rest === "/google-ads") return json(res, connOut(ws));
   if (rest === "/connections/check") {
     const changed = LOST.length > 0 && !state.lostSeen?.[ws];
@@ -1297,12 +1551,30 @@ async function api(req, res, url) {
     state.imports[ws] ??= Date.now();
     return json(res, connOut(ws));
   }
+  if (rest === "/fixes" && req.method === "POST") {
+    const b = await body(req);
+    const c = (await runInsights({ candidates: true, inputs: fixInputs(ws, q) }, "getmatics.metrics.fixes")).find((x) => x.key === b.key);
+    if (!c) return json(res, { detail: "The list has changed. Reload the page and try again." }, 409);
+    (fixActs[ws] ??= []).unshift({ id: `f${Date.now()}`, status: b.action, acted_on: iso(today), snapshot: c, measured: [{ days: 28, cost: c.amount ?? 0, conversions: 0, value: 0 }, { days: 0, cost: 0, conversions: 0, value: 0 }] });
+    return json(res, await fixesOut(ws, q));
+  }
+  if (rest === "/fixes") return json(res, await fixesOut(ws, q));
+  if ((m = rest.match(/^\/fixes\/([^/]+)$/))) {
+    fixActs[ws] = (fixActs[ws] ?? []).filter((a) => a.id !== m[1]);
+    return json(res, await fixesOut(ws, q));
+  }
   if (rest === "/targets" && req.method === "PUT") {
     const b = await body(req);
     if (["target_cpa", "monthly_budget", "target_cpl", "monthly_conversion_value", "monthly_revenue", "target_cpc"].some((k) => b[k] != null) && !b.currency) return json(res, { detail: "Give the currency of your money targets" }, 422);
     targetsState[ws] = { ...NO_TARGETS, ...b, updated_at: new Date().toISOString() };
     return json(res, targetsOut(ws));
   }
+  if (rest === "/costs" && req.method === "PUT") {
+    const b = await body(req);
+    costsState[ws] = [...(costsState[ws] ?? []).filter((c) => c.currency !== b.currency), ...b.items.map((i) => ({ ...i, currency: b.currency }))];
+    return json(res, costsOut(ws));
+  }
+  if (rest === "/costs") return json(res, costsOut(ws));
   if (rest === "/targets") return json(res, targetsOut(ws));
   if (rest === "/goals/progress") return json(res, goalProgressOut(ws));
   if (rest === "/conversion-outcomes" && req.method === "PUT") {
@@ -1339,6 +1611,15 @@ async function api(req, res, url) {
     res.writeHead(200, { "Content-Type": "text/csv", "Content-Disposition": "attachment; filename=demo.csv" });
     return res.end("date,campaign,cost\n");
   }
+  if (rest === "/client-report") {
+    if (!CAPS.export.includes(DEMO_ROLE)) return json(res, { detail: "Your role cannot create client reports" }, 403);
+    return json(res, await clientReport(ws, q.month));
+  }
+  if (rest === "/client-report/notes") {
+    const b = await body(req);
+    const clean = (v) => (v ?? "").trim() || null;
+    return json(res, (reportNotes[`${ws}|${b.month}`] = { summary: clean(b.summary), next_steps: clean(b.next_steps), updated_at: new Date().toISOString() }));
+  }
   const sc = scope(ws, q);
   if (rest === "/metrics/summary") return json(res, summary(sc));
   if (rest === "/metrics/trend") return json(res, trend(sc, q.granularity ?? "day", q.level ?? "campaign", q.split === "campaign"));
@@ -1351,12 +1632,15 @@ async function api(req, res, url) {
   }
   // In-app questions: the real matcher (and Gemini, when GEMINI_API_KEY is set in the
   // environment) on the same demo figures.
-  if (rest === "/ask" && req.method === "GET") return json(res, { ai: Boolean(process.env.GEMINI_API_KEY), remaining_today: process.env.GEMINI_API_KEY ? 30 : null, deeper: "" });
+  if (rest === "/ask" && req.method === "GET") return json(res, { ai: Boolean(process.env.GEMINI_API_KEY), remaining_today: process.env.GEMINI_API_KEY ? 30 : null, deeper: "", credits: planOf(ws).full ? null : demoCredits() });
   if (rest === "/ask" && req.method === "POST") {
     const b = await body(req);
     const iq = { ...q, start: b.start, end: b.end, account: b.account?.[0] };
     try {
-      return json(res, await runInsights({ inputs: insightInputs(ws, iq), question: b.question, page: b.page }, "getmatics.ask"));
+      if (!plan.full && weeklyLeft + earned === 0) return json(res, { detail: "You have used your credits for this week. Pro includes more questions every day." }, 402);
+      const out = await runInsights({ inputs: insightInputs(ws, iq), question: b.question, page: b.page, history: b.history }, "getmatics.ask");
+      if (!plan.full && out.source !== "none") weeklyLeft ? weeklyLeft-- : earned--;
+      return json(res, { ...out, credits: plan.full ? null : demoCredits() });
     } catch (err) {
       return json(res, { detail: `Questions need the backend's Python environment: ${err.message}` }, 501);
     }
@@ -1364,6 +1648,15 @@ async function api(req, res, url) {
   if (rest === "/metrics/insights") {
     try {
       const out = await runInsights(insightInputs(ws, q));
+      if (!plan.full) {
+        // Same as insights.basic() in the backend: the three most urgent findings.
+        const rank = ["critical", "warning", "opportunity", "info", "good"];
+        const found = ["alerts", "recommendations"].flatMap((k) => out[k].filter((r) => r.severity !== "none").map((r) => [k, r]));
+        const kept = [...found].sort((a, b) => rank.indexOf(a[1].severity) - rank.indexOf(b[1].severity)).slice(0, 3);
+        for (const k of ["alerts", "recommendations"]) out[k] = kept.filter((x) => x[0] === k).map((x) => x[1]);
+        out.limited = { shown: kept.length, hidden: found.length - kept.length, questions: out.questions.filter((x) => x.status !== "unavailable").length };
+        out.questions = [];
+      }
       const e = envelope(sc, [], null);
       return json(res, { ...out, platform: q.platform ?? null, accounts: e.accounts, data_quality: e.data_quality, warnings: [] });
     } catch (err) {
