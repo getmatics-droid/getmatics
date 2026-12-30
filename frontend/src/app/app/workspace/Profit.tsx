@@ -12,7 +12,7 @@ import { api, ProfitLineKey, StoreProfit, StoreSales, StoreSalesCurrency } from 
 import { fmtDay, fmtRange, money, pct } from "@/lib/format";
 import { handleError } from "@/lib/session";
 import { workspaceHref } from "@/components/AppShell";
-import { IconAlert, IconExternal, IconInfo, IconWallet } from "@/components/icons";
+import { IconAlert, IconExternal, IconInfo } from "@/components/icons";
 import { Chip, Note } from "@/components/ui";
 import { countChange, DeltaPill } from "@/components/viz";
 import type { MetricDef } from "@/lib/metrics";
@@ -72,7 +72,6 @@ export function ProfitPanel({
 function Head({ children }: { children?: ReactNode }) {
   return (
     <div className="profit-head">
-      <IconWallet size={18} />
       <h2>Estimated profit</h2>
       {children}
     </div>
@@ -90,14 +89,31 @@ function Worked({ workspaceId, data, cur, canEdit }: { workspaceId: string; data
   const partial = (["shipping", "payment_fees", "fixed_costs"] as const).filter((k) => p.included[k]?.status === "partial");
   const shares = p.product_cost_shares;
   const uncovered = shares ? 1 - shares.shopify - shares.average_margin : 0;
+  const netSales = p.lines.find((l) => l.key === "net_sales")?.amount ?? 0;
+  // Each line starts where the one before it ended, so the bars walk from sales down to profit.
+  const spans = new Map<ProfitLineKey, [number, number]>();
+  let at = 0;
+  for (const l of [...before, ...(fixed ? [fixed] : [])]) {
+    spans.set(l.key, [at, at + l.amount]);
+    at += l.amount;
+  }
+  const points = [0, profit, ...[...spans.values()].flat()];
+  const low = Math.min(...points);
+  const width = Math.max(...points) - low || 1;
+  const bar = ([from, to]: [number, number], kind: string) => (
+    <dd className="profit-bar" aria-hidden="true">
+      <i className={`bar-${kind}`} style={{ left: `${((Math.min(from, to) - low) / width) * 100}%`, width: `${(Math.abs(to - from) / width) * 100}%` }} />
+    </dd>
+  );
   const row = (l: { key: ProfitLineKey; amount: number }) => (
     <div key={l.key} className="profit-line">
       <dt>{LINE_LABEL[l.key]}</dt>
+      {bar(spans.get(l.key)!, l.amount < 0 ? "cost" : "income")}
       <dd>{money(l.amount, c)}</dd>
     </div>
   );
   return (
-    <div className="profit-grid">
+    <div className="profit-grid worked">
       <div className="profit-main">
         <Head>{p.rough && <Chip tone="warn">Rough estimate</Chip>}</Head>
         <span className="small muted">
@@ -115,15 +131,7 @@ function Worked({ workspaceId, data, cur, canEdit }: { workspaceId: string; data
             </>
           )}
         </div>
-        {hasFixed && (
-          <div className="profit-second">
-            <span>
-              <strong>Profit from orders</strong>
-              <span className="small muted">Before fixed costs: what your products and ads make</span>
-            </span>
-            <strong className="tabular">{money(p.profit_from_orders, c)}</strong>
-          </div>
-        )}
+        {netSales > 0 && <p className="small muted">{pct(profit / netSales, 0)} of net sales</p>}
         {p.rough && shares && (
           <p className="small muted">
             {pct(shares.average_margin, 0)} of product sales have no cost in Shopify, so your average margin is used for them.
@@ -137,13 +145,15 @@ function Worked({ workspaceId, data, cur, canEdit }: { workspaceId: string; data
           {before.map(row)}
           {hasFixed && (
             <div className="profit-line sum">
-              <dt>Profit from orders</dt>
+              <dt title="Before fixed costs: what your products and ads make">Profit from orders</dt>
+              {bar([0, p.profit_from_orders ?? 0], "sum")}
               <dd>{money(p.profit_from_orders, c)}</dd>
             </div>
           )}
           {fixed && row(fixed)}
           <div className="profit-line sum total">
             <dt>Estimated profit</dt>
+            {bar([0, profit], profit < 0 ? "loss" : "profit")}
             <dd>{money(profit, c)}</dd>
           </div>
         </dl>

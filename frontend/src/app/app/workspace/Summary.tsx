@@ -16,7 +16,7 @@
 
 import Link from "next/link";
 import { FormEvent, useEffect, useId, useRef, useState } from "react";
-import { AdPlatform, api, AskAnswer, Credits, Insights, PageSummary, PLATFORM_LABEL, SummaryPage } from "@/lib/api";
+import { AdPlatform, api, AskAnswer, Credits, Insights, PLATFORM_LABEL, SummaryPage } from "@/lib/api";
 import { fmtDay } from "@/lib/format";
 import { handleError } from "@/lib/session";
 import { IconArrowRight, IconClose, IconExternal, IconInfo, IconSend, IconSpark } from "@/components/icons";
@@ -25,8 +25,6 @@ import { workspaceHref } from "@/components/AppShell";
 import type { Tab } from "@/lib/modules";
 import { useInsights } from "./Insights";
 import { usePlan } from "@/lib/plan";
-
-const PAGE_LABEL: Record<SummaryPage, string> = { overview: "Overview", advertising: "Advertising", sales: "Sales", website: "Website" };
 
 const EXAMPLES: Record<SummaryPage, string[]> = {
   overview: ["What needs my attention this week?", "How did this month compare with last month?"],
@@ -43,6 +41,7 @@ export function IntelligenceSummary({
   account = "",
   platform = "",
   insights,
+  profitShown = false,
 }: {
   workspaceId: string;
   page: SummaryPage;
@@ -51,11 +50,16 @@ export function IntelligenceSummary({
   /** "" all ad platforms, or "google_ads" / "meta_ads". */
   platform?: string;
   insights?: Insights | null;
+  /** The page already shows profit right above: do not repeat it. */
+  profitShown?: boolean;
 }) {
   const own = useInsights(workspaceId, range, account, 0, insights !== undefined, platform);
   const data = insights !== undefined ? insights : own.data;
   // While another platform's figures load, never show the last ones under its name.
   const s = (data && (data.platform ?? "") === platform && data.summaries?.[page]) || null;
+  // Only a problem figure is coloured: a healthy profit is not a warning because sales dipped.
+  const highlight = s?.highlight && !(profitShown && s.highlight.label === "Estimated profit") ? s.highlight : null;
+  const highlightTone = !highlight ? "neutral" : highlight.label === "Spend at issue" ? (highlight.tone ?? s?.tone) : /^[-−]/.test(highlight.value) ? "bad" : "neutral";
   // Offered only when the store and Google Analytics can answer it.
   const why = page !== "advertising" && data?.questions?.find((q) => q.id === "sales_change_reason" && q.answer);
   const [asking, setAsking] = useState(false);
@@ -66,14 +70,11 @@ export function IntelligenceSummary({
       <div className="intel-grid">
         <div className="intel-main">
           <div className="intel-head">
-            <span className="intel-icon" aria-hidden="true">
-              <IconSpark size={18} />
-            </span>
             <h2 id={`intel-${page}`}>Intelligence summary</h2>
-          </div>
-          <div className="intel-kicker">
-            {PAGE_LABEL[page]} · {platform && `${PLATFORM_LABEL[platform as AdPlatform]} · `}
-            {rangeLabel(range)}
+            <span className="small muted">
+              {platform && `${PLATFORM_LABEL[platform as AdPlatform]} · `}
+              {rangeLabel(range)}
+            </span>
           </div>
           {!s ? (
             <div className="intel-skeleton" aria-busy="true" aria-label="Loading the summary">
@@ -98,13 +99,13 @@ export function IntelligenceSummary({
             </>
           )}
         </div>
-        {s && (s.highlight || s.rows.length > 0) && (
+        {s && (highlight || s.rows.length > 0) && (
           <div className="intel-side">
-            {s.highlight && (
-              <div className={`intel-highlight tone-${s.highlight.tone ?? s.tone}`}>
-                <span className="intel-highlight-label">{s.highlight.label}</span>
-                <span className="intel-highlight-value tabular">{s.highlight.value}</span>
-                <span className="intel-highlight-note">{s.highlight.note}</span>
+            {highlight && (
+              <div className={`intel-highlight tone-${highlightTone}`}>
+                <span className="intel-highlight-label">{highlight.label}</span>
+                <span className="intel-highlight-value tabular">{highlight.value}</span>
+                <span className="intel-highlight-note">{highlight.note}</span>
               </div>
             )}
             {s.rows.length > 0 && (
@@ -125,15 +126,11 @@ export function IntelligenceSummary({
       {asking ? (
         <AskPanel workspaceId={workspaceId} page={page} range={range} account={account} suggest={why ? why.question : undefined} onClose={() => setAsking(false)} />
       ) : (
-        <div className="intel-ask">
-          <span className="intel-ask-label">
-            <strong>getmatics AI insights</strong>
-            <span className="small muted">Ask a business question</span>
-          </span>
-          <button className="btn btn-primary btn-sm" onClick={() => setAsking(true)}>
-            Try it
-          </button>
-        </div>
+        <button type="button" className="intel-ask" onClick={() => setAsking(true)}>
+          <IconSpark size={16} />
+          <span className="grow">Ask a business question</span>
+          <span className="small muted hide-sm">getmatics AI insights</span>
+        </button>
       )}
     </section>
   );

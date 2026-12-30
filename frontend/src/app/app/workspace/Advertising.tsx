@@ -21,7 +21,7 @@ import { colorMap, METRIC_COLOR, OTHER } from "@/lib/palette";
 import { bucketLabel, bucketTooltip, Compare, COMPARE_LABEL, comparisonRange, granularityFor, seriesOf } from "@/lib/periods";
 import { handleError } from "@/lib/session";
 import { ChartCard, ColumnChart, countChange, CsvTable, Donut, downloadCsv, HBars, Legend, LineChart, Slice, Spark, StatCard, useToggleSet } from "@/components/viz";
-import { IconAlert, IconBan, IconCalendar, IconBars, IconCampaigns, IconCheckCircle, IconChevronDown, IconColumns, IconDownload, IconLayers, IconMoney, IconSearch, IconTarget, IconWallet } from "@/components/icons";
+import { IconAlert, IconCalendar, IconCampaigns, IconChevronDown, IconColumns, IconDownload, IconSearch } from "@/components/icons";
 import { Range } from "@/components/RangePicker";
 import { usePlan } from "@/lib/plan";
 import { Note } from "@/components/ui";
@@ -280,11 +280,9 @@ export function Advertising({
 
   // ---------- cards ----------
   const noCompare = full ? undefined : <span>in this period</span>;
-  const money = (k: MetricKey, i: number, hero = false, labelText?: string, icon?: ReactNode) => (
+  const money = (k: MetricKey, i: number, labelText?: string) => (
     <StatCard
       key={`${k}${i}`}
-      hero={hero}
-      icon={icon ?? (k === "cost" ? <IconWallet /> : k === "conversions_value" ? <IconMoney /> : k === "conversions" ? <IconTarget /> : <IconBars />)}
       label={labelText ?? (k === "cost" ? "Ad spend" : k === "conversions_value" ? "Conversion value" : METRICS[k].label)}
       value={METRICS[k].fmt(T[k], currency)}
       change={chg(T[k], P[k])}
@@ -296,13 +294,12 @@ export function Advertising({
       tip={METRICS[k].tip}
     />
   );
-  const countCard = (labelText: string, cur: number, prevN: number | null | undefined, icon: ReactNode, hero = false, color = "var(--c-growth)") => (
-    <StatCard key={labelText} hero={hero} icon={icon} label={labelText} value={cur.toLocaleString()} change={countChange(cur, prevN)} def={{ ...METRICS.clicks, direction: "neutral", count: true, fmt: (v) => String(v ?? "—") }} currency={null} color={color} compareLabel={compareLabel} sub={noCompare} tip={`${labelText} with impressions or spend in the period.`} />
+  const countCard = (labelText: string, cur: number, prevN: number | null | undefined, color = "var(--c-growth)") => (
+    <StatCard key={labelText} label={labelText} value={cur.toLocaleString()} change={countChange(cur, prevN)} def={{ ...METRICS.clicks, direction: "neutral", count: true, fmt: (v) => String(v ?? "—") }} currency={null} color={color} compareLabel={compareLabel} sub={noCompare} tip={`${labelText} with impressions or spend in the period.`} />
   );
   const nonConverting = (
     <StatCard
       key="nc"
-      icon={<IconBan />}
       label="Spend without conversions"
       value={ncCost === null ? "—" : METRICS.cost.fmt(ncCost, currency)}
       color="var(--c-decline)"
@@ -312,15 +309,15 @@ export function Advertising({
     />
   );
   let cards: ReactNode[];
-  if (level === "campaigns") cards = [money("cost", 0, true), money("conversions_value", 1), money("conversions", 2), money("roas", 3)];
+  if (level === "campaigns") cards = [money("cost", 0), money("conversions_value", 1), money("conversions", 2), money("roas", 3)];
   else if (level === "keywords" || level === "search_terms")
     cards = [
-      countCard(`Total ${def.plural}`, total, prev?.total_rows ?? null, <IconSearch />, true),
-      countCard(`Converting ${def.plural}`, facets?.converting ?? 0, prevFacets?.converting ?? null, <IconCheckCircle />, false, "var(--c-growth)"),
+      countCard(`Total ${def.plural}`, total, prev?.total_rows ?? null),
+      countCard(`Converting ${def.plural}`, facets?.converting ?? 0, prevFacets?.converting ?? null),
       nonConverting,
-      level === "keywords" ? money("avg_cpc", 3, false, "Avg. cost per click") : money("cost_per_conversion", 3, false, "Cost / conversion"),
+      level === "keywords" ? money("avg_cpc", 3, "Avg. cost per click") : money("cost_per_conversion", 3, "Cost / conversion"),
     ];
-  else cards = [countCard(`Total ${def.plural}`, total, prev?.total_rows ?? null, <IconLayers />, true), money("conversions", 1), money("cost", 2), money("roas", 3)];
+  else cards = [countCard(`Total ${def.plural}`, total, prev?.total_rows ?? null), money("conversions", 1), money("cost", 2), money("roas", 3)];
 
   // ---------- charts ----------
   const trendRows = page.trend.results as Record<string, unknown>[];

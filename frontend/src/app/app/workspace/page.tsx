@@ -1,6 +1,7 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { ReactNode, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AdConnection, api, GoogleAdsConnection, ShopifyConnection, SyncStatus, WebSources, Workspace } from "@/lib/api";
 import { ago } from "@/lib/format";
@@ -298,21 +299,15 @@ function WorkspacePage() {
   const toolbar = usesRange ? (
     <>
       {tab === "sales" && shop && shop.stores.length > 0 && (
-        <span className="pill-btn pill-static" title="Shopify orders refresh every 30 minutes">
+        <span className="source-status" title="Shopify orders refresh every 30 minutes">
           <span className={`live-dot ${shop.stores.some((s) => s.status !== "connected") ? "stale" : ""}`} />
           {storeBusy ? "Importing" : `Updated ${ago(shop.stores.map((s) => s.orders_synced_at).filter(Boolean).sort().reverse()[0] ?? null)}`}
         </span>
       )}
       {tab === "website" && web && web.sources.length > 0 && (
-        <span className="pill-btn pill-static" title="Google Analytics and Search Console refresh every 6 hours">
+        <span className="source-status" title="Google Analytics and Search Console refresh every 6 hours">
           <span className={`live-dot ${web.sources.some((s) => s.status !== "connected") ? "stale" : ""}`} />
           {webBusy ? "Importing" : `Updated ${ago(web.sources.map((s) => s.synced_at).filter(Boolean).sort().reverse()[0] ?? null)}`}
-        </span>
-      )}
-      {tab !== "sales" && tab !== "website" && (importing || !(tab === "dashboard" || tab === "campaigns" || tab === "reports" || tab === "insights") || conn.status === "not_connected") && (
-        <span className="pill-btn pill-static" title={lastSync ? `Last import ${new Date(lastSync).toLocaleString()}` : "Not imported yet"}>
-          <span className={`live-dot ${needsAttention ? "stale" : importing ? "" : lastSync ? "" : "off"}`} />
-          {importing ? "Importing" : `Updated ${ago(lastSync)}`}
         </span>
       )}
       {platforms.size > 1 && (tab === "dashboard" || tab === "campaigns") && (
@@ -341,39 +336,38 @@ function WorkspacePage() {
   const advLevel = ADV_LEVELS.find((l) => l.id === level)!;
   const sh = tab === "settings" ? settingsHead : null;
   const title = sh ? sh.title : tab === "campaigns" ? (platform === "meta_ads" && level === "ad_groups" ? "Ad sets" : advLevel.label) : TABS.find((t) => t.id === tab)!.label;
+  // The pages with figures have a one-line header: their controls say what they show.
   const SUBTITLE: Partial<Record<Tab, string>> = {
-    dashboard: hasStore ? "Your profit, what to fix first, and how your ads are doing." : "Your advertising performance at a glance.",
-    chat: "Ask about your ads, sales and goals, and get insights from this workspace's data.",
-    sales: "Verified sales from your Shopify store, next to your ad spend.",
-    website: "Website traffic from Google Analytics and organic search from Search Console.",
-    insights: "What's working, what's not and what to do next.",
-    campaigns: advLevel.description,
-    reports: "Download reports, track progress and share figures with your team or clients.",
     data: "Connect the platforms this workspace uses. Access is read-only: getmatics never changes your ads, store or website.",
     ai: "Ask questions in plain English and get answers from this workspace's data.",
     settings: "Manage your workspace, goals, team and connections.",
   };
   const subtitle = sh?.subtitle ?? SUBTITLE[tab];
-  const pillTabs = tab === "dashboard" || tab === "campaigns" || tab === "reports" || tab === "insights";
-  const pillTitle = lastSync ? `Last import ${new Date(lastSync).toLocaleString()} (${ago(lastSync)})` : "Not imported yet";
-  const pillState = (c: GoogleAdsConnection) =>
-    c.status === "connected" ? <span className="ok">Connected</span> : <span className="bad">{c.status === "needs_reconnect" ? "Reconnect" : c.status === "disconnected" ? "Disconnected" : "Needs attention"}</span>;
-  const connPill = pillTabs ? (
-    <>
-      {conn.status !== "not_connected" && (
-        <a className="conn-pill" href={`${workspaceHref(workspace.id, "data")}#google-ads`} title={pillTitle}>
-          <GoogleAdsMark />
-          Google Ads · {pillState(conn)}
-        </a>
+  // One link for the ad platforms: how fresh the figures are, or what needs fixing.
+  const adPlatforms: { name: string; status: string; mark: ReactNode }[] = [];
+  if (conn.status !== "not_connected") adPlatforms.push({ name: "Google Ads", status: conn.status, mark: <GoogleAdsMark /> });
+  if (meta && metaInUse) adPlatforms.push({ name: "Meta Ads", status: meta.status, mark: <MetaAdsMark /> });
+  const broken = adPlatforms.filter((a) => a.status !== "connected");
+  const freshness = usesRange && tab !== "sales" && tab !== "website" && adPlatforms.length > 0 && (
+    <Link className="source-status" href={workspaceHref(workspace.id, "data")} title={lastSync ? `Last import ${new Date(lastSync).toLocaleString()}` : "Not imported yet"}>
+      {(broken.length ? broken : adPlatforms).map((a) => (
+        <span key={a.name} role="img" aria-label={a.name}>
+          {a.mark}
+        </span>
+      ))}
+      {broken.length ? (
+        <span className="bad">
+          {broken.length > 1 ? "Ad platforms" : broken[0].name}: {broken.every((a) => a.status === "needs_reconnect") ? "reconnect" : broken.every((a) => a.status === "disconnected") ? "disconnected" : "needs attention"}
+        </span>
+      ) : importing ? (
+        "Importing"
+      ) : lastSync ? (
+        `Updated ${ago(lastSync)}`
+      ) : (
+        "Not imported yet"
       )}
-      {meta && metaInUse && (
-        <a className="conn-pill" href={`${workspaceHref(workspace.id, "data")}#meta-ads`} title={pillTitle}>
-          <MetaAdsMark />
-          Meta Ads · {pillState(meta)}
-        </a>
-      )}
-    </>
-  ) : null;
+    </Link>
+  );
   const head = (
     <PageHead
       title={
@@ -385,8 +379,9 @@ function WorkspacePage() {
           title
         )
       }
-      crumbs={tab === "campaigns" ? `${workspace.name} / Advertising` : sh?.crumb ? `${workspace.name} / ${sh.crumb}` : workspace.name} subtitle={subtitle}>
-      {connPill}
+      subtitle={subtitle}
+    >
+      {freshness}
       {toolbar}
     </PageHead>
   );
@@ -403,6 +398,10 @@ function WorkspacePage() {
     search: hasWeb("search_console"),
     webEnabled: web?.enabled ?? true,
   };
+  const connectedSources =
+    [conn, meta].filter((c) => c && c.status !== "not_connected" && c.status !== "disconnected").length +
+    (shop && shop.stores.length > 0 ? 1 : 0) +
+    (["analytics", "search_console"] as const).filter(hasWeb).length;
   // AI connections works without ads as soon as there is a store or website data to ask about.
   const aiHasData = tab === "ai" && Boolean(aiSources.store || aiSources.analytics || aiSources.search);
   const notConnectedNote =
@@ -467,7 +466,7 @@ function WorkspacePage() {
     return (
       <PlanProvider value={planValue(workspace.id, workspace.plan)}>
         <AppShell me={me} workspace={ws} tab={tab} wide sub={{ level, available, section }}>
-          <PageHead title={title} crumbs={workspace.name} />
+          <PageHead title={title} />
           <ProCard title={`${workspace.name} needs Pro`}>
             Free covers one workspace per account, and yours is already in use. Everything here is kept, and comes back as soon as this workspace is on Pro.
           </ProCard>
@@ -573,7 +572,7 @@ function WorkspacePage() {
         />
       )}
       {tab === "ai" && <AiConnections workspaceId={workspace.id} head={head} sources={aiSources} />}
-      {tab === "settings" && <SettingsView me={me} workspace={workspace} accounts={accounts} conn={conn} status={status} head={head} setHead={setSettingsHead} section={section} onPlan={(p) => setWorkspace((w) => w && { ...w, plan: p })} />}
+      {tab === "settings" && <SettingsView connected={connectedSources} me={me} workspace={workspace} accounts={accounts} conn={conn} status={status} head={head} setHead={setSettingsHead} section={section} onPlan={(p) => setWorkspace((w) => w && { ...w, plan: p })} />}
     </AppShell>
     </PlanProvider>
   );

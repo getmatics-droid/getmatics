@@ -15,7 +15,7 @@ import type { AdvLevel } from "@/lib/modules";
 import { fmtDay, money } from "@/lib/format";
 import { handleError } from "@/lib/session";
 import { workspaceHref } from "@/components/AppShell";
-import { IconArrowRight, IconCheck, IconCheckCircle, IconInfo, IconTarget } from "@/components/icons";
+import { IconCheck, IconCheckCircle, IconInfo } from "@/components/icons";
 import { Chip, Tone } from "@/components/ui";
 
 const STATE: Record<FixState, { label: string; tone: Tone }> = {
@@ -27,7 +27,14 @@ const STATE: Record<FixState, { label: string; tone: Tone }> = {
   unavailable: { label: "Can't measure", tone: "neutral" },
 };
 
-const RESULTS_SHOWN = 3;
+/** "1 worked, 2 checking": the results in one line. */
+function tally(results: FixResult[]): string {
+  return (Object.keys(STATE) as FixState[])
+    .map((k) => ({ n: results.filter((r) => r.result.state === k).length, label: STATE[k].label.toLowerCase() }))
+    .filter((x) => x.n > 0)
+    .map((x) => `${x.n} ${x.label}`)
+    .join(", ");
+}
 
 const LEVEL: Partial<Record<Fix["kind"], AdvLevel>> = { search_terms: "search_terms", keywords: "keywords", products: "products" };
 
@@ -108,7 +115,7 @@ export function FixThisWeek({ workspaceId, account = "", platform = "" }: { work
     <section className="card fixes" aria-labelledby="fixes-title" aria-busy={busy || (!list && !error)}>
       <div className="card-head">
         <h2 id="fixes-title" ref={heading} tabIndex={-1} style={{ outline: "none" }}>
-          <IconTarget size={18} style={{ color: "var(--accent)" }} /> Fix this week
+          Fix this week
         </h2>
         {list && (
           <span className="xsmall muted">
@@ -151,7 +158,12 @@ export function FixThisWeek({ workspaceId, account = "", platform = "" }: { work
                 <div className="fix-body">
                   <span className="fix-title">{f.title}</span>
                   {f.account_name && <span className="xsmall muted">{f.account_name}</span>}
-                  <p className="fix-text">{f.detail}</p>
+                  <p className="fix-text">
+                    {f.detail}{" "}
+                    <Link className="nowrap" href={detailsHref(workspaceId, f, list.window)} aria-label={`See the numbers: ${f.title}`}>
+                      See the numbers
+                    </Link>
+                  </p>
                   <p className="fix-text">{f.action}</p>
                   {f.confidence === "low" && <p className="fix-text muted">There is little data behind this one, so look closer before you act.</p>}
                   {f.items.length > 0 && (
@@ -167,11 +179,17 @@ export function FixThisWeek({ workspaceId, account = "", platform = "" }: { work
                       </ul>
                     </details>
                   )}
+                </div>
+                <div className="fix-side">
+                  <div className="fix-money">
+                  <strong className="tabular">{f.amount === null ? "Room to grow" : money(f.amount, f.currency)}</strong>
+                  {f.amount !== null && <span>{f.amount_note}</span>}
+                  </div>
                   <div className="fix-actions">
                     {list.can_edit && (
                       <>
                         <button
-                          className="btn btn-primary btn-sm"
+                          className="btn btn-secondary btn-sm"
                           disabled={busy}
                           aria-label={`Done: ${f.title}`}
                           onClick={() => change(api.actOnFix(workspaceId, filter, f.key, "done"), `${f.title} is marked done.`)}
@@ -179,7 +197,7 @@ export function FixThisWeek({ workspaceId, account = "", platform = "" }: { work
                           <IconCheck size={14} /> Done
                         </button>
                         <button
-                          className="btn btn-secondary btn-sm"
+                          className="btn btn-ghost btn-sm"
                           disabled={busy}
                           aria-label={`Dismiss: ${f.title}`}
                           onClick={() => change(api.actOnFix(workspaceId, filter, f.key, "dismissed"), `${f.title} is dismissed.`)}
@@ -188,14 +206,7 @@ export function FixThisWeek({ workspaceId, account = "", platform = "" }: { work
                         </button>
                       </>
                     )}
-                    <Link className="btn btn-ghost btn-sm" href={detailsHref(workspaceId, f, list.window)}>
-                      See the numbers <IconArrowRight size={14} />
-                    </Link>
                   </div>
-                </div>
-                <div className="fix-money">
-                  <strong className="tabular">{f.amount === null ? "Room to grow" : money(f.amount, f.currency)}</strong>
-                  {f.amount !== null && <span>{f.amount_note}</span>}
                 </div>
               </li>
             ))}
@@ -208,17 +219,13 @@ export function FixThisWeek({ workspaceId, account = "", platform = "" }: { work
         )}
 
         {list && list.results.length > 0 && (
-          <div className="fix-sub">
-            <h3>Did your fixes work?</h3>
-            <ul className="fix-results">{list.results.slice(0, RESULTS_SHOWN).map(result)}</ul>
-            {list.results.length > RESULTS_SHOWN && (
-              <details>
-                <summary>Show {list.results.length - RESULTS_SHOWN} older</summary>
-                <ul className="fix-results">{list.results.slice(RESULTS_SHOWN).map(result)}</ul>
-              </details>
-            )}
+          <details className="fix-sub">
+            <summary>
+              <strong>Did your fixes work?</strong> <span className="muted">{tally(list.results)}</span>
+            </summary>
+            <ul className="fix-results">{list.results.map(result)}</ul>
             <p className="xsmall muted">Compares the days since each fix with the 28 days before it. Other changes in that time count too.</p>
-          </div>
+          </details>
         )}
 
         {list && list.dismissed.length > 0 && (
