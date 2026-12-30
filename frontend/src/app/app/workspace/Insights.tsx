@@ -457,7 +457,7 @@ function AskBar({ workspaceId, range, account }: { workspaceId: string; range: R
           <IconSpark size={22} />
         </span>
         <div className="ask-strip-text">
-          <h2>Ask a business question</h2>
+          <h2>getmatics AI insights</h2>
           <span className="small muted">Answered here from this workspace&apos;s data, for the period above.</span>
         </div>
       </div>

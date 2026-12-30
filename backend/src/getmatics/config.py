@@ -105,14 +105,16 @@ class Settings(BaseSettings):
     meta_graph_base_url: str = "https://graph.facebook.com"
     meta_dialog_base_url: str = "https://www.facebook.com"
 
-    # In-app "Ask a business question" (Gemini API, Google AI Studio key). Empty: the
-    # app answers only from its built-in questions and points to Claude and ChatGPT.
-    # On the free tier Google may use prompts to improve its products; only
+    # getmatics AI insights, the in-app questions (Gemini API, paid Google AI Studio
+    # key). Empty: the app answers only from its built-in questions and points to Claude
+    # and ChatGPT.
+    # Use a paid key (billing on): free-tier terms let Google use prompts to improve its
+    # products, which the privacy page rules out. Only
     # aggregated workspace figures are sent (no customer details).
     gemini_api_key: SecretStr = SecretStr("")
     gemini_model: str = "gemini-3.1-flash-lite"
     gemini_api_base_url: str = "https://generativelanguage.googleapis.com"
-    # Questions sent to Gemini per workspace per day (keeps inside free-tier limits).
+    # Questions sent to Gemini per workspace per day (caps cost).
     ask_daily_limit_per_workspace: int = Field(default=30, ge=0)
 
     # Fernet key(s) that encrypt Google refresh tokens at rest. Comma-separated: the

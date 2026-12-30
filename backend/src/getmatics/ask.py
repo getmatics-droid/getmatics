@@ -1,4 +1,4 @@
-"""In-app "Ask a business question".
+"""getmatics AI insights: the in-app "Ask a business question".
 
   POST /api/workspaces/{id}/ask   {question, page, start, end, account}
 
@@ -16,9 +16,11 @@ How a question is answered:
   4. Every answer points to the Claude connector and the ChatGPT app for deeper
      questions (they can query any period and level through the MCP tools).
 
-Meta Ads data never goes to Gemini. getmatics uses Gemini's free tier, where Google
-may use what is sent, and Meta's Platform Terms only allow passing Meta data to a
-service provider that processes it solely for us. So Gemini gets a second set of
+Meta Ads data never goes to Gemini. Meta's Platform Terms only allow passing Meta data
+to a service provider that processes it solely for us, and Gemini's terms keep some
+use of what is sent (abuse monitoring), so it stays out. Gemini must be used with a
+paid key: the free tier lets Google use what is sent to improve its products, which
+the privacy page rules out. So Gemini gets a second set of
 figures gathered without the Meta Ads accounts (no names, no totals that include
 them, store blended figures with Google Ads spend only), questions about Meta,
 Facebook or Instagram are answered by the built-in answers only, and every AI answer

@@ -8,7 +8,8 @@
  *
  * Summaries come from the insights rules (metrics/summary.py), so they use the same
  * numbers and wording as Insights. Questions are answered in the app from this
- * workspace's data (Gemini when the server has a key, otherwise the built-in answers);
+ * workspace's data by getmatics AI insights (Gemini when the server has a key,
+ * otherwise the built-in answers);
  * deeper questions go to Claude or ChatGPT through the getmatics connection.
  */
 
@@ -120,7 +121,10 @@ export function IntelligenceSummary({
         <AskPanel workspaceId={workspaceId} page={page} range={range} account={account} onClose={() => setAsking(false)} />
       ) : (
         <div className="intel-ask">
-          <span>Ask a business question</span>
+          <span className="intel-ask-label">
+            <strong>getmatics AI insights</strong>
+            <span className="small muted">Ask a business question</span>
+          </span>
           <button className="btn btn-primary btn-sm" onClick={() => setAsking(true)}>
             Try it
           </button>
@@ -245,8 +249,8 @@ export function AskPanel({
       </div>
       {ai && (
         <p className="xsmall muted ask-privacy">
-          Answers may come from Google Gemini (free tier), which receives your question and this workspace&apos;s figures for
-          the period (never Meta Ads data). Google may use them to improve its products, so don&apos;t type confidential or personal details.{" "}
+          getmatics AI insights answers from your question and this workspace&apos;s figures for the period (never Meta Ads
+          data).{" "}
           <a href="/privacy/" target="_blank" rel="noopener">
             Privacy
           </a>
@@ -283,7 +287,7 @@ function AnswerView({ a, onAsk }: { a: AskAnswer & { question: string }; onAsk: 
             </ul>
           )}
           <div className="xsmall muted">
-            {a.source === "ai" ? "AI answer from this workspace's figures" : `Built-in answer to “${a.matched_question}”`}
+            {a.source === "ai" ? "getmatics AI insights, from this workspace's figures" : `Built-in answer to “${a.matched_question}”`}
             {period ? ` · ${period}` : ""}
             {a.source === "ai" ? " · Check important figures on the page." : ""}
           </div>

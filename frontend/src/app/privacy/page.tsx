@@ -51,8 +51,8 @@ export default function Privacy() {
           hashes.
         </li>
         <li>
-          <b>Questions you ask in getmatics</b>: the text of a question you type in &quot;Ask a business question&quot;.
-          We do not store it; it is sent to Google&apos;s Gemini API to be answered (see below).
+          <b>Questions you ask in getmatics</b>: the text of a question you ask getmatics AI insights. We do not store
+          it; it is sent to Google&apos;s Gemini API to be answered (see below).
         </li>
         <li>
           <b>Security records</b>: an audit log of connections, disconnections, AI access granted or revoked, and
@@ -73,8 +73,8 @@ export default function Privacy() {
           for that question, from the one workspace you chose when connecting.
         </li>
         <li>
-          To answer questions you ask inside getmatics (&quot;Ask a business question&quot;): see &quot;Questions answered
-          by Google Gemini&quot; below.
+          To answer questions you ask inside getmatics with getmatics AI insights: see &quot;getmatics AI insights&quot;
+          below.
         </li>
         <li>To keep the service secure, fix problems and contact you about your account.</li>
       </ul>
@@ -83,9 +83,9 @@ export default function Privacy() {
         change your Google Ads campaigns or your store: access is read-only.
       </p>
 
-      <h2>Questions answered by Google Gemini</h2>
+      <h2>getmatics AI insights</h2>
       <p>
-        When you ask a question in getmatics, we send the question and a summary of the workspace&apos;s figures for
+        getmatics AI insights answers the business questions you ask inside getmatics. When you ask one, we send the question and a summary of the workspace&apos;s figures for
         the selected period to Google&apos;s Gemini API, which writes the answer. The summary can include totals and
         names of campaigns, keywords, search terms and products, with their Google Ads figures (spend, clicks,
         conversions, conversion value), your store&apos;s sales totals and product sales, goals and targets. It never
@@ -98,14 +98,13 @@ export default function Privacy() {
         left out.
       </p>
       <p>
-        getmatics uses Gemini&apos;s free (unpaid) tier. Under Google&apos;s{" "}
-        <a href="https://ai.google.dev/gemini-api/terms">Gemini API Additional Terms of Service</a>, Google may use
-        what is sent to provide, improve and develop its products and machine learning technologies, and human
-        reviewers may read it (Google says it first disconnects it from our account). Please don&apos;t type
-        confidential or personal information into the question box. If you don&apos;t want any figures sent to
-        Gemini, don&apos;t use &quot;Ask a business question&quot;: everything else in getmatics, and the ChatGPT and Claude
-        connections, work without it. Questions that match getmatics&apos; built-in answers may be answered without
-        Gemini.
+        getmatics uses Gemini as a paid service. Under Google&apos;s{" "}
+        <a href="https://ai.google.dev/gemini-api/terms">Gemini API Additional Terms of Service</a>, Google processes
+        what is sent as our data processor, does not use it to improve its products or train its models, and keeps
+        it only for a limited time to detect abuse, keep the service secure and meet legal requirements. If you
+        don&apos;t want any figures sent to Gemini, don&apos;t use getmatics AI insights: everything else in getmatics,
+        and the ChatGPT and Claude connections, work without it. Questions that match getmatics&apos; built-in answers
+        may be answered without Gemini.
       </p>
 
       <h2>Google user data</h2>
@@ -155,8 +154,8 @@ export default function Privacy() {
       <ul>
         <li>Service providers that run getmatics for us: server hosting, where our database also runs (Hostinger), and sign-in (WorkOS).</li>
         <li>
-          Google (Gemini API), for questions you ask inside getmatics, on the terms described in &quot;Questions answered
-          by Google Gemini&quot;. Meta Ads data is never sent to Gemini.
+          Google (Gemini API), as our data processor for questions you ask getmatics AI insights, as described in
+          &quot;getmatics AI insights&quot;. Meta Ads data is never sent to Gemini.
         </li>
         <li>
           AI assistants you connect yourself, such as ChatGPT (OpenAI) or Claude (Anthropic). Their use of the answers is covered by their
