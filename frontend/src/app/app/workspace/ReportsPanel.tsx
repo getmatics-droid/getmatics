@@ -10,12 +10,14 @@
  * There is no saved-report history yet, so the table lists the report files themselves.
  */
 
+import Link from "next/link";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { AccountSync, api, Change, Envelope, MetricRow, ReportInfo, SummaryRow } from "@/lib/api";
 import { fmtDay, fmtRange, titleCase, toNum } from "@/lib/format";
 import { MetricKey, METRICS } from "@/lib/metrics";
 import { colorMap, METRIC_COLOR } from "@/lib/palette";
 import { bucketLabel, bucketTooltip, granularityFor, seriesOf } from "@/lib/periods";
+import { defaultMonth, monthName } from "@/lib/report";
 import { handleError } from "@/lib/session";
 import { IconBars, IconBox, IconCampaigns, IconDownload, IconInfo, IconLock, IconReports, IconTarget, IconTrend, IconUsers, IconWallet, IconCursor } from "@/components/icons";
 import { Range } from "@/components/RangePicker";
@@ -208,6 +210,22 @@ export function ReportsPanel({
     <>
       {head}
       <div className="stack">
+        {canExport && (
+          <section className="card card-pad spread" style={{ flexWrap: "wrap" }}>
+            <span className="row" style={{ gap: 14 }}>
+              <span className="icon-sq">
+                <IconReports />
+              </span>
+              <span>
+                <h2>Monthly client report</h2>
+                <span className="small muted">One clean page set with your logo, ready to save as PDF and send.</span>
+              </span>
+            </span>
+            <Link className="btn btn-primary" href={`/app/report/?id=${workspaceId}`}>
+              Open {monthName(defaultMonth(), false)} report
+            </Link>
+          </section>
+        )}
         {error && (
           <Note tone="bad" icon={<IconInfo />} title="Couldn't refresh everything">
             {error}

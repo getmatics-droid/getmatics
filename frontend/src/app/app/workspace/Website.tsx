@@ -21,6 +21,7 @@ import type { MetricDef } from "@/lib/metrics";
 import { Note, Segmented } from "@/components/ui";
 import { ErrorState, LoadingState } from "@/components/states";
 import { workspaceHref } from "@/components/AppShell";
+import { IntelligenceSummary } from "./Summary";
 
 const TRAFFIC = "var(--c-traffic)";
 const ENGAGED = "var(--c-growth)";
@@ -537,6 +538,7 @@ export function WebsiteView({ workspaceId, range, head, canManage }: { workspace
     <>
       {head}
       <div className="stack">
+        <IntelligenceSummary workspaceId={workspaceId} page="website" range={range} />
         {data.warnings.map((w) => (
           <Note key={w} tone="neutral" icon={<IconInfo />} title={w.split(": ")[0]}>
             {w.includes(": ") ? w.slice(w.indexOf(": ") + 2).replace(/^./, (c) => c.toUpperCase()) : null}

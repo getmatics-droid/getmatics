@@ -56,6 +56,23 @@ Claude through the MCP tools `get_website_traffic` and `get_search_performance`.
    with the scope), add a property, open the Website tab; the same for Search
    Console.
 
+## In summaries and answers
+
+`metrics/web_insights.py` brings this data into the Intelligence summaries (Overview,
+Sales, Website) and the in-app questions. Everything is worked out by fixed rules.
+
+- **Why did my sales change?** Net sales = visits x orders per visit x net sales per
+  order, so a change splits exactly into those three parts. It needs one store and one
+  GA4 property, both periods imported, visits recorded on 90% of days, 30 orders and at
+  least 80% of orders from the online store. Otherwise the answer says what is missing.
+- With several properties or sites, answers use the busiest one and say so.
+- Search Console is 2-3 days behind, so its changes compare the same number of days.
+- **None of it is sent to Gemini.** Limited Use covers these scopes even for summed
+  data, and Gemini's free tier lets Google use what is sent to improve its products,
+  with human review. Website questions get the built-in answer instead
+  (`ask.website_answer`), and `ask.without_website` strips the figures from every
+  other question. Sending them would need Gemini's paid tier and a new privacy text.
+
 ## Switching it on: `GOOGLE_WEB_ACCESS`
 
 Google asks live apps not to send users to unverified scopes. So the feature is off

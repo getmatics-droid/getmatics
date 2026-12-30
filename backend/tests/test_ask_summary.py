@@ -267,3 +267,27 @@ def test_picking_one_platform_leaves_the_store_out_of_the_overview():
     s = insights.build(inp)["summaries"]
     assert s["overview"]["status"] == "no_data"
     assert s["overview"]["headline"] == "No Meta Ads activity in this period."
+
+
+def test_profit_answers_name_what_is_included_and_stay_out_of_the_ai_digest():
+    store = _store(profit=1321.0)
+    store["period"]["totals"]["product_cost"] = 4000.0
+    store["period"]["blended"]["estimated_margin"] = 0.11
+    store["period"]["profit"] = {
+        "status": "ok",
+        "basis": "after product cost, ad spend and shipping; payment fees not included",
+        "lines": [
+            {"key": "product_cost", "amount": -4000.0},
+            {"key": "shipping_income", "amount": 1000.0},
+            {"key": "shipping_cost", "amount": -1600.0},
+        ],
+    }
+    inp = _ads_inp(connected=["google_ads", "product_costs", "shopify"], store=store)
+    out = insights.build(inp)
+    q = next(q for q in out["questions"] if q["id"] == "profit")
+    assert "minus $600.00 for the costs you entered" in q["answer"]
+    assert "payment fees not included" in q["answer"]
+    assert "payment fees not included" in out["summaries"]["sales"]["highlight"]["note"]
+    d = ask.digest(inp, out, "overview")
+    assert d["store"]["profit_basis"] == store["period"]["profit"]["basis"]
+    assert "costs you entered" not in json.dumps(d) and "shipping_cost" not in json.dumps(d)

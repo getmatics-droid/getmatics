@@ -62,7 +62,8 @@ Console, from data it has imported for one workspace. All tools are read-only.
   and profit come from the Shopify store: use get_store_sales and get_top_products.
   "Total ROAS" there is store net sales / ad spend (Google Ads and Meta Ads; all
   sales, whatever brought them). Estimated profit = net sales - product cost - ad
-  spend; say that other costs are not included. If no store is connected, say so,
+  spend - the other costs the owner entered; always say what "profit.basis" says is
+  and isn't included. If no store is connected, say so,
   then answer with the closest ad platform metric and name it correctly.
 - Website traffic (sessions, users, channels, landing pages, GA4 key events) comes
   from get_website_traffic; organic Google Search clicks, impressions, queries and

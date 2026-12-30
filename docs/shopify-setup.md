@@ -118,8 +118,11 @@ Check the figures:
   and taxes, by the store's time zone. Cancelled orders are left out, and so are test
   orders unless **Include test orders in sales** is ticked on the store row (handy on a
   development store, where orders paid with the test gateway are test orders).
-- Estimated profit appears only when at least 90% of units sold have a cost per item.
-  A missing cost stays missing; it is never counted as zero.
+- Estimated profit appears only when at least 90% of product sales have a cost per item,
+  or when an average margin is entered in **Settings > Your costs**. A missing cost stays
+  missing; it is never counted as zero.
+- **Settings > Your costs** also takes payment fees, courier cost per order and fixed
+  monthly costs. The Overview lists every step, and names the costs that are left out.
 - Look at the raw rows if a number differs:
 
 ```powershell
