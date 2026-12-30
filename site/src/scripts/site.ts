@@ -105,7 +105,7 @@ if (still) {
 $$(".facts [data-count]").forEach((el) => inView(el, () => count(el)));
 
 /* cards: a soft light follows the pointer */
-$$(".pc").forEach((c) => c.addEventListener("pointermove", (e) => {
+$$(".pc, a.card").forEach((c) => c.addEventListener("pointermove", (e) => {
   const r = c.getBoundingClientRect();
   c.style.setProperty("--x", `${e.clientX - r.left}px`); c.style.setProperty("--y", `${e.clientY - r.top}px`);
 }));

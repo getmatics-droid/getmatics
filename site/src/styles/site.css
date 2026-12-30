@@ -256,8 +256,12 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .card .more { margin-top: auto; padding-top: 8px; color: var(--blue); }
 .cards--3 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 .card--ask { background: none; box-shadow: inset 0 0 0 1px var(--line); }
-a.card { transition: box-shadow .3s, translate .4s var(--ease); }
+a.card { position: relative; transition: box-shadow .3s, translate .4s var(--ease); }
 a.card:hover { translate: 0 -3px; box-shadow: 0 0 0 1px #c6d9fb, 0 24px 44px -32px rgb(7 60 170 / .5); }
+
+/* the edge of a card lights up near the pointer */
+:is(.pc, a.card)::after { content: ""; position: absolute; inset: 0; z-index: 3; padding: 2px; border-radius: inherit; background: radial-gradient(260px circle at var(--x, 50%) var(--y, 0), var(--blue), transparent 70%); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); opacity: 0; transition: opacity .3s; pointer-events: none; }
+@media (hover: hover) { :is(.pc, a.card):hover::after { opacity: .85; } }
 
 /* ---------- inner page hero ---------- */
 .ph { position: relative; overflow: hidden; background: linear-gradient(180deg, #fff, #eef4ff); }
