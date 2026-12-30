@@ -139,6 +139,17 @@ groups; products (Shopping and Performance Max); monthly campaign totals. Conver
 actions are stored with their counting type, attribution model and lookback windows.
 Each report can be downloaded as CSV from the workspace's Reports tab.
 
+## Monthly client reports
+
+Reports > **Monthly client report** (or **Report** on a client's row in the agency
+overview) opens `/app/report/`: one calendar month of a workspace with the agency's logo,
+name, color and contact line, set in Settings > Organization > Report branding. **Save as
+PDF** uses the browser's print dialog; the PDF does not name getmatics. Sections follow
+the connected sources (Shopify, Google Ads, Meta Ads, Google Analytics, Search Console),
+and the month is compared with the calendar month before it. Owners, admins and managers
+can edit the summary and add next steps; analysts can open and save the report; viewers
+and client viewers cannot open it. Code: `metrics/client_report.py`.
+
 ## Shopify
 
 A workspace can connect Shopify stores (Integrations > Shopify, or the app's install
@@ -147,10 +158,32 @@ bulk operations (history once, then changed orders every 30 minutes and products
 daily) and shows them on the **Sales** tab, the Overview, Insights, business goals and
 the MCP tools `get_store_sales` and `get_top_products`. Net sales exclude shipping,
 taxes, test and cancelled orders; total ROAS is shown only when the store and Google
-Ads use the same currency; estimated profit only when at least 90% of units sold have
-a cost per item. No customer names, emails or addresses are read.
+Ads use the same currency; estimated profit only when at least 90% of product sales have
+a cost, from Shopify or from the average margin the owner enters. Profit also takes off
+the costs in Settings > Your costs; the one definition is in
+`backend/src/getmatics/metrics/profit.py`. No customer names, emails or addresses are read.
 `python -m getmatics.sync shopify` runs the store sync in the foreground. App setup,
 keys and terminal test steps: [docs/shopify-setup.md](docs/shopify-setup.md).
+
+## Meta Ads
+
+A workspace can connect Meta (Facebook and Instagram) ad accounts with Facebook Login
+for Business, read-only (`ads_read`, plus `business_management` to list accounts shared
+through business portfolios). Meta accounts are `ad_accounts` rows with
+`platform = 'meta_ads'` and their data goes into the same `gads_*` tables as Google
+Ads (ad sets as ad groups; link clicks as clicks; Facebook / Instagram / ... placements
+as campaign segments), so Overview, Advertising, Insights, goals, CSV export and the MCP
+tools work for both, with a `platform` filter (`google_ads`, `meta_ads`, or all).
+Conversions are the events chosen per ad account (default purchases and leads); every
+other event counts in All conversions. Conversions are never added across platforms in
+the assistant's answers. App setup, keys and the development-mode limits:
+[docs/meta-ads-setup.md](docs/meta-ads-setup.md).
+
+## Paid plans
+
+Free and Pro (per workspace, with Stripe) are built but off until `BILLING_ACCESS` and
+`BILLING_STARTS_ON` are set. What each plan includes, how to try it in Stripe's test mode
+and the go-live checklist: [docs/billing.md](docs/billing.md).
 
 ## Checking imported data against Google Ads
 

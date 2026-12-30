@@ -1,0 +1,111 @@
+---
+// Every page: head tags, JSON-LD, fonts, the design system (public/assets, from the MIT-licensed
+// taste-skill kit) and the light palette. Pages put their own header, main and footer in the slot.
+import "@fontsource-variable/host-grotesk";
+import "@fontsource-variable/jetbrains-mono";
+import { SITE, INDEXABLE } from "../site";
+
+interface Props {
+  title: string;
+  description?: string;
+  // Extra JSON-LD objects for this page (FAQPage, Article, ...).
+  jsonLd?: Record<string, unknown>[];
+  // Fragment stylesheets this page uses (assets/ui/<name>/fragment.css).
+  fragments?: string[];
+  // Dealt moments (assets/moments/<id>), preloaded so they mount without a flash.
+  moments?: string[];
+  diagrams?: boolean;
+}
+
+const { title, description = SITE.description, jsonLd = [], fragments = [], moments = [], diagrams = false } = Astro.props;
+const canonical = new URL(Astro.url.pathname, SITE.url).href;
+const share = new URL("/share.jpg", SITE.url).href;
+
+const graph = [
+  {
+    "@type": "Organization",
+    "@id": `${SITE.url}/#organization`,
+    name: SITE.name,
+    url: SITE.url,
+    logo: new URL(SITE.logo, SITE.url).href,
+  },
+  {
+    "@type": "SoftwareApplication",
+    "@id": `${SITE.url}/#app`,
+    name: SITE.name,
+    url: SITE.appUrl,
+    applicationCategory: "BusinessApplication",
+    operatingSystem: "Web",
+    description: SITE.description,
+    publisher: { "@id": `${SITE.url}/#organization` },
+  },
+  ...jsonLd,
+];
+---
+<!doctype html>
+<html lang="en" data-type="software" data-radius="soft" data-ground="sky" data-buttons="tonal" data-motion>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    {!INDEXABLE && <meta name="robots" content="noindex, nofollow" />}
+    <meta name="site-kind" content="software" />
+    <meta name="page-type" content="software" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={SITE.name} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={share} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href={SITE.logo} type="image/svg+xml" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="color-scheme" content="light" />
+    <link rel="sitemap" href="/sitemap-index.xml" />
+    <script type="application/ld+json" set:html={JSON.stringify({ "@context": "https://schema.org", "@graph": graph })} />
+
+    <link rel="stylesheet" href="/assets/system.css" />
+    <link rel="stylesheet" href="/assets/ui/cards.css" />
+    <link rel="stylesheet" href="/assets/motion/motion.css" />
+    <link rel="stylesheet" href="/assets/backgrounds/backgrounds.css" />
+    <link rel="stylesheet" href="/assets/layout/layout.css" />
+    <link rel="stylesheet" href="/assets/icons/icon.css" />
+    <link rel="stylesheet" href="/assets/ui/base.css" />
+    {fragments.map((f) => <link rel="stylesheet" href={`/assets/ui/${f}/fragment.css`} />)}
+    {diagrams && <link rel="stylesheet" href="/assets/diagrams/diagram.css" />}
+    <style is:inline>
+      /* getmatics palette from the person's blue-and-white reference design, light only for now */
+      :root { color-scheme: light; }
+      :root {
+        --p-bg: #ffffff; --p-surface: #f3f7fe; --p-ink: #13203b; --p-muted: #48566f;
+        --p-accent: #075cf3; --p-accent-ink: #ffffff; --p-action: #075cf3; --p-action-ink: #ffffff;
+        --p-inv-bg: #101a39; --p-inv-surface: #1a2650; --p-inv-ink: #ffffff; --p-inv-muted: #a9b4cc;
+        --p-inv-accent: #7fb0ff; --p-inv-accent-ink: #101a39; --p-inv-action: #ffffff; --p-inv-action-ink: #101a39;
+        --font-display: "Host Grotesk Variable", system-ui, sans-serif;
+        --font-text: "Host Grotesk Variable", system-ui, sans-serif;
+        --font-mono: "JetBrains Mono Variable", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+        --display-weight: 500;
+        --display-tracking: -0.035em;
+        --display-tracking-xl: -0.04em;
+      }
+      /* the lit ground behind product UI: a pale sky blue */
+      html[data-ground="sky"] { --ground-bg: #d6e4fb; --ground-surface: #e7effd; --ground-ink: #101a39; --ground-muted: #4a5a78; --ground-accent: #075cf3; }
+    </style>
+    <slot name="head" />
+    <script is:inline>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+    <script is:inline src="/assets/backgrounds/backgrounds.js"></script>
+    {moments.length > 0 && <script is:inline>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>}
+    {moments.length > 0 && <link rel="modulepreload" href="/assets/moments/moments.js" />}
+    {moments.length > 0 && <link rel="modulepreload" href="/assets/moments/lib.js" />}
+    {moments.map((m) => <link rel="modulepreload" href={`/assets/moments/${m}/moment.js`} />)}
+  </head>
+  <body>
+    <slot />
+    <script is:inline type="module" src="/assets/system.js"></script>
+    <script is:inline type="module" src="/assets/motion/motion.js"></script>
+    <script is:inline type="module" src="/assets/layout/layout.js"></script>
+    {diagrams && <script is:inline type="module" src="/assets/diagrams/mount.js"></script>}
+  </body>
+</html>

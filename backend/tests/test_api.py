@@ -242,3 +242,11 @@ async def test_unverified_email_never_takes_over_an_account(client, idp, relink)
     await sign_in(client, idp, f"user_b_{uuid.uuid4().hex}", email, verified=False)
     me = (await client.get("/api/me")).json()
     assert me["organizations"] == []
+
+
+def test_public_pages_served_on_the_marketing_domain():
+    from getmatics.app_service.main import is_site_page
+
+    for path in ("/", "/docs/", "/docs", "/privacy/", "/terms/", "/support/", "/_next/x.js"):
+        assert is_site_page(path), path
+    assert not is_site_page("/app/")

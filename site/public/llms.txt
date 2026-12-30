@@ -1,0 +1,16 @@
+# getmatics
+
+> getmatics is an e-commerce intelligence app. It connects Google Ads, Meta Ads, Shopify, Google Analytics 4 and Google Search Console, keeps their data in sync and answers performance questions in Claude and ChatGPT through its MCP server.
+
+## Product
+
+- [Home](https://getmatics.com/): what getmatics does and who it is for
+- [App](https://app.getmatics.com/): sign in and connect your platforms
+- [AI connection (MCP)](https://mcp.getmatics.com/mcp): the MCP server address used by Claude and ChatGPT
+
+## Policies and help
+
+- [Privacy policy](https://getmatics.com/privacy/)
+- [Terms of service](https://getmatics.com/terms/)
+- [Documentation](https://getmatics.com/docs/): connecting Claude or ChatGPT, tools, access and security
+- [Support](https://getmatics.com/support/)

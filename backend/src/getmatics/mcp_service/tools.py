@@ -1,4 +1,6 @@
-"""MCP tools: read-only questions about one workspace's Google Ads performance.
+"""MCP tools: read-only questions about one workspace's Google Ads and Meta Ads
+(Facebook and Instagram) performance, Shopify
+sales, website traffic (Google Analytics 4) and organic search (Search Console).
 
 Every tool calls the shared metrics layer (getmatics.metrics.service) directly, the
 same functions the portal uses, so ChatGPT and the portal always show the same
@@ -6,8 +8,8 @@ figures. The workspace comes from the OAuth grant (chosen on the consent screen)
 never from a tool argument, and queries run in the user's tenant session, so Row
 Level Security applies as it does in the portal.
 
-Answers leave out internal ids (workspace and connection ids); Google Ads ids
-(account, campaign, ad group) stay because follow-up questions use them.
+Answers leave out internal ids (workspace and connection ids); ad platform ids
+(account, campaign, ad group or ad set) stay because follow-up questions use them.
 """
 
 from __future__ import annotations
@@ -30,7 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from getmatics.db import tenant_session
 from getmatics.integrations import service as integrations_service
-from getmatics.metrics import goals, sales, service
+from getmatics.metrics import goals, sales, service, web
 from getmatics.metrics import insights as insights_service
 from getmatics.metrics.dictionary import METRICS, SORTABLE
 from getmatics.oauth import SCOPE
@@ -52,10 +54,18 @@ EndDate = Annotated[
     date | None,
     Field(description="Last day (YYYY-MM-DD), inclusive. Default: yesterday."),
 ]
+AdPlatform = Annotated[
+    Literal["all", "google_ads", "meta_ads"],
+    Field(
+        description="Which ad platform: google_ads, meta_ads (Facebook and Instagram ads) "
+        "or all (default). Compare platforms by asking for each one."
+    ),
+]
 Accounts = Annotated[
     list[str] | None,
     Field(
-        description="Google Ads account ids like 123-456-7890 to limit the answer to. "
+        description="Ad account ids to limit the answer to: Google Ads ids like "
+        "123-456-7890, Meta ad account ids (digits, with or without act_). "
         "Default: every account in the workspace."
     ),
 ]
@@ -106,17 +116,22 @@ async def _run(
     end: date | None,
     accounts: list[str] | None,
     fn: Callable[[AsyncSession, service.Scope], Awaitable[dict[str, Any]]],
+    platform: str = "all",
 ) -> dict[str, Any]:
     user_id, workspace_id = _grant()
     s0, e0 = _period(start, end)
     began = time.monotonic()
     try:
         async with tenant_session(user_id) as s:
-            scope = await service.resolve(s, workspace_id, s0, e0, accounts)
+            chosen = service.parse_platform(platform)
+            scope = await service.resolve(s, workspace_id, s0, e0, accounts, chosen)
             if not scope.accounts:
+                name = {"google_ads": "Google Ads", "meta_ads": "Meta Ads"}.get(
+                    chosen or "", "Google Ads or Meta Ads"
+                )
                 raise ToolError(
-                    "No Google Ads accounts are selected in this workspace yet. "
-                    "Connect Google Ads and pick accounts in getmatics first."
+                    f"No {name} accounts are selected in this workspace yet. "
+                    f"Connect {name} and pick accounts in getmatics first."
                 )
             result = await fn(s, scope)
     except service.NotFound as exc:
@@ -156,38 +171,74 @@ async def _run_store(
     return _clean(result)
 
 
+async def _run_web(
+    tool: str,
+    kind: str,
+    start: date | None,
+    end: date | None,
+    fn: Callable[[AsyncSession, uuid.UUID, date, date], Awaitable[dict[str, Any]]],
+) -> dict[str, Any]:
+    """Website tools: need a Google Analytics property (ga4) or Search Console site
+    (gsc) in the workspace, not a Google Ads account."""
+    user_id, workspace_id = _grant()
+    s0, e0 = _period(start, end)
+    began = time.monotonic()
+    async with tenant_session(user_id) as s:
+        if not await integrations_service.can_read(s, workspace_id):
+            raise ToolError("This workspace is not available any more. Reconnect getmatics.")
+        if not await web.sources(s, workspace_id, kind):
+            name = "Google Analytics 4 property" if kind == "ga4" else "Search Console site"
+            raise ToolError(
+                f"No {name} is connected to this workspace. Add one in getmatics "
+                "(Integrations) to answer questions about it."
+            )
+        result = await fn(s, workspace_id, s0, e0)
+    log.info(
+        "mcp tool call",
+        extra={"tool": tool, "ms": round((time.monotonic() - began) * 1000)},
+    )
+    return _clean(result)
+
+
 def register(mcp: MCPServer) -> None:
     @mcp.tool(
         name="get_account_overview",
         description=(
-            "List the Google Ads accounts in the connected workspace with currency, time "
-            "zone, today's date in that time zone, which dates have data, and when data "
-            "was last synced. Use first when unsure which accounts or dates are available."
+            "List the ad accounts (Google Ads and Meta Ads, each with its platform) in the "
+            "connected workspace with currency, time zone, today's date in that time zone, "
+            "which dates have data, and when data was last synced. Use first when unsure "
+            "which accounts, platforms or dates are available."
         ),
+        title="Get account overview",
         annotations=_read_only("Get account overview"),
         meta=SECURITY,
     )
-    async def get_account_overview() -> dict[str, Any]:
+    async def get_account_overview(platform: AdPlatform = "all") -> dict[str, Any]:
         async def fn(s: AsyncSession, scope: service.Scope) -> dict[str, Any]:
             out = await service.data_status(s, scope)
             for row in out["results"]:
                 row["today"] = dates.account_today(row["time_zone"])
             return out
 
-        return await _run("get_account_overview", None, None, None, fn)
+        return await _run("get_account_overview", None, None, None, fn, platform=platform)
 
     @mcp.tool(
         name="get_performance_summary",
         description=(
             "Totals for a period (spend, clicks, impressions, conversions, conversion value, "
             "CTR, CPC, cost per conversion, ROAS) per account and overall, each compared "
-            "with the previous period of the same length."
+            "with the previous period of the same length. To compare Google Ads with Meta "
+            "Ads, call once per platform: never add their conversions together."
         ),
+        title="Get performance summary",
         annotations=_read_only("Get performance summary"),
         meta=SECURITY,
     )
     async def get_performance_summary(
-        start_date: StartDate = None, end_date: EndDate = None, accounts: Accounts = None
+        start_date: StartDate = None,
+        end_date: EndDate = None,
+        accounts: Accounts = None,
+        platform: AdPlatform = "all",
     ) -> dict[str, Any]:
         s0, e0 = _period(start_date, end_date)
         days = (e0 - s0).days + 1
@@ -199,6 +250,7 @@ def register(mcp: MCPServer) -> None:
             e0,
             accounts,
             lambda s, scope: service.compare(s, scope, prev_start, prev_end),
+            platform=platform,
         )
 
     @mcp.tool(
@@ -207,6 +259,7 @@ def register(mcp: MCPServer) -> None:
             "Spend, clicks, conversions, value and ratios per day, week or month for a "
             "period, per account. Use for questions about change over time."
         ),
+        title="Get performance trend",
         annotations=_read_only("Get performance trend"),
         meta=SECURITY,
     )
@@ -217,6 +270,7 @@ def register(mcp: MCPServer) -> None:
             Literal["day", "week", "month"], Field(description="Size of each period.")
         ] = "day",
         accounts: Accounts = None,
+        platform: AdPlatform = "all",
         campaign_ids: CampaignIds = None,
     ) -> dict[str, Any]:
         return await _run(
@@ -225,15 +279,18 @@ def register(mcp: MCPServer) -> None:
             end_date,
             accounts,
             lambda s, scope: service.trend(s, scope, granularity, campaign_ids),
+            platform=platform,
         )
 
     @mcp.tool(
         name="get_performance_report",
         description=(
-            "Rank campaigns, ad groups, ads, keywords, search terms, Performance Max asset "
-            "groups or Shopping products by a metric for a period, with filters. Use for "
-            "'top', 'worst', 'which ... spent without converting' questions."
+            "Rank campaigns, ad groups (Meta: ad sets), ads, keywords, search terms, "
+            "Performance Max asset groups or Shopping products by a metric for a period, "
+            "with filters. Keywords, search terms, asset groups and products are Google Ads "
+            "only. Use for 'top', 'worst', 'which ... spent without converting' questions."
         ),
+        title="Get performance report",
         annotations=_read_only("Get performance report"),
         meta=SECURITY,
     )
@@ -252,10 +309,14 @@ def register(mcp: MCPServer) -> None:
         ),
         limit: Annotated[int, Field(ge=1, le=MAX_ROWS, description="Rows to return.")] = 20,
         accounts: Accounts = None,
+        platform: AdPlatform = "all",
         campaign_ids: CampaignIds = None,
         channel: Annotated[
             str | None,
-            Field(description="Campaign type, e.g. SEARCH, PERFORMANCE_MAX, SHOPPING."),
+            Field(
+                description="Campaign type, e.g. SEARCH, PERFORMANCE_MAX, SHOPPING (Google "
+                "Ads) or META (every Meta Ads campaign)."
+            ),
         ] = None,
         status: Annotated[
             Literal["ENABLED", "PAUSED", "REMOVED"] | None,
@@ -287,6 +348,7 @@ def register(mcp: MCPServer) -> None:
             lambda s, scope: service.ranked(
                 s, scope, level, filters, sort_by, order == "desc", limit
             ),
+            platform=platform,
         )
 
     @mcp.tool(
@@ -302,11 +364,15 @@ def register(mcp: MCPServer) -> None:
             "not a guaranteed saving. Use for 'how am I doing', 'what should I fix', weekly "
             "reports and what-changed questions. Thresholds are in 'rules'."
         ),
+        title="Get insights and recommendations",
         annotations=_read_only("Get insights and recommendations"),
         meta=SECURITY,
     )
     async def get_insights(
-        start_date: StartDate = None, end_date: EndDate = None, accounts: Accounts = None
+        start_date: StartDate = None,
+        end_date: EndDate = None,
+        accounts: Accounts = None,
+        platform: AdPlatform = "all",
     ) -> dict[str, Any]:
         return await _run(
             "get_insights",
@@ -314,6 +380,7 @@ def register(mcp: MCPServer) -> None:
             end_date,
             accounts,
             lambda s, scope: insights_service.insights(s, scope),
+            platform=platform,
         )
 
     @mcp.tool(
@@ -324,37 +391,46 @@ def register(mcp: MCPServer) -> None:
             "month end, and state (on_track, at_risk, off_track, unavailable, no_data). "
             "'unavailable' lines carry the reason (for example, revenue needs a store "
             "connection; leads need conversion actions mapped to lead outcomes): say so, "
-            "never treat them as zero. Conversion value is Google-reported, not revenue. "
+            "never treat them as zero. Conversion value is platform-reported (Google or "
+            "Meta), not revenue. "
             "Use for 'am I on track', 'how many leads this month' and goal questions."
         ),
+        title="Get goal progress",
         annotations=_read_only("Get goal progress"),
         meta=SECURITY,
     )
-    async def get_goal_progress(accounts: Accounts = None) -> dict[str, Any]:
+    async def get_goal_progress(
+        accounts: Accounts = None, platform: AdPlatform = "all"
+    ) -> dict[str, Any]:
         return await _run(
             "get_goal_progress",
             None,
             None,
             accounts,
             lambda s, scope: goals.progress(s, scope),
+            platform=platform,
         )
 
     @mcp.tool(
         name="get_performance_breakdown",
         description=(
-            "Split a period's performance by device, country, hour of day or day of week."
+            "Split a period's performance by device, country, hour of day (Google Ads only), "
+            "day of week, or platform: Meta placements Facebook, Instagram, Audience "
+            "Network, Messenger and Threads (Meta Ads only)."
         ),
+        title="Get performance breakdown",
         annotations=_read_only("Get performance breakdown"),
         meta=SECURITY,
     )
     async def get_performance_breakdown(
         dimension: Annotated[
-            Literal["device", "country", "hour", "day_of_week"],
+            Literal["device", "country", "hour", "day_of_week", "platform"],
             Field(description="How to split the figures."),
         ],
         start_date: StartDate = None,
         end_date: EndDate = None,
         accounts: Accounts = None,
+        platform: AdPlatform = "all",
         campaign_ids: CampaignIds = None,
     ) -> dict[str, Any]:
         return await _run(
@@ -363,20 +439,24 @@ def register(mcp: MCPServer) -> None:
             end_date,
             accounts,
             lambda s, scope: service.breakdown(s, scope, dimension, campaign_ids),
+            platform=platform,
         )
 
     @mcp.tool(
         name="find_campaigns_and_ads",
         description=(
-            "Find campaigns, ad groups, asset groups, keywords and ads whose name or text "
+            "Find campaigns, ad groups or ad sets, asset groups, keywords and ads whose name "
+            "or text "
             "contains some words, to get their ids for other questions."
         ),
+        title="Find campaigns and ads",
         annotations=_read_only("Find campaigns and ads"),
         meta=SECURITY,
     )
     async def find_campaigns_and_ads(
         query: Annotated[str, Field(min_length=2, max_length=100, description="Words to find.")],
         accounts: Accounts = None,
+        platform: AdPlatform = "all",
     ) -> dict[str, Any]:
         return await _run(
             "find_campaigns_and_ads",
@@ -384,6 +464,7 @@ def register(mcp: MCPServer) -> None:
             None,
             accounts,
             lambda s, scope: service.find_entities(s, scope, query),
+            platform=platform,
         )
 
     @mcp.tool(
@@ -397,6 +478,7 @@ def register(mcp: MCPServer) -> None:
             "optionally, sales per day. Use for sales, revenue, orders, AOV, customers, CAC "
             "and profit questions."
         ),
+        title="Get store sales",
         annotations=_read_only("Get store sales"),
         meta=SECURITY,
     )
@@ -427,6 +509,7 @@ def register(mcp: MCPServer) -> None:
             "product cost, gross profit and margin (profit only where Shopify has a cost "
             "per item). Sort by net sales, units or gross profit."
         ),
+        title="Get top products",
         annotations=_read_only("Get top products"),
         meta=SECURITY,
     )
@@ -462,8 +545,89 @@ def register(mcp: MCPServer) -> None:
         return await _run_store("get_top_products", start_date, end_date, fn)
 
     @mcp.tool(
+        name="get_website_traffic",
+        description=(
+            "Website traffic from Google Analytics 4 for a period, compared with the "
+            "previous period of the same length, per GA4 property: sessions, engaged "
+            "sessions and engagement rate, new users, page views, key events (GA4's "
+            "'conversions'), ecommerce transactions and revenue as GA4 records them. Also "
+            "sessions by channel (Organic Search, Paid Search, Direct, ...), top source / "
+            "medium, top landing pages and, optionally, figures per day. Use for traffic, "
+            "visitors, channel mix, landing page and on-site engagement questions."
+        ),
+        title="Get website traffic",
+        annotations=_read_only("Get website traffic"),
+        meta=SECURITY,
+    )
+    async def get_website_traffic(
+        start_date: Annotated[
+            date | None,
+            Field(
+                description="First day (YYYY-MM-DD), in the property's time zone. "
+                "Default: 30 days before end_date."
+            ),
+        ] = None,
+        end_date: EndDate = None,
+        limit: Annotated[
+            int, Field(ge=1, le=50, description="How many sources and landing pages.")
+        ] = 10,
+        include_daily: Annotated[bool, Field(description="Add figures per day.")] = False,
+    ) -> dict[str, Any]:
+        async def fn(s, ws, s0, e0):
+            ga = await web.analytics(s, ws, s0, e0, include_daily=include_daily, limit=limit)
+            return web.envelope(s0, e0) | {
+                "analytics": ga,
+                "warnings": web.warnings(ga, {"sites": []}, e0),
+                "definitions": web.__doc__,
+            }
+
+        return await _run_web("get_website_traffic", "ga4", start_date, end_date, fn)
+
+    @mcp.tool(
+        name="get_search_performance",
+        description=(
+            "Organic Google Search performance from Google Search Console for a period, "
+            "compared with the previous period, per site: clicks, impressions, CTR and "
+            "average position, the top search queries and the top pages (ranked by clicks "
+            "or impressions) and, optionally, figures per day. Use for SEO, organic "
+            "search, keyword ranking and 'what do people search to find us' questions "
+            "(for paid search terms use get_performance_report with search terms)."
+        ),
+        title="Get search performance",
+        annotations=_read_only("Get search performance"),
+        meta=SECURITY,
+    )
+    async def get_search_performance(
+        start_date: Annotated[
+            date | None,
+            Field(
+                description="First day (YYYY-MM-DD), Pacific Time as Search Console uses. "
+                "Default: 30 days before end_date."
+            ),
+        ] = None,
+        end_date: EndDate = None,
+        sort_by: Annotated[
+            Literal["clicks", "impressions"], Field(description="How to rank queries and pages.")
+        ] = "clicks",
+        limit: Annotated[int, Field(ge=1, le=50, description="How many queries and pages.")] = 10,
+        include_daily: Annotated[bool, Field(description="Add figures per day.")] = False,
+    ) -> dict[str, Any]:
+        async def fn(s, ws, s0, e0):
+            gsc = await web.search(
+                s, ws, s0, e0, include_daily=include_daily, limit=limit, sort=sort_by
+            )
+            return web.envelope(s0, e0) | {
+                "search": gsc,
+                "warnings": web.warnings({"properties": []}, gsc, e0),
+                "definitions": web.__doc__,
+            }
+
+        return await _run_web("get_search_performance", "gsc", start_date, end_date, fn)
+
+    @mcp.tool(
         name="get_metric_definitions",
         description="How each metric is defined and calculated (for example ROAS or CTR).",
+        title="Get metric definitions",
         annotations=_read_only("Get metric definitions"),
         meta=SECURITY,
     )
@@ -476,4 +640,5 @@ def register(mcp: MCPServer) -> None:
             ],
             "source": service.SOURCE,
             "store_definitions": sales.__doc__,
+            "website_definitions": web.__doc__,
         }

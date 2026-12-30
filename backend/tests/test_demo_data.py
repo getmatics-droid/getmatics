@@ -112,3 +112,33 @@ async def test_create_refresh_and_answer_through_mcp(portal):  # noqa: F811
     assert "Northwind" in overview["content"][0]["text"]
     assert not report.get("isError"), report
     assert "how to clean hiking boots" in report["content"][0]["text"]
+
+
+async def test_every_workspace_page_opens_for_the_sample_account(portal):  # noqa: F811
+    """The portal's workspace page loads these; the sample login must not break any
+    (it once failed with a KeyError in the Google Ads connection view)."""
+    email = f"reviewer+{uuid.uuid4().hex[:6]}@example.com"
+    await sign_in(portal, portal.idp, f"user_{uuid.uuid4().hex}", email)
+    org, ws = await demo_data.create_for_user(email, now=NOW)
+    paths = [
+        f"/api/workspaces/{ws}{p}"
+        for p in (
+            "",
+            "/sync",
+            "/google-ads",
+            "/shopify",
+            "/targets",
+            "/goals/progress",
+            "/metrics/summary",
+            "/metrics/insights",
+            "/reports",
+            "/ai-connections",
+            "/team",
+            "/sales?start=2026-11-01&end=2026-11-30&products=5",
+        )
+    ] + ["/api/me", f"/api/organizations/{org}/overview"]
+    for path in paths:
+        r = await portal.get(path)
+        assert r.status_code == 200, (path, r.status_code, r.text[:200])
+    google = (await portal.get(f"/api/workspaces/{ws}/google-ads")).json()
+    assert google["status"] == "connected"

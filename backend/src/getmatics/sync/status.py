@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from getmatics.integrations.meta_ads import reports as meta_reports
 from getmatics.sync import dates
 from getmatics.sync.reports import DAILY_REPORTS, MONTHLY_REPORTS, REPORTS
 
@@ -51,7 +52,10 @@ class Job:
 
 
 def _title(report: str) -> str:
-    return REPORTS[report].title if report in REPORTS else report
+    if report in REPORTS:
+        return REPORTS[report].title
+    meta = meta_reports.REPORTS.get(report)
+    return meta.title if meta else report
 
 
 def unresolved_failures(jobs: list[Job], coverage: dict[str, dict[str, Any]], now: datetime):
@@ -94,7 +98,10 @@ def account_status(
     coverage: dict[str, dict[str, Any]],
     jobs: list[Job],
     now: datetime | None = None,
+    report_list: list | None = None,
+    platform_name: str = "Google",
 ) -> dict[str, Any]:
+    """report_list: the account's daily and monthly reports (default: Google Ads')."""
     now = now or datetime.now(UTC)
     today = dates.account_today(time_zone, now)
     target = dates.daily_start(today, history_months)
@@ -108,7 +115,7 @@ def account_status(
     if connection in CONNECTION_BLOCKS:
         block = CONNECTION_BLOCKS[connection]
     elif not accessible:
-        block = "The connected Google login can no longer open this account."
+        block = f"The connected {platform_name} login can no longer open this account."
     recent_failed = [j for j in failed if j.kind in RECENT_KINDS]
     if block:
         recent, recent_detail = "blocked", block
@@ -134,7 +141,7 @@ def account_status(
 
     # --- history, per applicable report
     reports = []
-    for r in [*DAILY_REPORTS, *MONTHLY_REPORTS]:
+    for r in report_list if report_list is not None else [*DAILY_REPORTS, *MONTHLY_REPORTS]:
         if r.kind == "monthly" and not months:
             continue
         applies = r.applies_to(channels)

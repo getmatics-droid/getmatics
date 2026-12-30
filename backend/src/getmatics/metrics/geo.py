@@ -170,3 +170,13 @@ def country(criterion_id: str | int | None) -> tuple[str | None, str]:
     if found is None:
         return None, f"Location {gid}"
     return found
+
+
+_BY_ALPHA2 = {code: iso for iso, (code, _name) in _ISO.items()}
+
+
+def criterion_from_alpha2(code: str | None) -> str | None:
+    """ISO alpha-2 country code (as Meta reports it) -> Google-style criterion id, so
+    Meta and Google countries share one breakdown. Unknown codes: None."""
+    iso = _BY_ALPHA2.get((code or "").strip().upper())
+    return str(2000 + iso) if iso is not None else None

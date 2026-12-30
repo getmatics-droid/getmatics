@@ -26,9 +26,12 @@ from sqlalchemy import and_, delete, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from getmatics.billing import plans
 from getmatics.db import system_session
+from getmatics.integrations.meta_ads import reports as meta_reports
 from getmatics.integrations.models import (
     GOOGLE_ADS_PROVIDER,
+    META_ADS_PROVIDER,
     AdAccount,
     Integration,
     IntegrationStatus,
@@ -45,6 +48,29 @@ from getmatics.sync.reports import (
 from getmatics.tenancy.models import Workspace
 
 log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Catalogue:
+    entity: list
+    daily: list
+    monthly: list
+
+
+GOOGLE_CATALOGUE = Catalogue(ENTITY_REPORTS, DAILY_REPORTS, MONTHLY_REPORTS)
+META_CATALOGUE = Catalogue(
+    meta_reports.ENTITY_REPORTS, meta_reports.DAILY_REPORTS, meta_reports.MONTHLY_REPORTS
+)
+
+
+def catalogue(platform: str) -> Catalogue:
+    """The reports synced for an ad account on this platform."""
+    return META_CATALOGUE if platform == META_ADS_PROVIDER else GOOGLE_CATALOGUE
+
+
+def report_named(platform: str, name: str):
+    c = catalogue(platform)
+    return next((r for r in [*c.entity, *c.daily, *c.monthly] if r.name == name), None)
 
 
 @dataclass(frozen=True)
@@ -124,7 +150,7 @@ async def account_channels(session: AsyncSession, account_id: uuid.UUID) -> set[
 async def enqueue_next_backfill(
     session: AsyncSession, account: AdAccount, report: Report, today: date
 ) -> bool:
-    if account.history_paused:
+    if account.history_paused or not await plans.is_full(session, account.workspace_id):
         return False
     cov = (await coverage_for(session, account.id)).get(report.name)
     if cov is None:
@@ -150,12 +176,12 @@ async def active_accounts(
             AdAccount.accessible.is_(True),
             Integration.status == IntegrationStatus.CONNECTED,
             # Sample-data workspaces (getmatics.demo_data) have nothing to fetch.
-            Integration.provider == GOOGLE_ADS_PROVIDER,
+            Integration.provider.in_((GOOGLE_ADS_PROVIDER, META_ADS_PROVIDER)),
         )
     )
     if workspace_id is not None:
         stmt = stmt.where(AdAccount.workspace_id == workspace_id)
-    return list((await session.scalars(stmt)).all())
+    return await plans.unlocked(session, list((await session.scalars(stmt)).all()))
 
 
 async def plan(
@@ -175,15 +201,16 @@ async def plan(
             if only_new and "campaign_daily" in cov:
                 continue
             channels = await account_channels(session, account.id)
+            reports = catalogue(account.platform)
             if m.full:
-                for report in ENTITY_REPORTS:
+                for report in reports.entity:
                     if report.applies_to(channels):
                         queued += await enqueue(session, account, report, "entities", today, today)
             start_limit = dates.daily_start(today, account.history_months)
-            for report in DAILY_REPORTS:
+            for report in reports.daily:
                 if not report.applies_to(channels):
                     continue
-                if not m.full and report is not CAMPAIGN_DAILY:
+                if not m.full and report.name != CAMPAIGN_DAILY.name:
                     continue
                 recent_from = today - timedelta(days=m.window_days - 1)
                 existing = cov.get(report.name)
@@ -193,8 +220,9 @@ async def plan(
                 queued += await enqueue(session, account, report, "recent", recent_from, today)
                 queued += await enqueue_next_backfill(session, account, report, today)
             months = dates.monthly_range(today, account.history_months)
-            if months and not account.history_paused:
-                for report in MONTHLY_REPORTS:
+            full = await plans.is_full(session, account.workspace_id)
+            if months and full and not account.history_paused:
+                for report in reports.monthly:
                     existing = cov.get(report.name)
                     if existing is None or existing[0] > months[0]:
                         queued += await enqueue(session, account, report, "monthly", *months)
@@ -206,12 +234,14 @@ async def queue_history(session: AsyncSession, account: AdAccount) -> int:
     """Queue the next history chunk of every report (after resuming the import)."""
     today = dates.account_today(account.time_zone)
     queued = 0
-    for report in DAILY_REPORTS:
+    reports = catalogue(account.platform)
+    for report in reports.daily:
         queued += await enqueue_next_backfill(session, account, report, today)
     months = dates.monthly_range(today, account.history_months)
-    if months and not account.history_paused:
+    full = await plans.is_full(session, account.workspace_id)
+    if months and full and not account.history_paused:
         cov = await coverage_for(session, account.id)
-        for report in MONTHLY_REPORTS:
+        for report in reports.monthly:
             existing = cov.get(report.name)
             if existing is None or existing[0] > months[0]:
                 queued += await enqueue(session, account, report, "monthly", *months)

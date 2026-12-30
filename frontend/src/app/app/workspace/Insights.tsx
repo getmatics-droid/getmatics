@@ -32,17 +32,19 @@ import {
   IconInfo,
   IconLock,
   IconSearch,
-  IconSend,
   IconSpark,
   IconTarget,
   IconTrend,
   IconWallet,
 } from "@/components/icons";
 import { Range } from "@/components/RangePicker";
+import { ProNote } from "@/components/ProGate";
+import { usePlan } from "@/lib/plan";
 import { Chip, Note, Tone } from "@/components/ui";
 import { ChartCard, Donut, LineChart, Slice } from "@/components/viz";
 import { ErrorState, LoadingState } from "@/components/states";
 import { workspaceHref } from "@/components/AppShell";
+import { AskPanel } from "./Summary";
 
 export const SEVERITY_TONE: Record<Severity, Tone> = {
   critical: "bad",
@@ -64,17 +66,18 @@ export const SEVERITY_LABEL: Record<Severity, string> = {
 
 const SEV_ORDER: Severity[] = ["critical", "warning", "opportunity", "info", "good", "none"];
 
-export function useInsights(workspaceId: string, range: Range, account: string, reload = 0) {
+export function useInsights(workspaceId: string, range: Range, account: string, reload = 0, skip = false, platform = "") {
   const [data, setData] = useState<Insights | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const latest = useRef("");
-  const key = `${range.start}|${range.end}|${account}|${reload}`;
+  const key = `${range.start}|${range.end}|${account}|${reload}|${platform}`;
   useEffect(() => {
+    if (skip) return;
     latest.current = key;
     setLoading(true);
     api
-      .metrics<Insights>(workspaceId, "insights", { start: range.start, end: range.end, account: account || undefined })
+      .metrics<Insights>(workspaceId, "insights", { start: range.start, end: range.end, account: account || undefined, platform: platform || undefined })
       .then((d) => {
         if (latest.current !== key) return;
         setData(d);
@@ -82,7 +85,7 @@ export function useInsights(workspaceId: string, range: Range, account: string, 
       })
       .catch((err) => latest.current === key && setError(handleError(err, "Could not load insights.")))
       .finally(() => latest.current === key && setLoading(false));
-  }, [workspaceId, key, range.start, range.end, account]);
+  }, [workspaceId, key, range.start, range.end, account, skip, platform]);
   return { data, loading, error };
 }
 
@@ -448,41 +451,19 @@ function QuestionItem({ q, sources, open, onToggle }: { q: InsightQuestion; sour
   );
 }
 
-function AskBar() {
-  const [q, setQ] = useState("");
-  const [sent, setSent] = useState(false);
-  const ask = async () => {
-    const text = q.trim();
-    if (!text) return;
-    await navigator.clipboard?.writeText(text).catch(() => undefined);
-    setSent(true);
-    setTimeout(() => setSent(false), 3000);
-    window.open(`https://chatgpt.com/?q=${encodeURIComponent(text)}`, "_blank", "noopener");
-  };
+function AskBar({ workspaceId, range, account }: { workspaceId: string; range: Range; account: string }) {
   return (
-    <section className="card ask-strip">
-      <span className="ask-strip-icon">
-        <IconSpark size={22} />
-      </span>
-      <div className="ask-strip-text">
-        <h2>Ask Get Matics</h2>
-        <span className="small muted">{sent ? "Question copied and ChatGPT opened in a new tab." : "Explore your data in plain English, in ChatGPT."}</span>
+    <section className="card ask-strip" style={{ display: "grid", gap: 12 }}>
+      <div className="row" style={{ gap: 14 }}>
+        <span className="ask-strip-icon">
+          <IconSpark size={22} />
+        </span>
+        <div className="ask-strip-text">
+          <h2>getmatics AI insights</h2>
+          <span className="small muted">Answered here from this workspace&apos;s data, for the period above.</span>
+        </div>
       </div>
-      <form
-        className="ask-strip-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void ask();
-        }}
-      >
-        <label className="sr-only" htmlFor="insights-ask">
-          Your question
-        </label>
-        <input id="insights-ask" value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. Which keywords should I investigate?" maxLength={500} />
-        <button className="btn btn-primary icon-btn" disabled={!q.trim()} aria-label="Ask in ChatGPT" title="Ask in ChatGPT">
-          <IconSend size={16} />
-        </button>
-      </form>
+      <AskPanel workspaceId={workspaceId} page="insights" range={range} account={account} autoFocus={false} />
     </section>
   );
 }
@@ -510,6 +491,7 @@ export function InsightsView({
   head: ReactNode;
   importing: boolean;
 }) {
+  const { full } = usePlan().plan;
   const [reload, setReload] = useState(0);
   const { data, loading, error } = useInsights(workspaceId, range, account, reload);
   const ok = data?.status === "ok" && !!data.headline;
@@ -603,7 +585,7 @@ export function InsightsView({
                   ? `The last day with spend was ${fmtDay(data.last_activity, true)}, so your campaigns look paused or out of budget since then. Nothing here means zero results: there was simply no activity to judge.`
                   : "Insights need spend in the selected period."}
             </p>
-            {data.last_activity && (
+            {data.last_activity && full && (
               <button
                 className="btn btn-primary"
                 onClick={() =>
@@ -657,6 +639,11 @@ export function InsightsView({
             Insights for older days may change until it finishes.
           </Note>
         )}
+        {data.limited && (
+          <ProNote title={data.limited.hidden ? `${data.limited.hidden} more insight${data.limited.hidden === 1 ? "" : "s"} with Pro` : "Pro answers more"}>
+            {data.limited.hidden ? "Free shows the most urgent ones. " : ""}Pro also answers {data.limited.questions} business questions on this page.
+          </ProNote>
+        )}
 
         <div className="stat-grid">
           <CountCard
@@ -672,6 +659,8 @@ export function InsightsView({
             }}
             title="Insights marked priority attention or worth a look. Click to list them."
           />
+          {!data.limited && (
+            <>
           <CountCard
             icon={<IconCheckCircle size={20} />}
             label="Answered"
@@ -695,6 +684,8 @@ export function InsightsView({
             }}
             title="Questions that need Shopify, Google Analytics or another source that isn't connected yet."
           />
+            </>
+          )}
           <CountCard
             icon={<IconWallet size={20} />}
             label="Spend at issue"
@@ -709,7 +700,7 @@ export function InsightsView({
           <section className="card span-6 exec-card">
             <div className="card-head">
               <h2>
-                <IconSpark size={20} style={{ color: "var(--c-growth)" }} /> Executive summary
+                <IconSpark size={20} style={{ color: "var(--accent)" }} /> Executive summary
               </h2>
             </div>
             <div className="card-body stack" style={{ gap: 14 }}>
@@ -751,7 +742,7 @@ export function InsightsView({
           <div className="span-6">
             <ChartCard
               title={h.value_tracking ? "Conversion value trend" : "Conversions trend"}
-              subtitle={`Google-reported, by ${g}`}
+              subtitle={`Platform-reported, by ${g}`}
               csv={() => ({ headers: ["Period", tdef?.label ?? ""], rows: trend ? trend.labels.map((l, i) => [l, trend.values[i]]) : [] })}
             >
               {(big) =>
@@ -873,7 +864,7 @@ export function InsightsView({
           </section>
         </div>
 
-        <AskBar />
+        <AskBar workspaceId={workspaceId} range={range} account={account} />
 
         <div className="grid-12">
           <div className="span-6">
@@ -917,11 +908,12 @@ export function InsightsView({
           </div>
         </div>
 
+        {!data.limited && (
         <section className="card" id="questions">
           <div className="card-head">
             <div>
               <h2>Business questions</h2>
-              <div className="xsmall muted">Most important first. Answers use Google Ads data until more sources are connected.</div>
+              <div className="xsmall muted">Most important first. Answers use your connected ad platforms, store and website data.</div>
             </div>
             <div className="filter-pills">
               {(
@@ -950,6 +942,7 @@ export function InsightsView({
             )}
           </div>
         </section>
+        )}
 
         <div className="grid-12">
           <div className="span-5">

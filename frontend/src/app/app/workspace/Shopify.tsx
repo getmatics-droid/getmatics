@@ -6,9 +6,9 @@
  */
 
 import { useState } from "react";
-import { api, ShopifyConnection, ShopifyStore, ShopifySyncState, StoreSales } from "@/lib/api";
-import { ago, fmtDay, historyLabel, money, num } from "@/lib/format";
-import { IconAlert, IconCart, IconCheckCircle, IconMore, IconRefresh } from "@/components/icons";
+import { api, ShopifyConnection, ShopifyStore, ShopifySyncState } from "@/lib/api";
+import { ago, fmtDay, historyLabel, num } from "@/lib/format";
+import { IconAlert, IconMore, IconRefresh } from "@/components/icons";
 import { Popover } from "@/components/Popover";
 import { Chip, Note, Tone } from "@/components/ui";
 
@@ -232,150 +232,68 @@ function StoreRow({
   );
 }
 
-export function ShopifySection({
+/** What opens under the Shopify row: the stores, and the form that connects one. */
+export function ShopifyPanel({
   workspaceId,
   shop,
   setShop,
   busy,
   act,
-  returned,
 }: {
   workspaceId: string;
   shop: ShopifyConnection;
   setShop: (c: ShopifyConnection) => void;
   busy: boolean;
   act: (fn: () => Promise<void>) => Promise<void>;
-  returned?: string | null;
 }) {
   const [address, setAddress] = useState("");
-  const message = returned ? SHOPIFY_RETURN[returned] : undefined;
   const any = shop.stores.length > 0;
-  const allConnected = any && shop.stores.every((s) => s.status === "connected");
-  const [label, tone]: [string, Tone] = !any ? ["Not connected", "neutral"] : allConnected ? ["Connected", "good"] : ["Needs attention", "warn"];
   return (
     <>
-      <h2 className="section-title" id="shopify" style={{ scrollMarginTop: 160 }}>
-        Shopify connection
-      </h2>
-      {message && (
-        <Note tone={message.error ? "bad" : "good"} icon={message.error ? <IconAlert /> : <IconCheckCircle />} title={message.title}>
-          {message.text}
-        </Note>
-      )}
       {!shop.configured && shop.can_manage && (
-        <Note tone="warn" icon={<IconAlert />} title="Connecting Shopify is switched off on this server">
-          Missing setting{shop.missing_settings.length === 1 ? "" : "s"}: <strong>{shop.missing_settings.join(", ")}</strong>. Add them to <code>.env</code> (see
-          docs/shopify-setup.md), then run <code>docker compose up -d --force-recreate app sync</code> and reload.
-        </Note>
+        <div className="platform-section">
+          <Note tone="warn" icon={<IconAlert />} title="Connecting Shopify is switched off on this server">
+            Missing setting{shop.missing_settings.length === 1 ? "" : "s"}: <strong>{shop.missing_settings.join(", ")}</strong>. Add them to <code>.env</code> (see
+            docs/shopify-setup.md), then run <code>docker compose up -d --force-recreate app sync</code> and reload.
+          </Note>
+        </div>
       )}
-      <section className="card">
-        <div className="card-pad" style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
-          <span className="icon-sq lg" style={{ color: "var(--c-growth)" }}>
-            <IconCart size={22} />
-          </span>
-          <div className="grow" style={{ minWidth: 220 }}>
-            <div className="row">
-              <h2>Shopify</h2>
-              <Chip tone={tone} dot>
-                {label}
-              </Chip>
-            </div>
-            <div className="small muted">Verified sales: orders, refunds, products and their costs, new and returning customers.</div>
-            <div className="xsmall muted" style={{ marginTop: 2 }}>
-              Read-only: getmatics never changes your store. No customer names, emails, phone numbers or addresses are imported.
-            </div>
+      {shop.stores.map((s) => (
+        <StoreRow key={s.id} workspaceId={workspaceId} store={s} conn={shop} busy={busy} act={act} setShop={setShop} />
+      ))}
+      {shop.can_manage && (
+        <form
+          className="platform-section stack"
+          style={{ gap: 8 }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (address.trim()) window.location.href = api.shopifyConnectUrl(workspaceId, address.trim());
+          }}
+        >
+          <label className="small" style={{ fontWeight: 500 }} htmlFor="shopify-address">
+            {any ? "Connect another store" : "Your store address"}
+          </label>
+          <div className="row wrap">
+            <input
+              id="shopify-address"
+              className="input"
+              style={{ width: 280, maxWidth: "100%" }}
+              placeholder="your-store.myshopify.com"
+              autoFocus={!any}
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              disabled={!shop.configured}
+            />
+            <button className={`btn ${any ? "btn-secondary" : "btn-primary"}`} type="submit" disabled={!shop.configured || !address.trim() || busy}>
+              {any ? "Connect store" : "Continue to Shopify"}
+            </button>
           </div>
-          {shop.can_manage && (
-            <form
-              className="row wrap"
-              style={{ gap: 8 }}
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (address.trim()) window.location.href = api.shopifyConnectUrl(workspaceId, address.trim());
-              }}
-            >
-              <input
-                className="input"
-                style={{ width: 240 }}
-                placeholder="your-store.myshopify.com"
-                aria-label="Store address"
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                disabled={!shop.configured}
-              />
-              <button className="btn btn-primary" type="submit" disabled={!shop.configured || !address.trim() || busy}>
-                {any ? "Connect another store" : "Connect"}
-              </button>
-            </form>
-          )}
-        </div>
-        {any ? (
-          <div>
-            <div className="status-row head" style={{ borderTop: "1px solid var(--line)" }}>
-              <span>Store</span>
-              <span>Imported</span>
-              <span>Last synced</span>
-              <span style={{ textAlign: "right" }}>State</span>
-            </div>
-            {shop.stores.map((s) => (
-              <StoreRow key={s.id} workspaceId={workspaceId} store={s} conn={shop} busy={busy} act={act} setShop={setShop} />
-            ))}
-          </div>
-        ) : (
-          <div className="empty" style={{ borderTop: "1px solid var(--line)" }}>
-            <p className="small muted">
-              Type your store&apos;s myshopify.com address and click Connect. It can differ from the store name: find it in Shopify admin under Settings &gt; Domains, or paste the admin link (admin.shopify.com/store/&hellip;). Shopify asks you to approve read access, then you come back here and the import starts.
-            </p>
-          </div>
-        )}
-      </section>
+          <p className="xsmall muted">
+            Find it in Shopify admin under Settings &gt; Domains, or paste the admin link (admin.shopify.com/store/&hellip;). No customer names, emails, phone
+            numbers or addresses are imported.
+          </p>
+        </form>
+      )}
     </>
-  );
-}
-
-/** Summary tile in "Connected integrations". */
-export function ShopifyCard({ workspaceId, shop, sales }: { workspaceId: string; shop: ShopifyConnection; sales: StoreSales | null }) {
-  const store = shop.stores[0];
-  const [label, tone] = SHOPIFY_STATE[store.sync_state];
-  const cur = sales?.currencies[0];
-  return (
-    <div className={`conn-card ${store.status === "connected" ? "" : "off"}`}>
-      <div className="conn-card-head">
-        <span className="conn-logo" style={{ color: "var(--c-growth)" }}>
-          <IconCart size={26} />
-        </span>
-        <div className="grow" style={{ minWidth: 0 }}>
-          <strong>Shopify</strong>
-          <span className="xsmall muted truncate" style={{ display: "block" }}>
-            {shop.stores.length === 1 ? storeLabel(store) : `${shop.stores.length} stores`}
-          </span>
-        </div>
-        <a className="btn btn-ghost btn-sm" href={`/app/workspace/?id=${encodeURIComponent(workspaceId)}&tab=data#shopify`}>
-          Manage
-        </a>
-      </div>
-      <div style={{ textAlign: "center" }}>
-        <Chip tone={tone} dot>
-          {label}
-        </Chip>
-      </div>
-      <div className="conn-stats" title="Last 30 days, from Shopify">
-        <div>
-          <IconCart />
-          <strong className="tabular">{cur ? num(cur.totals.orders) : "—"}</strong>
-          <span className="xsmall muted">Orders (30d)</span>
-        </div>
-        <div>
-          <IconCheckCircle />
-          <strong className="tabular">{cur ? money(cur.totals.net_sales, cur.currency, { compact: true }) : "—"}</strong>
-          <span className="xsmall muted">Net sales</span>
-        </div>
-        <div>
-          <IconRefresh />
-          <strong className="tabular">{cur?.blended.total_roas != null ? `${cur.blended.total_roas.toFixed(2)}x` : "—"}</strong>
-          <span className="xsmall muted">Total ROAS</span>
-        </div>
-      </div>
-    </div>
   );
 }

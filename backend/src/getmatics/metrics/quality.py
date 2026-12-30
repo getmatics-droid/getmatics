@@ -23,8 +23,36 @@ from getmatics.sync import tables as t
 
 ORDER = ["complete", "partial", "outdated", "pending", "unavailable"]
 LATE_CONVERSION_DAYS = 14
+# Meta credits conversions to the click or view (account attribution setting, 7-day
+# click by default), so recent days keep rising for about a week.
+META_LATE_CONVERSION_DAYS = 7
 MAX_AGE = {"campaign_daily": timedelta(hours=8)}
 DEFAULT_MAX_AGE = timedelta(hours=30)
+
+
+# Reports a Meta Ads account has (see integrations/meta_ads/reports.py); keyword,
+# search-term, product, asset-group, hour and monthly reports are Google Ads only.
+META_REPORTS = frozenset(
+    {
+        "campaigns",
+        "ad_groups",
+        "ads",
+        "conversion_actions",
+        "campaign_daily",
+        "conversion_action_daily",
+        "ad_group_daily",
+        "ad_daily",
+        "device_daily",
+        "country_daily",
+        "platform_daily",
+    }
+)
+
+
+def has_report(platform: str, report: str) -> bool:
+    if platform == "meta_ads":
+        return report in META_REPORTS
+    return report != "platform_daily"
 
 
 @dataclass
@@ -34,6 +62,7 @@ class AccountRef:
     name: str | None
     currency: str | None
     time_zone: str | None
+    platform: str = "google_ads"
 
 
 @dataclass
@@ -95,6 +124,8 @@ async def assess(
     )
     max_age = MAX_AGE.get(report, DEFAULT_MAX_AGE)
     for a in accounts:
+        if not has_report(a.platform, report):
+            continue  # e.g. keywords for a Meta account: nothing missing
         label = a.name or a.customer_id
         c = cov.get(a.id)
         today = dates.account_today(a.time_zone, now)
@@ -137,6 +168,13 @@ async def assess(
             q.worsen("outdated", f"{label}: last synced {c.last_synced_at:%Y-%m-%d %H:%M} UTC.")
         if end >= today:
             q.worsen("partial", "Today is not over yet, so today's figures are incomplete.")
+        elif a.platform == "meta_ads":
+            if end >= today - timedelta(days=META_LATE_CONVERSION_DAYS - 1):
+                q.worsen(
+                    "partial",
+                    f"Meta conversions from the last {META_LATE_CONVERSION_DAYS} days may "
+                    "still go up as Meta credits late conversions to earlier ads.",
+                )
         elif end >= today - timedelta(days=LATE_CONVERSION_DAYS - 1):
             q.worsen(
                 "partial",

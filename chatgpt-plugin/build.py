@@ -135,13 +135,24 @@ def check(plugin: dict[str, Any], mcp: dict[str, Any]) -> list[str]:
     if len(pos) != 5 or len(neg) != 3:
         errors.append("review.test_cases: exactly 5 positive and 3 negative cases")
     for i, case in enumerate(pos):
+        # OpenAI's validator wants plain strings here; tools_triggered is a
+        # comma-separated list of tool names, not a JSON array.
         for key in ("description", "prompt", "tools_triggered", "expected_behavior"):
             if not case.get(key):
                 errors.append(f"positive case {i + 1}: {key} is required")
+            elif not isinstance(case[key], str):
+                errors.append(f"positive case {i + 1}: {key} must be a string")
     for i, case in enumerate(neg):
         for key in ("description", "prompt"):
             if not case.get(key):
                 errors.append(f"negative case {i + 1}: {key} is required")
+            elif not isinstance(case[key], str):
+                errors.append(f"negative case {i + 1}: {key} must be a string")
+    if not isinstance(review.get("commerce", False), bool):
+        errors.append("review.commerce must be true or false")
+    notes = oai.get("publication", {}).get("release_notes")
+    if not isinstance(notes, str) or not notes:
+        errors.append("publication.release_notes must be a non-empty string")
     if not str(review.get("demo_recording_url", "")).startswith("https://"):
         errors.append("review.demo_recording_url must be an HTTPS URL")
 

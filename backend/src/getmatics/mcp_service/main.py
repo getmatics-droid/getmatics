@@ -26,6 +26,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from getmatics import __version__
+from getmatics.billing import plans
 from getmatics.config import get_settings
 from getmatics.db import system_session, tenant_session
 from getmatics.logging_setup import configure_logging
@@ -38,24 +39,37 @@ from getmatics.tenancy.models import Workspace
 from getmatics.well_known import challenge_response
 
 INSTRUCTIONS = """\
-getmatics answers questions about the user's Google Ads performance and, when a
-Shopify store is connected, the store's sales, from data it has imported for one
-workspace. All tools are read-only.
+getmatics answers questions about the user's Google Ads and Meta Ads (Facebook and
+Instagram ads) performance and, when they are connected, the Shopify store's sales,
+website traffic from Google Analytics 4 and organic search from Google Search
+Console, from data it has imported for one workspace. All tools are read-only.
 
 - Money is in each account's or store's own currency. When currencies differ,
   totals are given per currency; never add them together.
-- Google Ads conversions and conversion value are Google-reported (platform figures),
+- Ad tools cover both ad platforms unless you pass platform=google_ads or
+  platform=meta_ads; every account and row says its platform. Google Ads and Meta
+  Ads each count conversions with their own attribution, so one sale can be counted
+  by both: compare conversions per platform, never add them up. Spend, clicks and
+  impressions add up normally. Meta "clicks" are link clicks; Meta ad sets are
+  reported as ad groups; the platform breakdown splits Meta by Facebook, Instagram
+  and other placements.
+- Conversions and conversion value are reported by Google or Meta (platform figures),
   not verified sales. ROAS = conversion value / spend.
-- For Google Ads figures use the platform terms: never call conversions "sales" or
+- For ad platform figures use the platform terms: never call conversions "sales" or
   "orders", conversion value "revenue", cost per conversion "CAC", value per
   conversion "AOV", or ROAS "profit". A conversion may be a lead, a sign-up or a page
-  view, depending on the conversion action.
+  view, depending on the conversion action (Meta: the events the workspace counts).
 - Sales, orders, revenue, average order value, customers, ad spend per new customer
   and profit come from the Shopify store: use get_store_sales and get_top_products.
-  "Total ROAS" there is store net sales / Google Ads spend (all sales, whatever
-  brought them). Estimated profit = net sales - product cost - Google Ads spend; say
-  that other costs are not included. If no store is connected, say so, then answer
-  with the closest Google Ads metric and name it correctly.
+  "Total ROAS" there is store net sales / ad spend (Google Ads and Meta Ads; all
+  sales, whatever brought them). Estimated profit = net sales - product cost - ad
+  spend - the other costs the owner entered; always say what "profit.basis" says is
+  and isn't included. If no store is connected, say so,
+  then answer with the closest ad platform metric and name it correctly.
+- Website traffic (sessions, users, channels, landing pages, GA4 key events) comes
+  from get_website_traffic; organic Google Search clicks, impressions, queries and
+  positions from get_search_performance. GA4 revenue and key events are what the
+  site's tags record, not verified sales; prefer Shopify for sales.
 - Dates are in each account's or store's time zone. Without dates, answers cover the
   last 30 complete days. get_account_overview gives today's date and the dates that
   have data.
@@ -83,6 +97,9 @@ class DatabaseTokenVerifier:
             )
         # Archived workspaces refuse AI access until restored.
         if not permissions.can(role, "ai") or archived is not None:
+            return None
+        # ChatGPT and Claude are part of Pro. The connection works again after upgrading.
+        if not (await plans.for_workspace(grant.workspace_id)).full:
             return None
         return AccessToken(
             token=token,

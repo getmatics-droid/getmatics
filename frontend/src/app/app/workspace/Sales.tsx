@@ -4,13 +4,14 @@
  * Sales: "What did the store actually sell, and did advertising pay for itself?"
  *
  * Verified sales from Shopify (net sales = gross - discounts - refunds; no shipping,
- * no tax), with Google Ads spend beside it: total ROAS = net sales / ad spend, ad spend
- * per new customer, and estimated profit when Shopify has a cost per item for (almost)
- * every product. Missing costs stay missing; they are never counted as zero.
+ * no tax), with ad spend beside it: total ROAS = net sales / ad spend, ad spend
+ * per new customer, and estimated profit after product cost, ad spend and the costs the
+ * owner entered. Missing costs are named; they are never counted as zero.
  */
 
+import Link from "next/link";
 import { ReactNode, useEffect, useState } from "react";
-import { api, Change, StoreSales, StoreSalesCurrency, StoreTotals } from "@/lib/api";
+import { AdPlatform, PLATFORM_LABEL, api, Change, StoreSales, StoreSalesCurrency, StoreTotals } from "@/lib/api";
 import { fmtDay, money, moneyAxis, num, pct } from "@/lib/format";
 import { handleError } from "@/lib/session";
 import { ChartCard, countChange, Donut, Legend, LineChart, StatCard, useToggleSet } from "@/components/viz";
@@ -19,7 +20,9 @@ import { Range } from "@/components/RangePicker";
 import type { MetricDef } from "@/lib/metrics";
 import { Note } from "@/components/ui";
 import { ErrorState, LoadingState } from "@/components/states";
+import { IntelligenceSummary } from "./Summary";
 import { workspaceHref } from "@/components/AppShell";
+import type { Compare } from "@/lib/periods";
 
 const REVENUE = "var(--c-revenue)";
 const SPEND = "var(--c-spend)";
@@ -46,20 +49,20 @@ export function storeRange(range: Range): Range {
   return { ...range, start: shift(range.start), end: shift(range.end) };
 }
 
-function useSales(workspaceId: string, range: Range, products = 10) {
+export function useSales(workspaceId: string, range: Range, products = 10, compare: Compare = "previous", version = 0) {
   const [data, setData] = useState<StoreSales | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     setError(null);
     api
-      .sales(workspaceId, range.start, range.end, products)
+      .sales(workspaceId, range.start, range.end, products, compare)
       .then((d) => live && setData(d))
       .catch((err) => live && setError(handleError(err, "Could not load store sales.")));
     return () => {
       live = false;
     };
-  }, [workspaceId, range.start, range.end, products]);
+  }, [workspaceId, range.start, range.end, products, compare, version]);
   return { data, error };
 }
 
@@ -73,7 +76,7 @@ function NoStore({ workspaceId, canManage }: { workspaceId: string; canManage: b
         <h2 style={{ marginTop: 12 }}>Connect your Shopify store</h2>
         <p className="small muted" style={{ maxWidth: 520, margin: "6px auto 16px" }}>
           See verified sales, average order value, new and returning customers, best-selling products and estimated profit, side by side with your
-          Google Ads spend.
+          ad spend.
         </p>
         {canManage ? (
           <a className="btn btn-primary" href={`${workspaceHref(workspaceId, "data")}#shopify`}>
@@ -280,12 +283,12 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
       label="Total ROAS"
       value={b.total_roas == null ? "—" : `${b.total_roas.toFixed(2)}x`}
       change={b.total_roas == null ? null : moneyChange(b.total_roas, pb.total_roas)}
-      sub={b.total_roas == null ? <span className="xsmall muted">Needs Google Ads spend in {c}</span> : undefined}
+      sub={b.total_roas == null ? <span className="xsmall muted">Needs ad spend in {c}</span> : undefined}
       color="var(--c-traffic)"
       compareLabel={compareLabel}
-      tip="Store net sales divided by Google Ads spend. Counts every sale, whatever brought it."
+      tip="Store net sales divided by ad spend. Counts every sale, whatever brought it."
     />,
-    <StatCard
+    compact ? null : <StatCard
       key="profit"
       def={cardDef("money", "up")}
       currency={c}
@@ -295,16 +298,18 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
       change={b.estimated_profit == null ? null : moneyChange(b.estimated_profit, pb.estimated_profit)}
       sub={
         b.estimated_profit == null ? (
-          <span className="xsmall muted">{t.cost_coverage == null ? "Needs product costs" : `${pct(t.cost_coverage ?? 0, 0)} of sales have a cost`}</span>
+          <span className="xsmall muted">{cur.profit.status === "needs_product_costs" ? `${pct(t.cost_coverage ?? 0, 0)} of sales have a cost` : cur.profit.status === "importing" ? "Orders are importing" : "Not available for this period"}</span>
+        ) : cur.profit.not_comparable ? (
+          <span className="xsmall muted">{cur.profit.rough ? "Rough estimate" : "No fair comparison"}</span>
         ) : undefined
       }
       color="var(--c-growth)"
       compareLabel={compareLabel}
-      tip="Net sales − product cost − Google Ads spend. Shipping, fees and other costs are not included."
+      tip={cur.profit.basis ? `Net sales ${cur.profit.basis}.` : "Net sales minus product cost, ad spend and the costs you entered."}
     />,
   ];
-  if (!compact) {
-    cards.push(
+  // On the Overview, profit has its own card above.
+  cards.push(
       <StatCard
         key="aov"
       def={cardDef("money", "up")}
@@ -317,6 +322,9 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
         compareLabel={compareLabel}
         tip="(Gross sales − discounts) / orders."
       />,
+  );
+  if (!compact) {
+    cards.push(
       <StatCard
         key="new"
       def={cardDef("count", "up")}
@@ -339,14 +347,14 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
         change={b.cost_per_new_customer == null ? null : moneyChange(b.cost_per_new_customer, pb.cost_per_new_customer)}
         color={SPEND}
         compareLabel={compareLabel}
-        tip="Google Ads spend / new customers. Higher is worse."
+        tip="Ad spend / new customers. Higher is worse."
       />,
       <StatCard
         key="spend"
       def={cardDef("money", "neutral")}
       currency={c}
         icon={<IconWallet />}
-        label="Google Ads spend"
+        label="Ad spend"
         value={b.ad_spend == null ? "—" : money(b.ad_spend, c)}
         change={b.ad_spend == null ? null : moneyChange(b.ad_spend, pb.ad_spend)}
         sub={b.ad_spend_share_of_sales != null ? <span className="xsmall muted">{pct(b.ad_spend_share_of_sales, 0)} of net sales</span> : undefined}
@@ -401,6 +409,7 @@ export function SalesView({
     <>
       {head}
       <div className="stack">
+        <IntelligenceSummary workspaceId={workspaceId} page="sales" range={shown} />
         {data.warnings.map((w) => {
           const cut = w.search(/[,;] /);
           const title = cut < 0 ? w : w.slice(0, cut);
@@ -421,10 +430,10 @@ export function SalesView({
               <div className="grid-12">
                 <div className="span-8">
                   <ChartCard
-                    title="Net sales and Google Ads spend"
+                    title="Net sales and ad spend"
                     subtitle={`${fmtDay(shown.start, true)} – ${fmtDay(shown.end, true)} by day${shown.end !== range.end ? " (including today)" : ""}`}
                     csv={() => ({
-                      headers: ["Date", `Net sales (${c})`, "Orders", `Refunds (${c})`, `Google Ads spend (${c})`],
+                      headers: ["Date", `Net sales (${c})`, "Orders", `Refunds (${c})`, `Ad spend (${c})`],
                       rows: daily.map((d) => [d.date, d.net_sales, d.orders, d.refunds, d.ad_spend]),
                     })}
                     filename="sales-and-spend"
@@ -438,7 +447,7 @@ export function SalesView({
                           <Legend
                             items={[
                               { key: "sales", label: "Net sales", color: REVENUE },
-                              { key: "spend", label: "Google Ads spend", color: SPEND },
+                              { key: "spend", label: "Ad spend", color: SPEND },
                             ]}
                             hidden={hidden}
                             onToggle={toggle}
@@ -448,7 +457,7 @@ export function SalesView({
                           labels={daily.map((d) => d.date)}
                           series={[
                             { key: "sales", label: "Net sales", color: REVENUE, values: daily.map((d) => d.net_sales) },
-                            { key: "spend", label: "Google Ads spend", color: SPEND, values: daily.map((d) => d.ad_spend) },
+                            { key: "spend", label: "Ad spend", color: SPEND, values: daily.map((d) => d.ad_spend) },
                           ]}
                           hidden={hidden}
                           format={(v) => money(v, c)}
@@ -479,7 +488,7 @@ export function SalesView({
         })}
         <p className="xsmall muted">
           <IconAlert size={12} style={{ verticalAlign: -2 }} /> {data.source}. Days follow the store&apos;s time zone, and &ldquo;Last N days&rdquo; include today because orders refresh every 30 minutes. Total ROAS and profit use the
-          workspace&apos;s Google Ads spend for the same days.
+          workspace&apos;s ad spend (Google Ads and Meta Ads) for the same days. <Link href={workspaceHref(workspaceId, "settings", "&section=costs")}>Your costs</Link> decide what profit includes.
         </p>
       </div>
     </>
@@ -487,8 +496,7 @@ export function SalesView({
 }
 
 /** Compact store strip for Overview (only when a store is connected). */
-export function StoreStrip({ workspaceId, range }: { workspaceId: string; range: Range }) {
-  const { data } = useSales(workspaceId, range, 1);
+export function StoreStrip({ workspaceId, data, platform = "" }: { workspaceId: string; data: StoreSales | null; platform?: string }) {
   if (!data || data.stores.length === 0 || data.currencies.length !== 1) return null;
   const cur = data.currencies[0];
   const compareLabel = `vs ${fmtDay(data.previous_period.start)} – ${fmtDay(data.previous_period.end)}`;
@@ -504,7 +512,7 @@ export function StoreStrip({ workspaceId, range }: { workspaceId: string; range:
       </div>
       <SalesCards cur={cur} compareLabel={compareLabel} compact />
       <h2 className="section-title" style={{ margin: "10px 0 0" }}>
-        Advertising <span className="xsmall muted" style={{ fontWeight: 400 }}>· Google Ads</span>
+        Advertising <span className="xsmall muted" style={{ fontWeight: 400 }}>· {platform ? PLATFORM_LABEL[platform as AdPlatform] : "Google Ads and Meta Ads"}</span>
       </h2>
     </section>
   );

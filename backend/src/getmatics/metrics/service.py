@@ -15,7 +15,12 @@ from typing import Any, Literal
 from sqlalchemy import String, and_, case, cast, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from getmatics.integrations.models import AdAccount
+from getmatics.integrations.models import (
+    AD_PLATFORMS,
+    GOOGLE_ADS_PROVIDER,
+    META_ADS_PROVIDER,
+    AdAccount,
+)
 from getmatics.metrics import geo, quality
 from getmatics.metrics.dictionary import BASE, SORTABLE, derive
 from getmatics.sync import tables as t
@@ -33,16 +38,36 @@ class BadRequest(ValueError):
     pass
 
 
-def format_customer_id(value: int) -> str:
+def format_customer_id(value: int, platform: str = GOOGLE_ADS_PROVIDER) -> str:
+    """As the platform shows it: Google 123-456-7890, Meta the digits after "act_"."""
+    if platform == META_ADS_PROVIDER:
+        return str(value)
     d = f"{value:010d}"
     return f"{d[:3]}-{d[3:6]}-{d[6:]}"
 
 
 def parse_customer_id(value: str) -> int:
-    digits = str(value).replace("-", "").strip()
-    if not digits.isdigit() or len(digits) > 10:
+    """A Google customer id (with or without dashes) or a Meta ad account id."""
+    digits = str(value).replace("-", "").strip().removeprefix("act_")
+    if not digits.isdigit() or len(digits) > 20:
         raise BadRequest(f"Invalid account id: {value}")
     return int(digits)
+
+
+Platform = Literal["google_ads", "meta_ads"]
+PLATFORMS: tuple[str, ...] = AD_PLATFORMS
+
+
+def parse_platform(value: str | None) -> str | None:
+    """'google_ads', 'meta_ads' (also 'google', 'meta', 'facebook'), or None for all."""
+    v = (value or "").strip().lower().replace(" ", "_").replace("-", "_")
+    if v in ("", "all", "both", "any"):
+        return None
+    aliases = {"google": "google_ads", "meta": "meta_ads", "facebook": "meta_ads"}
+    v = aliases.get(v, v)
+    if v not in PLATFORMS:
+        raise BadRequest("platform must be google_ads, meta_ads or all")
+    return v
 
 
 @dataclass
@@ -52,6 +77,10 @@ class Scope:
     accounts: list[quality.AccountRef]
     start: date
     end: date
+
+    @property
+    def platforms(self) -> set[str]:
+        return {a.platform for a in self.accounts}
 
     @property
     def ids(self) -> list[uuid.UUID]:
@@ -79,7 +108,10 @@ async def resolve(
     start: date,
     end: date,
     account_ids: list[str] | None = None,
+    platform: str | None = None,
 ) -> Scope:
+    """The workspace's selected ad accounts (Google Ads and Meta Ads), optionally only
+    some of them or one platform's."""
     if start > end:
         raise BadRequest("start_date is after end_date")
     ws = await session.get(Workspace, workspace_id)
@@ -88,6 +120,8 @@ async def resolve(
     stmt = select(AdAccount).where(
         AdAccount.workspace_id == workspace_id, AdAccount.selected.is_(True)
     )
+    if platform:
+        stmt = stmt.where(AdAccount.platform == platform)
     if account_ids:
         stmt = stmt.where(AdAccount.customer_id.in_([parse_customer_id(a) for a in account_ids]))
     accounts = (await session.scalars(stmt.order_by(AdAccount.name))).all()
@@ -99,10 +133,11 @@ async def resolve(
         accounts=[
             quality.AccountRef(
                 id=a.id,
-                customer_id=format_customer_id(a.customer_id),
+                customer_id=format_customer_id(a.customer_id, a.platform),
                 name=a.name,
                 currency=a.currency_code,
                 time_zone=a.time_zone,
+                platform=a.platform,
             )
             for a in accounts
         ],
@@ -183,11 +218,20 @@ def envelope(
     **extra: Any,
 ) -> dict[str, Any]:
     currencies = {a.currency for a in scope.accounts}
+    notes = list(warnings or [])
+    if len(scope.platforms) > 1 and results:
+        notes.append(CROSS_PLATFORM_NOTE)
     return {
         "workspace": {"id": scope.workspace_id, "name": scope.workspace_name},
         "period": {"start": scope.start, "end": scope.end},
         "accounts": [
-            {"id": a.customer_id, "name": a.name, "currency": a.currency, "time_zone": a.time_zone}
+            {
+                "id": a.customer_id,
+                "name": a.name,
+                "platform": a.platform,
+                "currency": a.currency,
+                "time_zone": a.time_zone,
+            }
             for a in scope.accounts
         ],
         "currency": currencies.pop() if len(currencies) == 1 else None,
@@ -196,10 +240,16 @@ def envelope(
         "totals_by_currency": totals_by_currency,
         "source": SOURCE,
         "data_quality": q.as_dict(),
-        "warnings": [*(warnings or []), *q.warnings],
+        "warnings": [*notes, *q.warnings],
         **extra,
     }
 
+
+CROSS_PLATFORM_NOTE = (
+    "Google Ads and Meta Ads each count conversions with their own attribution, so one "
+    "sale can be counted by both; compare conversions per platform rather than adding "
+    "them up. Spend, clicks and impressions add up normally."
+)
 
 # --- ranked entity reports ------------------------------------------------------
 
@@ -370,6 +420,7 @@ async def ranked(
         item = {
             "account": a.customer_id,
             "account_name": a.name,
+            "platform": a.platform,
             "currency": a.currency,
             **_with_metrics(d),
         }
@@ -377,6 +428,7 @@ async def ranked(
             item = {
                 "account": a.customer_id,
                 "account_name": a.name,
+                "platform": a.platform,
                 "currency": a.currency,
                 **{k: v for k, v in item.items() if k not in ("campaign_id",)},
             }
@@ -602,13 +654,22 @@ async def last_activity(session: AsyncSession, scope: Scope) -> date | None:
     ).scalar_one_or_none()
 
 
-Dimension = Literal["device", "country", "hour", "day_of_week"]
+Dimension = Literal["device", "country", "hour", "day_of_week", "platform"]
+# Meta placements ("platform" breakdown): Facebook, Instagram, ...
+PLACEMENT_NAMES = {
+    "facebook": "Facebook",
+    "instagram": "Instagram",
+    "audience_network": "Audience Network",
+    "messenger": "Messenger",
+    "threads": "Threads",
+}
 _DOW = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 
 async def breakdown(
     session: AsyncSession, scope: Scope, dimension: Dimension, campaign_ids: list[int] | None = None
 ) -> dict[str, Any]:
+    note = None
     if dimension == "day_of_week":
         f = t.campaign_daily
         key = func.extract("isodow", f.c.date).label("segment")
@@ -617,10 +678,33 @@ async def breakdown(
     else:
         f = t.campaign_segment_daily
         key = f.c.segment_value.label("segment")
-        report = {"device": "device_daily", "country": "country_daily", "hour": "hour_daily"}[
-            dimension
-        ]
+        report = {
+            "device": "device_daily",
+            "country": "country_daily",
+            "hour": "hour_daily",
+            "platform": "platform_daily",
+        }[dimension]
         where = [f.c.segment_type == dimension]
+    if dimension == "platform":
+        # Only Meta splits by placement; Google accounts have no such rows.
+        scope = Scope(
+            workspace_id=scope.workspace_id,
+            workspace_name=scope.workspace_name,
+            accounts=[a for a in scope.accounts if a.platform == META_ADS_PROVIDER],
+            start=scope.start,
+            end=scope.end,
+        )
+        note = "The Facebook / Instagram split needs a Meta Ads account in this workspace."
+    elif dimension == "hour":
+        # Meta's hourly figures are not imported (Meta keeps them 13 months only).
+        scope = Scope(
+            workspace_id=scope.workspace_id,
+            workspace_name=scope.workspace_name,
+            accounts=[a for a in scope.accounts if a.platform != META_ADS_PROVIDER],
+            start=scope.start,
+            end=scope.end,
+        )
+        note = "Hour of day is available for Google Ads accounts only."
     stmt = (
         select(key, f.c.ad_account_id, *_sums(f))
         .where(
@@ -643,6 +727,8 @@ async def breakdown(
         elif dimension == "hour":
             seg = int(seg)
         names: dict[str, Any] = {}
+        if dimension == "platform":
+            names = {"placement": PLACEMENT_NAMES.get(str(seg), str(seg).replace("_", " "))}
         if dimension == "country":
             code, name = geo.country(seg)
             names = {"country_code": code, "country_name": name}
@@ -651,6 +737,7 @@ async def breakdown(
                 "segment": seg,
                 **names,
                 "account": a.customer_id,
+                "platform": a.platform,
                 "currency": a.currency,
                 "_raw": {m: d.get(m) for m in BASE},
                 **_with_metrics(d),
@@ -663,13 +750,15 @@ async def breakdown(
     rows.sort(
         key=lambda r: (
             order.get(r["segment"], r["segment"])
-            if dimension != "device"
+            if dimension not in ("device", "platform")
             else -float(r["cost"] or 0),
             r["account"],
         )
     )
     if dimension == "country":
         warnings.append("Countries are where people were, not where they showed interest.")
+    if note and not scope.accounts:
+        warnings.append(note)
     q = await quality.assess(session, scope.accounts, report, scope.start, scope.end)
     return envelope(scope, q, rows, totals, per_currency, warnings, dimension=dimension)
 
@@ -759,6 +848,7 @@ async def data_status(session: AsyncSession, scope: Scope) -> dict[str, Any]:
             {
                 "account": a.customer_id,
                 "account_name": a.name,
+                "platform": a.platform,
                 "currency": a.currency,
                 "time_zone": a.time_zone,
                 "daily_data_from": daily["first_date"] if daily else None,
@@ -789,8 +879,9 @@ async def workspaces_and_accounts(session: AsyncSession) -> list[dict[str, Any]]
             "name": w.name,
             "accounts": [
                 {
-                    "id": format_customer_id(a.customer_id),
+                    "id": format_customer_id(a.customer_id, a.platform),
                     "name": a.name,
+                    "platform": a.platform,
                     "currency": a.currency_code,
                     "time_zone": a.time_zone,
                 }

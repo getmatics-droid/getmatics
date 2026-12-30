@@ -26,9 +26,10 @@ from typing import Any
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from getmatics.config import get_settings
 from getmatics.integrations import service as integrations_service
-from getmatics.integrations.models import IntegrationStatus
-from getmatics.metrics import goals, quality, sales, service, targets
+from getmatics.integrations.google_web.models import KIND_PROVIDER
+from getmatics.metrics import goals, quality, sales, service, targets, web, web_insights
 from getmatics.sync import dates
 from getmatics.sync import tables as t
 
@@ -90,6 +91,8 @@ RULE_TEXT = [
     "last 14 days, because Google still records late conversions.",
     "Advice follows each campaign's bidding strategy: Smart Bidding and Performance Max "
     "ignore bid adjustments for devices, locations and hours.",
+    "With a store and Google Analytics, a change in sales is split into website visits, "
+    "orders per visit and net sales per order. It shows which one moved, not why it moved.",
     "All conversions and values are Google-reported: not verified sales, revenue, customers or profit.",
 ]
 
@@ -118,7 +121,7 @@ BIDDING_NAMES = {
 SOURCES: dict[str, dict[str, str]] = {
     "google_ads": {"name": "Google Ads", "hint": "Connect Google Ads"},
     "shopify": {"name": "Shopify", "hint": "Connect Shopify in Integrations"},
-    "meta_ads": {"name": "Meta Ads", "hint": "Connect Meta Ads (coming soon)"},
+    "meta_ads": {"name": "Meta Ads", "hint": "Connect Meta Ads in Integrations"},
     "google_analytics": {
         "name": "Google Analytics",
         "hint": "Connect Google Analytics (coming soon)",
@@ -129,7 +132,7 @@ SOURCES: dict[str, dict[str, str]] = {
     },
     "product_costs": {
         "name": "Product costs",
-        "hint": "Add a cost per item to your products in Shopify",
+        "hint": "Add a cost per item in Shopify, or an average margin in Settings > Your costs",
     },
 }
 
@@ -154,15 +157,13 @@ def _rows(env: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 async def connected_sources(session: AsyncSession, scope: service.Scope) -> list[str]:
-    status = await integrations_service.workspace_status(session, scope.workspace_id)
-    providers = ["google_ads"] if status == IntegrationStatus.CONNECTED else []
-    out = {p for p in providers if p in SOURCES}
-    if scope.accounts:
-        out.add("google_ads")
-    else:
-        out.discard("google_ads")
+    # Ad platforms count as connected when the workspace has accounts on them (their
+    # history answers even while a login needs reconnecting).
+    out = {a.platform for a in scope.accounts if a.platform in SOURCES}
     if await sales.stores(session, scope.workspace_id):
         out.add("shopify")  # also when disconnected: its history still answers
+    for s in await web.sources(session, scope.workspace_id):
+        out.add(KIND_PROVIDER[s["kind"]])
     return sorted(out)
 
 
@@ -186,9 +187,12 @@ def account_today(scope: service.Scope) -> date:
     return min(days) if days else datetime.now(UTC).date()
 
 
-async def sync_health(session: AsyncSession, scope: service.Scope) -> dict[str, Any]:
-    """Failed imports in the last 48 hours and the connection state. Error texts stay
-    out: they can carry details from Google that people don't need here."""
+async def sync_health(
+    session: AsyncSession, scope: service.Scope, platform: str | None = None
+) -> dict[str, Any]:
+    """Failed imports in the last 48 hours and the connection state (with ``platform``,
+    of that platform's logins only). Error texts stay out: they can carry details from
+    Google that people don't need here."""
     since = datetime.now(UTC) - timedelta(hours=48)
     failed = (
         await session.execute(
@@ -201,7 +205,10 @@ async def sync_health(session: AsyncSession, scope: service.Scope) -> dict[str, 
             .distinct()
         )
     ).scalars()
-    connection = await integrations_service.workspace_status(session, scope.workspace_id)
+    if platform:
+        connection = await integrations_service.accounts_status(session, scope.ids)
+    else:
+        connection = await integrations_service.workspace_status(session, scope.workspace_id)
     return {
         "failed_reports": sorted(failed),
         "connection": str(connection.value) if connection is not None else None,
@@ -225,9 +232,18 @@ _GOAL_METRIC = {
 
 
 async def gather(
-    session: AsyncSession, scope: service.Scope, today: date | None = None
+    session: AsyncSession,
+    scope: service.Scope,
+    today: date | None = None,
+    ad_platforms: list[str] | None = None,
+    platform: str | None = None,
 ) -> dict[str, Any]:
-    """Every figure build() needs, as plain JSON-able values."""
+    """Every figure build() needs, as plain JSON-able values. ``ad_platforms`` limits
+    the ad spend in the store's blended figures (default: every ad platform).
+
+    ``platform`` says the person picked one ad platform (``scope`` then holds only its
+    accounts). The monthly goals and budget are left out: they are set for the whole
+    workspace, so one platform's share would look behind (or under budget) wrongly."""
     today = today or account_today(scope)
     yesterday = today - timedelta(days=1)
     ps, pe = _prev(scope.start, scope.end)
@@ -239,7 +255,7 @@ async def gather(
                 await targets.get(session, scope.workspace_id), summary["currency"]
             )
         ),
-        "sync": await sync_health(session, scope),
+        "sync": await sync_health(session, scope, platform),
         "currency": summary["currency"],
         "period": _plain(summary["period"]),
         "previous_period": _plain(summary["previous_period"]),
@@ -248,15 +264,39 @@ async def gather(
         "mixed_currency": summary["totals"] is None and len(summary["results"]) > 1,
         "last_activity": _plain(summary.get("last_activity")),
         "connected": await connected_sources(session, scope),
+        "ad_platforms": [platform] if platform else sorted(scope.platforms),
+        "platform": platform,
         "data_quality": _plain(summary["data_quality"]),
         "warnings": summary["warnings"],
     }
-    if out["targets"].get("objective") != "not_set" or await _any_goal(session, scope):
+    if platform:
+        out["targets"]["monthly_budget"] = None
+    elif out["targets"].get("objective") != "not_set" or await _any_goal(session, scope):
         out["goals"] = _plain(await goals.progress(session, scope))
+    out["website"] = _plain(
+        await web_insights.gather(session, scope.workspace_id, scope.start, scope.end)
+    )
+    # Until Google approves the scopes, not everyone can connect these (config.py).
+    out["website_open"] = get_settings().google_web_access.strip().lower() == "all"
     if "shopify" in out["connected"]:
-        out["store"] = await store_inputs(session, scope, today)
+        out["store"] = await store_inputs(session, scope, today, ad_platforms)
         if (out["store"] or {}).get("costs_known"):
             out["connected"] = sorted({*out["connected"], "product_costs"})
+    if len(scope.platforms) > 1:
+        out["platforms"] = []
+        for platform in sorted(scope.platforms):
+            sub = dataclasses.replace(
+                scope, accounts=[a for a in scope.accounts if a.platform == platform]
+            )
+            env = await service.compare(session, sub, ps, pe)
+            out["platforms"].append(
+                {
+                    "platform": platform,
+                    "name": SOURCES[platform]["name"],
+                    "currency": env["currency"],
+                    "totals": _plain(env["totals"]),
+                }
+            )
     if summary["totals"] is None:
         return out
 
@@ -323,10 +363,15 @@ async def gather(
 
 
 async def store_inputs(
-    session: AsyncSession, scope: service.Scope, today: date
+    session: AsyncSession,
+    scope: service.Scope,
+    today: date,
+    ad_platforms: list[str] | None = None,
 ) -> dict[str, Any] | None:
     """Shopify figures for the store questions (one currency only; None otherwise)."""
-    env = await sales.summary(session, scope.workspace_id, scope.start, scope.end)
+    env = await sales.summary(
+        session, scope.workspace_id, scope.start, scope.end, ad_platforms=ad_platforms
+    )
     if len(env["currencies"]) != 1:
         return None
     cur = env["currencies"][0]
@@ -360,16 +405,16 @@ async def store_inputs(
     lm_start = lm_end.replace(day=1)
     before_lm_end = lm_start - timedelta(days=1)
     mtd_start = yesterday.replace(day=1)
-    cov = cur["totals"]["cost_coverage"]
     return {
         "currency": cur["currency"],
-        "costs_known": cov is not None and cov >= sales.COST_COVERAGE_MIN,
+        "costs_known": cur["profit"]["status"] == "ok",
         "period": _plain(
             {
                 "totals": cur["totals"],
                 "previous": cur["previous"],
                 "blended": cur["blended"],
                 "previous_blended": cur["previous_blended"],
+                "profit": cur["profit"],
                 "daily": cur.get("daily", []),
                 "top_products": cur["top_products"],
                 "profitable_products": await sales.top_products(
@@ -392,19 +437,50 @@ async def store_inputs(
 
 
 async def insights(
-    session: AsyncSession, scope: service.Scope, today: date | None = None
+    session: AsyncSession,
+    scope: service.Scope,
+    today: date | None = None,
+    platform: str | None = None,
 ) -> dict[str, Any]:
-    inputs = await gather(session, scope, today)
+    """``platform``: the one ad platform the person picked, if any (see gather)."""
+    inputs = await gather(session, scope, today, platform=platform)
     result = build(inputs)
     return {
         "workspace": {"id": scope.workspace_id, "name": scope.workspace_name},
         "accounts": [
             {"id": a.customer_id, "name": a.name, "currency": a.currency} for a in scope.accounts
         ],
+        "platform": platform,
         "source": service.SOURCE,
         "data_quality": inputs["data_quality"],
         "warnings": inputs["warnings"],
         **result,
+    }
+
+
+FREE_FINDINGS = 3
+
+
+def basic(result: dict[str, Any]) -> dict[str, Any]:
+    """The Free plan's insights: the figures and the most urgent findings, without the
+    answered questions. ``limited`` says what was left out."""
+    found = [
+        (kind, r)
+        for kind in ("alerts", "recommendations")
+        for r in result[kind]
+        if r["severity"] != "none"
+    ]
+    kept = sorted(found, key=lambda x: _rank(x[1]["severity"]))[:FREE_FINDINGS]
+    return {
+        **result,
+        "alerts": [r for k, r in kept if k == "alerts"],
+        "recommendations": [r for k, r in kept if k == "recommendations"],
+        "questions": [],  # people ask them with their credits instead
+        "limited": {
+            "shown": len(kept),
+            "hidden": len(found) - len(kept),
+            "questions": sum(q["status"] != "unavailable" for q in result["questions"]),
+        },
     }
 
 
@@ -533,6 +609,15 @@ class _Ctx:
         self.enough = self.conv >= self.min_conv
         self.tracking_missing = self.cost > 0 and self.conv == 0
         self.connected = set(inp.get("connected") or [])
+        platforms = inp.get("ad_platforms") or ["google_ads"]
+        # How answers name the ad data: "Google Ads", "Meta Ads" or both.
+        self.ads = " and ".join(SOURCES[p]["name"] for p in platforms if p in SOURCES)
+        self.ads = self.ads or "Google Ads"
+        self.reporter = (
+            {"google_ads": "Google", "meta_ads": "Meta"}.get(platforms[0], "Google")
+            if len(platforms) == 1
+            else "the ad platforms"
+        )
         period = inp.get("period") or {}
         self.start, self.end = period.get("start"), period.get("end")
         self.lag_days = 0
@@ -931,14 +1016,14 @@ def _alerts(ctx: _Ctx, campaigns: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "warning",
             "Data import needs attention",
             (
-                "Google Ads needs to be reconnected, so new data isn't being imported."
+                f"{ctx.ads} needs to be reconnected, so new data isn't being imported."
                 if sync.get("connection") == "needs_reconnect"
                 else f"{len(reports)} report{_s(len(reports))} failed to import in the last "
                 "48 hours. Recent figures may be missing (missing is not zero)."
                 if reports
-                else "Google Ads refused the last import."
+                else f"{ctx.ads} refused the last import."
             ),
-            action="Open Integrations and press Sync now, or reconnect Google Ads.",
+            action=f"Open Integrations and press Sync now, or reconnect {ctx.ads}.",
             evidence=[{"label": "Failed reports", "value": ", ".join(reports)}] if reports else [],
             confidence="high",
             basis="observed",
@@ -949,9 +1034,16 @@ def _alerts(ctx: _Ctx, campaigns: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "no_conversions",
             "critical",
             "No conversions recorded",
-            f"{f.money(ctx.cost)} spent and Google reports no conversions. Check that "
-            "conversion tracking works before judging any campaign.",
-            action="Check conversion tracking in Google Ads (Goals > Conversions).",
+            f"{f.money(ctx.cost)} spent and {ctx.reporter} reports no conversions. Check "
+            "that conversion tracking works before judging any campaign.",
+            action=(
+                "Check conversion tracking in Google Ads (Goals > Conversions)"
+                + (" and in Meta Events Manager" if "Meta" in ctx.ads else "")
+                + "."
+                if "Google" in ctx.ads
+                else "Check conversion tracking in Meta Events Manager (pixel and "
+                "Conversions API), and which events count in getmatics Integrations."
+            ),
             metrics=["conversions", "cost_per_conversion"],
             evidence=[{"label": "Spend", "value": f.money(ctx.cost)}],
             confidence="high",
@@ -1038,8 +1130,8 @@ def _alerts(ctx: _Ctx, campaigns: list[dict[str, Any]]) -> list[dict[str, Any]]:
             confidence=ctx.confidence(clicks=clicks),
             basis="threshold",
             limitations=[
-                "Conversions Google records later, or conversions that aren't tracked, "
-                "would change this."
+                f"Conversions {ctx.reporter} records later, or conversions that aren't "
+                "tracked, would change this."
             ]
             + ctx.coverage_notes,
             link={"tab": "campaigns", "filter": "zero_conversions"},
@@ -1103,8 +1195,8 @@ def _alerts(ctx: _Ctx, campaigns: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "set_target",
             "info",
             f"Set a target to judge ROAS {f.x(ctx.roas)}",
-            f"Each {f.money(1)} spent brought {f.money(ctx.roas)} in Google-reported "
-            "conversion value. Conversion values may not include all revenue, and lead or "
+            f"Each {f.money(1)} spent brought {f.money(ctx.roas)} in "
+            f"{ctx.reporter}-reported conversion value. Conversion values may not include all revenue, and lead or "
             "service businesses often use low or no values, so this alone doesn't show "
             "whether the ads are worth it.",
             action="Set your objective and a target ROAS or cost per conversion in Targets.",
@@ -1265,7 +1357,7 @@ def _alerts(ctx: _Ctx, campaigns: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "map_conversions",
             "info",
             "Tell us which conversions are leads",
-            "Your goal is leads, but Google Ads counts every conversion action the same. "
+            f"Your goal is leads, but {ctx.ads} counts every conversion action the same. "
             "Cost per lead and lead counts stay unavailable until the actions are mapped.",
             action="Map your conversion actions in Settings, Goals.",
             metrics=["conversions"],
@@ -1303,6 +1395,30 @@ def _metric_flags(alerts: list[dict[str, Any]]) -> dict[str, dict[str, str]]:
     return flags
 
 
+def campaign_advice(ctx: _Ctx, c: dict[str, Any]) -> tuple[str, str, dict[str, Any] | None]:
+    """Title, action and money at issue for a campaign flagged by _classify."""
+    if c["issue"] == "no_conversions":
+        where = (
+            "search terms"
+            if c.get("channel") in (None, "SEARCH")
+            else "placements, audiences or listing groups"
+        )
+        action = (
+            f"Check its {where}, landing page and conversion actions. If it still "
+            "records no conversions after that, consider pausing it and moving the "
+            "budget to a campaign that converts."
+        )
+        title = f"Fix or pause “{c['campaign']}”"
+        impact = _observed(ctx, c["cost"])
+    else:
+        action = _campaign_action(c)
+        title = f"Rein in “{c['campaign']}”"
+        impact = _estimated(ctx, c["wasted"]) if c["wasted"] else None
+    if c["confidence"] == "low":
+        title = f"Review “{c['campaign']}”"
+    return title, action, impact
+
+
 def _recommendations(ctx: _Ctx, campaigns: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Reviews to consider. getmatics never changes the account: every action is advice
     for a person to check in Google Ads."""
@@ -1318,33 +1434,20 @@ def _recommendations(ctx: _Ctx, campaigns: list[dict[str, Any]]) -> list[dict[st
             "critical",
             "Check conversion tracking",
             f"{f.money(ctx.cost)} spent with no conversions recorded anywhere.",
-            action="In Google Ads, open Goals > Conversions and check each primary action "
-            "shows recent conversions. Fix tracking before cutting campaigns.",
+            action=(
+                "In Google Ads, open Goals > Conversions and check each primary action "
+                "shows recent conversions. Fix tracking before cutting campaigns."
+                if "Google" in ctx.ads
+                else "In Meta Events Manager, check that your pixel and Conversions API "
+                "receive events. Fix tracking before cutting campaigns."
+            ),
             confidence="high",
             basis="observed",
         )
         return recs
 
     for c in [c for c in campaigns if c["verdict"] == "wasting" and c["active"]][:6]:
-        if c["issue"] == "no_conversions":
-            where = (
-                "search terms"
-                if c.get("channel") in (None, "SEARCH")
-                else "placements, audiences or listing groups"
-            )
-            action = (
-                f"Check its {where}, landing page and conversion actions. If it still "
-                "records no conversions after that, consider pausing it and moving the "
-                "budget to a campaign that converts."
-            )
-            title = f"Fix or pause “{c['campaign']}”"
-            impact = _observed(ctx, c["cost"])
-        else:
-            action = _campaign_action(c)
-            title = f"Rein in “{c['campaign']}”"
-            impact = _estimated(ctx, c["wasted"]) if c["wasted"] else None
-        if c["confidence"] == "low":
-            title = f"Review “{c['campaign']}”"
+        title, action, impact = campaign_advice(ctx, c)
         add(
             f"campaign_{c['account']}_{c['campaign_id']}",
             c["severity"],
@@ -1451,7 +1554,7 @@ def _recommendations(ctx: _Ctx, campaigns: list[dict[str, Any]]) -> list[dict[st
             impact=_observed(ctx, total),
             confidence=ctx.confidence(clicks=clicks),
             basis="threshold",
-            limitations=["Conversions Google records later would change this."],
+            limitations=[f"Conversions {ctx.reporter} records later would change this."],
             link=link,
             items=[
                 {"label": label_key(r), "detail": detail(r)}
@@ -1666,8 +1769,9 @@ sales_vs_last_month | Sales and revenue | Compare this month's sales with last m
 aov | Sales and revenue | What is my average order value? | shopify |
 best_sales_day | Sales and revenue | Which day generated the highest sales? | shopify |
 net_revenue | Sales and revenue | How much revenue did I generate after discounts and returns? | shopify |
+sales_change_reason | Sales and revenue | Why did my sales change? | shopify google_analytics |
 best_sellers | Sales and revenue | What are my best-selling products? | shopify |
-gads_spend_last_month | Advertising performance | How much did I spend on Google Ads last month? | google_ads |
+gads_spend_last_month | Advertising performance | How much did I spend on ads last month? | google_ads |
 top_conversion_campaigns | Advertising performance | Which campaigns generated the most conversions? | google_ads |
 cac | Advertising performance | What is my customer acquisition cost? | shopify |
 converting_keywords | Advertising performance | Which keywords generate the most conversions? | google_ads |
@@ -1683,6 +1787,8 @@ returning_customers | Customer and audience | How many customers are returning c
 mobile_sales | Customer and audience | How many conversions came from mobile devices? | google_ads | shopify
 best_segments | Customer and audience | Which audience segments perform best? | google_ads | meta_ads
 region_aov | Customer and audience | Which regions have the highest value per conversion? | google_ads | shopify
+website_traffic | SEO and organic | How many people visited my website? | google_analytics |
+traffic_sources | SEO and organic | Where do my website visitors come from? | google_analytics |
 organic_traffic | SEO and organic | How much organic traffic did my website receive? | search_console |
 organic_keywords | SEO and organic | Which keywords generate the most organic clicks? | search_console |
 landing_pages | SEO and organic | Which landing pages perform best? | google_analytics |
@@ -1707,7 +1813,7 @@ def _period_sentence(ctx: _Ctx, block: dict[str, Any], label: str) -> tuple[str,
     f = ctx.fmt
     t = block.get("totals")
     if not t or not _cur(t, "cost"):
-        return f"No Google Ads spend recorded {label} ({block['start']} to {block['end']}).", []
+        return f"No {ctx.ads} spend recorded {label} ({block['start']} to {block['end']}).", []
     cost = _cur(t, "cost")
     details = [
         {"label": "Spend", "value": f.money(cost), "change": _pct(t, "cost")},
@@ -1755,18 +1861,43 @@ def _answer(
             empty, details = _period_sentence(ctx, b, "last month")
             t = b["totals"]
             ans = empty or (
-                f"{f.money(_cur(t, 'cost'))} on Google Ads from {b['start']} to {b['end']}"
+                f"{f.money(_cur(t, 'cost'))} on {ctx.ads} from {b['start']} to {b['end']}"
                 f"{_vs(_pct(t, 'cost'), 'on the month before')}."
             )
+    elif qid == "google_vs_meta":
+        lines = []
+        for p in ctx.inp.get("platforms") or []:
+            pt, pf = p.get("totals"), _Fmt(p.get("currency"))
+            if not pt:
+                lines.append(f"{p['name']}: amounts are in several currencies, see Advertising.")
+                continue
+            cost, conv = _cur(pt, "cost") or 0.0, _cur(pt, "conversions") or 0.0
+            value = _cur(pt, "conversions_value") or 0.0
+            eff = (
+                f"ROAS {pf.x(_div(value, cost))}"
+                if value > 0 and ctx.use_value
+                else f"{pf.money(_div(cost, conv))} per conversion"
+                if conv
+                else "no conversions"
+            )
+            lines.append(f"{p['name']}: {pf.money(cost)} spend, {pf.num(conv)} conversions, {eff}")
+            details.append(
+                {"label": f"{p['name']} spend", "value": pf.money(cost), "change": _pct(pt, "cost")}
+            )
+            details.append({"label": f"{p['name']} result", "value": eff})
+        if lines:
+            ans = (
+                "; ".join(lines)
+                + ". Each platform credits conversions its own way, so one sale can be "
+                "counted by both: compare them, don't add them up."
+            )
     elif qid == "ad_spend_total":
-        ans = f"{f.money(ctx.cost)} on Google Ads in the selected period."
+        ans = f"{f.money(ctx.cost)} on {ctx.ads} in the selected period."
         if ctx.conv:
             ans += f" It brought {f.num(ctx.conv)} conversions" + (
                 f" worth {f.money(ctx.value)} (ROAS {f.x(ctx.roas)})." if ctx.use_value else "."
             )
-        details = [
-            {"label": "Google Ads", "value": f.money(ctx.cost), "change": _pct(ctx.t, "cost")}
-        ]
+        details = [{"label": ctx.ads, "value": f.money(ctx.cost), "change": _pct(ctx.t, "cost")}]
     elif qid == "top_conversion_campaigns":
         top = sorted([c for c in camps if c["conversions"] > 0], key=lambda c: -c["conversions"])[
             :5
@@ -1924,7 +2055,7 @@ def _answer(
                 )
         details = parts
         ans = (
-            "Best by efficiency among segments Google Ads reports: "
+            f"Best by efficiency among segments {ctx.ads} reports: "
             + ", ".join(f"{p['value']} ({p['label'].lower()[5:]})" for p in parts)
             + ". Audience lists (age, interests) aren't imported yet."
             if parts
@@ -2062,6 +2193,13 @@ STORE_ANSWERED = {
     "profit_vs_last_month",
     "returning_customers",
 }
+# Profit lines that come from the owner's own costs (metrics/profit.py).
+OWNER_COSTS = {
+    "shipping_income": "Shipping paid by customers",
+    "shipping_cost": "Courier cost",
+    "payment_fees": "Payment fees",
+    "fixed_costs": "Fixed monthly costs",
+}
 STORE_COMPLETES = {"weekly_report", "month_changes", "compare_periods"}
 
 
@@ -2192,31 +2330,43 @@ def _store_answer(q: Q, ctx: _Ctx) -> dict[str, Any]:
     elif qid == "cac":
         if bl.get("cost_per_new_customer") is not None:
             ans = (
-                f"{f.money(bl['cost_per_new_customer'])} of Google Ads spend per new customer "
+                f"{f.money(bl['cost_per_new_customer'])} of ad spend per new customer "
                 f"({f.num(t['new_customers'])} new customers, {f.money(bl['ad_spend'])} spend). "
                 "All new customers are counted, whatever brought them."
             )
             details = [
                 {"label": "New customers", "value": f.num(t["new_customers"])},
-                {"label": "Google Ads spend", "value": f.money(bl["ad_spend"])},
+                {"label": "Ad spend", "value": f.money(bl["ad_spend"])},
             ]
         elif not t["new_customers"]:
             ans = "No new customers in this period."
         else:
-            ans = "Needs Google Ads spend in the store's currency for this period."
+            ans = "Needs ad spend in the store's currency for this period."
     elif qid in ("profit", "margin"):
         if bl.get("estimated_profit") is not None:
+            pr = per.get("profit") or {}
+            lines = {x["key"]: x["amount"] for x in pr.get("lines") or []}
+            cost = -lines["product_cost"] if "product_cost" in lines else t["product_cost"] or 0
+            # The owner's own costs as one total: the separate amounts stay in the app.
+            other = -sum(v for k, v in lines.items() if k in OWNER_COSTS)
             ans = (
                 f"About {f.money(bl['estimated_profit'])} estimated profit "
                 f"({f.pct(bl.get('estimated_margin'))} of net sales): {f.money(t['net_sales'])} net "
-                f"sales minus {f.money(t['product_cost'])} product cost and "
-                f"{f.money(bl['ad_spend'] or 0)} Google Ads spend. Other costs (shipping, fees, "
-                "staff) are not included."
+                f"sales minus {f.money(cost)} product cost and "
+                f"{f.money(bl['ad_spend'] or 0)} ad spend"
             )
+            if any(k in lines for k in OWNER_COSTS):
+                ans += f", {'minus' if other >= 0 else 'plus'} {f.money(abs(other))} for the costs you entered"
+            ans += f". This is {pr.get('basis') or 'after product cost and ad spend; other costs not included'}."
             details = [
                 money_row("Net sales", "net_sales"),
-                {"label": "Product cost", "value": f.money(t["product_cost"])},
-                {"label": "Google Ads spend", "value": f.money(bl["ad_spend"] or 0)},
+                {"label": "Product cost", "value": f.money(cost)},
+                {"label": "Ad spend", "value": f.money(bl["ad_spend"] or 0)},
+                *(
+                    {"label": label, "value": f.money(abs(lines[k]))}
+                    for k, label in OWNER_COSTS.items()
+                    if k in lines
+                ),
                 {"label": "Estimated profit", "value": f.money(bl["estimated_profit"])},
             ]
             prio = "good" if bl["estimated_profit"] > 0 else "critical"
@@ -2268,10 +2418,47 @@ def _store_answer(q: Q, ctx: _Ctx) -> dict[str, Any]:
     return {"answer": ans, "details": details, "priority": prio}
 
 
+# Questions only Google Ads data can answer (Meta Ads has no keywords).
+GOOGLE_ONLY = {"converting_keywords", "google_vs_meta"}
+
+
+def _has(ctx: _Ctx, source: str, qid: str) -> bool:
+    """Is the source connected? Advertising questions written for Google Ads are
+    answered from Meta Ads too, unless they need Google-only data."""
+    if source in ctx.connected:
+        return True
+    return source == "google_ads" and "meta_ads" in ctx.connected and qid not in GOOGLE_ONLY
+
+
+def _hint(inp: dict[str, Any], source: str) -> str:
+    if source in (web_insights.GA, web_insights.GSC) and inp.get("website_open"):
+        return SOURCES[source]["hint"].replace(" (coming soon)", " in Integrations")
+    return SOURCES[source]["hint"]
+
+
+def _web_answer(q: Q, inp: dict[str, Any]) -> dict[str, Any]:
+    store, ga = inp.get("store") or {}, (inp.get("website") or {}).get("ga") or {}
+    return web_insights.answer(q["id"], inp, _Fmt(store.get("currency")), _Fmt(ga.get("currency")))
+
+
+def _web_questions(inp: dict[str, Any]) -> list[dict[str, Any]]:
+    """The answered website questions alone, for a period without ad activity."""
+    connected = set(inp.get("connected") or [])
+    out = []
+    for q in QUESTIONS:
+        if q["id"] in web_insights.ANSWERED and set(q["requires"]) <= connected:
+            a = _web_answer(q, inp)
+            if a["answer"]:
+                out.append(
+                    {**q, "status": "answered", **a, "missing": [], "hint": None, "note": None}
+                )
+    return sorted(out, key=lambda q: _rank(q["priority"]))
+
+
 def _questions(ctx: _Ctx, camps, alerts, recs) -> list[dict[str, Any]]:
     out = []
     for q in QUESTIONS:
-        missing = [s for s in q["requires"] if s not in ctx.connected]
+        missing = [s for s in q["requires"] if not _has(ctx, s, q["id"])]
         if missing:
             out.append(
                 {
@@ -2281,7 +2468,7 @@ def _questions(ctx: _Ctx, camps, alerts, recs) -> list[dict[str, Any]]:
                     "answer": None,
                     "details": [],
                     "missing": missing,
-                    "hint": SOURCES[missing[0]]["hint"],
+                    "hint": _hint(ctx.inp, missing[0]),
                     "note": "Needs " + " and ".join(SOURCES[s]["name"] for s in missing) + ".",
                 }
             )
@@ -2290,10 +2477,12 @@ def _questions(ctx: _Ctx, camps, alerts, recs) -> list[dict[str, Any]]:
         partial = [
             s
             for s in q["complete_with"]
-            if s not in ctx.connected or (s == "shopify" and q["id"] not in STORE_COMPLETES)
+            if not _has(ctx, s, q["id"]) or (s == "shopify" and q["id"] not in STORE_COMPLETES)
         ]
         if q["id"] in STORE_ANSWERED:
             a = _store_answer(q, ctx)
+        elif q["id"] in web_insights.ANSWERED:
+            a = _web_answer(q, ctx.inp)
         else:
             a = _answer(q, ctx, camps, alerts, recs)
             store = ctx.inp.get("store")
@@ -2339,7 +2528,7 @@ def _questions(ctx: _Ctx, camps, alerts, recs) -> list[dict[str, Any]]:
                 "missing": partial,
                 "hint": SOURCES[partial[0]]["hint"] if partial else None,
                 "note": (
-                    ("From Google Ads data only. " if "google_ads" in q["requires"] else "")
+                    (f"From {ctx.ads} data only. " if "google_ads" in q["requires"] else "")
                     + " and ".join(SOURCES[s]["name"] for s in partial)
                     + " would make this complete."
                     if partial
@@ -2354,9 +2543,17 @@ def _questions(ctx: _Ctx, camps, alerts, recs) -> list[dict[str, Any]]:
 
 
 def build(inp: dict[str, Any]) -> dict[str, Any]:
+    from getmatics.metrics import summary
+
+    result = _build(inp)
+    result["summaries"] = summary.build(inp, result, _Fmt)
+    return result
+
+
+def _build(inp: dict[str, Any]) -> dict[str, Any]:
     connected = inp.get("connected") or []
     sources = [
-        {"id": k, "name": v["name"], "connected": k in connected, "hint": v["hint"]}
+        {"id": k, "name": v["name"], "connected": k in connected, "hint": _hint(inp, k)}
         for k, v in SOURCES.items()
     ]
     base = {
@@ -2385,7 +2582,7 @@ def build(inp: dict[str, Any]) -> dict[str, Any]:
             "metric_flags": {},
             "campaigns": {"top": [], "wasting": [], "history": [], "count": 0},
             "recommendations": [],
-            "questions": [],
+            "questions": _web_questions(inp),
         }
     ctx = _Ctx(inp)
     f = ctx.fmt
@@ -2414,7 +2611,7 @@ def build(inp: dict[str, Any]) -> dict[str, Any]:
             else f" ({f.money(ctx.cpa)} each)."
         )
     else:
-        summary += " and Google reports no conversions."
+        summary += f" and {ctx.reporter} reports no conversions."
     if unconverted > 0:
         summary += (
             f" {f.money(unconverted)} ({f.pct(unconverted / ctx.cost)}) went to campaigns "

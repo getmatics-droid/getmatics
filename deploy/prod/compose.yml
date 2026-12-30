@@ -41,29 +41,38 @@ services:
     logging: *logging
     networks: [internal]
 
-  # Nightly pg_dump at 02:30 server time, kept 14 days in ./backups. Copy them off
-  # the server too (docs/deploy-vps.md).
+  # Nightly database backup at 02:30 server time, checked after writing, kept 14 days
+  # in ./backups; copied off the server and monitored when BACKUP_* is set in .env
+  # (docs/deploy-vps.md). "unhealthy" in `ps` means the last backup failed.
   backup:
-    image: postgres:16
+    build:
+      context: .
+      dockerfile: backup.Dockerfile
+    image: getmatics-backup:latest
+    init: true
     restart: unless-stopped
     environment:
-      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGHOST: db
+      PGDATABASE: getmatics
+      # The superuser: Row Level Security makes dumps by the app's role fail.
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_SUPERUSER_PASSWORD}
+      BACKUP_PING_URL: ${BACKUP_PING_URL:-}
+      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+      BACKUP_S3_REGION: ${BACKUP_S3_REGION:-auto}
+      BACKUP_S3_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:-}
+      BACKUP_S3_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:-}
     volumes:
       - ./backups:/backups
-    entrypoint: ["sh", "-c"]
-    command:
-      - |
-        while true; do
-          now=$$(date +%s); next=$$(date -d "tomorrow 02:30" +%s 2>/dev/null || echo $$((now + 86400)))
-          today=$$(date -d "today 02:30" +%s 2>/dev/null || echo 0)
-          [ "$$today" -gt "$$now" ] && next=$$today
-          sleep $$((next - now))
-          f=/backups/getmatics-$$(date +%Y%m%d-%H%M).dump
-          pg_dump -h db -U getmatics -d getmatics -Fc -f "$$f.tmp" && mv "$$f.tmp" "$$f" && echo "backup $$f"
-          find /backups -name 'getmatics-*.dump' -mtime +14 -delete
-        done
+    healthcheck:
+      test: ["CMD", "sh", "/usr/local/bin/backup.sh", "check"]
+      interval: 5m
+      timeout: 10s
+      retries: 1
+      start_period: 5m
     depends_on:
-      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
     logging: *logging
     networks: [internal]
 
@@ -107,6 +116,18 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
 
+  # Marketing site (site/): static HTML served by nginx, built from the repo.
+  # Now on SITE_PREVIEW_DOMAIN; moves to getmatics.com later (docs/marketing-site.md).
+  site:
+    build:
+      context: ../../site
+      args:
+        SITE_INDEXABLE: ${SITE_INDEXABLE:-false}
+    image: getmatics-site:latest
+    restart: unless-stopped
+    logging: *logging
+    networks: [internal]
+
   caddy:
     image: caddy:2
     restart: unless-stopped
@@ -115,12 +136,13 @@ services:
       SITE_DOMAIN: ${SITE_DOMAIN:?set SITE_DOMAIN}
       APP_DOMAIN: ${APP_DOMAIN:?set APP_DOMAIN}
       MCP_DOMAIN: ${MCP_DOMAIN:?set MCP_DOMAIN}
+      SITE_PREVIEW_DOMAIN: ${SITE_PREVIEW_DOMAIN:-new.getmatics.com}
       ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
-    depends_on: [app, mcp]
+    depends_on: [app, mcp, site]
     logging: *logging
     networks:
       internal:

@@ -1,10 +1,14 @@
 "use client";
 
 /*
- * Overview: "Is my advertising turning into results, and what needs me?"
+ * Overview: "Am I really making money, and what needs me?"
  *
- * Layout (Dec 2026 redesign): four metric cards, a performance trend with a metric
- * switch and the comparison period, spend by campaign, top insights, conversions by
+ * With a Shopify store it leads with estimated profit, how it was worked out and the
+ * "Fix this week" list. Without one it stays ad-focused: conversion value is not sales,
+ * so it is never turned into profit.
+ *
+ * Below (Dec 2026 redesign): summary, store cards, four metric cards, a performance trend with a metric
+ * switch and the comparison period, spend by campaign, conversions by
  * day / hour and by device, and the campaign table. Every chart follows the page's date
  * range, comparison (previous period or previous year), account and campaign filters.
  *
@@ -15,7 +19,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { api, Change, Envelope, InsightRecord, Insights, MetricRow, Severity, SummaryRow } from "@/lib/api";
+import { api, Change, Envelope, MetricRow, SummaryRow } from "@/lib/api";
 import { addDays, daysBetween, fmtDay, iso, parseDay, titleCase, toNum } from "@/lib/format";
 import { groupSums, MetricKey, metricOf, METRICS } from "@/lib/metrics";
 import { colorMap, METRIC_COLOR, OTHER } from "@/lib/palette";
@@ -24,12 +28,18 @@ import { handleError } from "@/lib/session";
 import { ChartCard, ColumnChart, DeltaPill, Donut, Legend, LineChart, Slice, Spark, StatCard, useToggleSet } from "@/components/viz";
 import { IconAlert, IconArrowRight, IconBars, IconCalendar, IconCheckCircle, IconCursor, IconInfo, IconMoney, IconSpark, IconTarget, IconWallet } from "@/components/icons";
 import { Range } from "@/components/RangePicker";
+import { ProNote } from "@/components/ProGate";
+import { usePlan } from "@/lib/plan";
 import { Note, Segmented } from "@/components/ui";
 import { ErrorState, LoadingState } from "@/components/states";
 import { workspaceHref } from "@/components/AppShell";
+import { FixThisWeek } from "./FixThisWeek";
 import { GoalProgressCard } from "./Goals";
 import { useInsights } from "./Insights";
-import { StoreStrip } from "./Sales";
+import { ProfitPanel } from "./Profit";
+import { StoreStrip, useSales } from "./Sales";
+import { IntelligenceSummary } from "./Summary";
+import { WebsiteStrip } from "./Website";
 
 type Totals = Record<string, Change>;
 type TrendEnv = Envelope<MetricRow> & { granularity?: string };
@@ -38,12 +48,13 @@ interface Payload {
   key: string;
   summary: Envelope<SummaryRow, Totals>;
   trend: TrendEnv;
-  prevTrend: TrendEnv;
+  prevTrend: TrendEnv | null;
   campaigns: Envelope<MetricRow>;
   split: TrendEnv;
   devices: Envelope<MetricRow>;
   weekdays: Envelope<MetricRow>;
   hours: Envelope<MetricRow>;
+  placements: Envelope<MetricRow> | null;
 }
 
 export { granularityFor };
@@ -59,63 +70,12 @@ const CARD_ICON: Partial<Record<MetricKey, ReactNode>> = {
 
 export const campaignKey = (r: { account?: unknown; campaign_id?: unknown }) => `${r.account}-${r.campaign_id}`;
 
-const SEV_ORDER: Severity[] = ["critical", "warning", "opportunity", "info", "good", "none"];
-
 function StatusChip({ status }: { status: unknown }) {
   if (!status) return <span className="muted">—</span>;
   const s = String(status).toLowerCase();
   return <span className={`status-chip ${s}`}>{titleCase(s)}</span>;
 }
 export { StatusChip };
-
-function TopInsights({ workspaceId, insights }: { workspaceId: string; insights: Insights | null }) {
-  const href = workspaceHref(workspaceId, "insights");
-  const items: InsightRecord[] = insights && insights.status === "ok" ? [...insights.alerts, ...insights.recommendations] : [];
-  const seen = new Set<string>();
-  const top = items
-    .filter((i) => i.severity !== "none" && !seen.has(i.id) && seen.add(i.id))
-    .sort((a, b) => SEV_ORDER.indexOf(a.severity) - SEV_ORDER.indexOf(b.severity))
-    .slice(0, 3);
-  return (
-    <section className="card" style={{ height: "100%" }}>
-      <div className="card-head">
-        <h2>
-          <IconSpark size={18} style={{ color: "var(--c-growth)" }} /> Top insights
-        </h2>
-        <Link className="small" href={href}>
-          See all insights <IconArrowRight size={14} style={{ verticalAlign: -2 }} />
-        </Link>
-      </div>
-      <div className="card-body" style={{ paddingTop: 4 }}>
-        {!insights ? (
-          <p className="small muted">Checking what needs attention…</p>
-        ) : top.length === 0 ? (
-          <div className="row small muted" style={{ padding: "12px 0" }}>
-            <IconCheckCircle style={{ color: "var(--c-growth)" }} />
-            {insights.status === "ok" ? "Nothing needs attention in this period." : "Insights need one currency and some spend in this period."}
-          </div>
-        ) : (
-          <div className="insight-rows">
-            {top.map((i) => (
-              <Link key={i.id} className="insight-row" href={href} title={i.why || i.detail}>
-                <span className={`insight-icon ${i.severity}`}>{i.severity === "critical" || i.severity === "warning" ? <IconAlert size={18} /> : i.severity === "good" ? <IconCheckCircle size={18} /> : <IconInfo size={18} />}</span>
-                <span className="grow">
-                  <span style={{ display: "block", fontWeight: 600 }} className="truncate">
-                    {i.title}
-                  </span>
-                  <span className="xsmall muted" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
-                    {i.detail}
-                  </span>
-                </span>
-                <IconArrowRight size={14} className="muted" />
-              </Link>
-            ))}
-          </div>
-        )}
-      </div>
-    </section>
-  );
-}
 
 export function Dashboard({
   workspaceId,
@@ -129,8 +89,11 @@ export function Dashboard({
   head,
   importing,
   canEditGoals = false,
+  platform = "",
 }: {
   canEditGoals?: boolean;
+  /** "" all ad platforms, or "google_ads" / "meta_ads". */
+  platform?: string;
   workspaceId: string;
   range: Range;
   setRange: (r: Range) => void;
@@ -143,43 +106,52 @@ export function Dashboard({
   importing: boolean;
 }) {
   const router = useRouter();
+  const { full } = usePlan().plan;
   const [data, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [metric, setMetric] = useState<MetricKey>("conversions_value");
   const [timeView, setTimeView] = useState<"day" | "hour">("day");
+  const [splitView, setSplitView] = useState<"device" | "placement">("device");
   const [hiddenTrend, toggleTrend] = useToggleSet();
-  const { data: insights } = useInsights(workspaceId, range, account);
+  const { data: insights } = useInsights(workspaceId, range, account, 0, false, platform);
+  const [costsVersion, setCostsVersion] = useState(0);
+  // The whole store: not shown when the page is filtered to one ad account or campaign.
+  const { data: store, error: storeError } = useSales(workspaceId, range, 1, compare, costsVersion);
   const latest = useRef("");
   const [retry, setRetry] = useState(0);
 
   const g = granularityFor(range);
   // campaign filter: "<customer id>~<campaign id>"
   const [campAccount, campId] = campaign ? campaign.split("~") : ["", ""];
-  const key = `${range.start}|${range.end}|${account}|${compare}|${campaign}`;
+  const key = `${range.start}|${range.end}|${account}|${compare}|${campaign}|${platform}`;
   const prevRange = comparisonRange(range, compare);
 
   useEffect(() => {
     latest.current = key;
     setLoading(true);
     const acct = campAccount || account || undefined;
-    const p = { start: range.start, end: range.end, account: acct, campaign_id: campId || undefined };
-    const all = { start: range.start, end: range.end, account: acct };
-    const prev = { ...comparisonRange(range, compare), account: acct, campaign_id: campId || undefined };
+    const plat = platform || undefined;
+    const p = { start: range.start, end: range.end, account: acct, campaign_id: campId || undefined, platform: plat };
+    const all = { start: range.start, end: range.end, account: acct, platform: plat };
+    const prev = { ...comparisonRange(range, compare), account: acct, campaign_id: campId || undefined, platform: plat };
     const get = <E,>(path: string, params: Record<string, string | undefined>) => api.metrics<E>(workspaceId, path, params as never);
     Promise.all([
       get<Envelope<SummaryRow, Totals>>("summary", { ...p, compare }),
       get<TrendEnv>("trend", { ...p, granularity: g }),
-      get<TrendEnv>("trend", { ...prev, granularity: g }),
+      // Days before the last 30 are part of Pro.
+      full ? get<TrendEnv>("trend", { ...prev, granularity: g }) : Promise.resolve(null),
       get<Envelope<MetricRow>>("rank/campaigns", { ...all, limit: "50" }),
       get<TrendEnv>("trend", { ...all, granularity: g, split: "campaign" }),
       get<Envelope<MetricRow>>("breakdown/device", p),
       get<Envelope<MetricRow>>("breakdown/day_of_week", p),
       get<Envelope<MetricRow>>("breakdown/hour", p),
+      // Meta placements (Facebook, Instagram, ...): empty without Meta accounts.
+      platform === "google_ads" ? Promise.resolve(null) : get<Envelope<MetricRow>>("breakdown/platform", p).catch(() => null),
     ])
-      .then(([summary, trend, prevTrend, campaigns, split, devices, weekdays, hours]) => {
+      .then(([summary, trend, prevTrend, campaigns, split, devices, weekdays, hours, placements]) => {
         if (latest.current !== key) return; // a newer request owns the screen
-        setData({ key, summary, trend, prevTrend, campaigns, split, devices, weekdays, hours });
+        setData({ key, summary, trend, prevTrend, campaigns, split, devices, weekdays, hours, placements });
         setError(null);
       })
       .catch((err) => latest.current === key && setError(handleError(err, "Could not load the overview.")))
@@ -194,7 +166,7 @@ export function Dashboard({
 
   const series = useMemo(() => seriesOf(trendRows, range.start, range.end, g, metric), [trendRows, range, g, metric]);
   const prevSeries = useMemo(
-    () => seriesOf((data?.prevTrend.results ?? []) as Record<string, unknown>[], prevRange.start, prevRange.end, g, metric),
+    () => seriesOf((data?.prevTrend?.results ?? []) as Record<string, unknown>[], prevRange.start, prevRange.end, g, metric),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [data, prevRange.start, prevRange.end, g, metric],
   );
@@ -204,11 +176,26 @@ export function Dashboard({
     return out;
   }, [trendRows, range, g]);
 
+  const profit = !campaign && !account && (
+    <ProfitPanel workspaceId={workspaceId} data={store} error={storeError} canEdit={canEditGoals} onCostsSaved={() => setCostsVersion((v) => v + 1)} />
+  );
+
+  const noStore = store !== null && store.stores.length === 0;
+  const summary = !campaign && <IntelligenceSummary workspaceId={workspaceId} page="overview" range={range} account={account} platform={platform} insights={insights} />;
+  const fixes =
+    !campaign &&
+    (full ? (
+      <FixThisWeek workspaceId={workspaceId} account={account} platform={platform} />
+    ) : (
+      <ProNote title="Fix this week is part of Pro">A short list of what to fix first, ranked by the money at stake.</ProNote>
+    ));
+
   // ---------- states ----------
   if (!data && error) {
     return (
       <>
         {head}
+        {profit && <div style={{ marginBottom: 16 }}>{profit}</div>}
         <ErrorState title="Could not load the overview" message={error} onRetry={() => setRetry((n) => n + 1)} />
       </>
     );
@@ -275,6 +262,7 @@ export function Dashboard({
         {head}
         <div className="stack">
           {notes}
+          {profit}
           <section className="card">
             <div className="empty">
               <span className="icon-sq lg">
@@ -288,7 +276,7 @@ export function Dashboard({
                     ? "The first days are still importing. This fills in within a few minutes."
                     : "No campaign activity has been imported for these accounts."}
               </p>
-              {s.last_activity && (
+              {s.last_activity && full && (
                 <div className="row wrap" style={{ justifyContent: "center" }}>
                   <button className="btn btn-primary" onClick={() => setRange({ preset: "custom", start: iso(addDays(parseDay(s.last_activity!), -29)), end: s.last_activity! })}>
                     Show the 30 days up to {fmtDay(s.last_activity)} <IconArrowRight />
@@ -311,6 +299,7 @@ export function Dashboard({
         {head}
         <div className="stack">
           {notes}
+          {profit}
           <Note tone="neutral" icon={<IconInfo />} title="These accounts use different currencies">
             Amounts can&apos;t be added together. Pick one account to see its overview.
           </Note>
@@ -399,7 +388,19 @@ export function Dashboard({
     .map(([seg, sums]) => ({ seg, sums }))
     .sort((a, b) => (metricOf(b.sums, "cost") ?? 0) - (metricOf(a.sums, "cost") ?? 0));
   const deviceColors = colorMap(["MOBILE", "DESKTOP", "TABLET", "CONNECTED_TV", "OTHER"]);
-  const devTotal = devices.reduce((a, d) => a + (metricOf(d.sums, brKey) ?? 0), 0);
+  // Facebook / Instagram / ... (Meta accounts only): the device card can show this split instead.
+  const placementRows = (data.placements?.results ?? []) as Record<string, unknown>[];
+  const placementNames = new Map(placementRows.map((r) => [String(r.segment), String(r.placement ?? r.segment)]));
+  const placements = [...groupSums(placementRows, (r) => String(r.segment)).entries()]
+    .map(([seg, sums]) => ({ seg, sums }))
+    .sort((a, b) => (metricOf(b.sums, "cost") ?? 0) - (metricOf(a.sums, "cost") ?? 0));
+  const placementColors = colorMap(["facebook", "instagram", "messenger", "audience_network", "threads", "whatsapp"]);
+  const hasPlacements = placements.length > 0;
+  const byPlacement = hasPlacements && splitView === "placement";
+  const slices = byPlacement ? placements : devices;
+  const sliceLabel = (seg: string) => (byPlacement ? (placementNames.get(seg) ?? seg) : titleCase(seg));
+  const sliceColor = (seg: string) => (byPlacement ? placementColors.get(seg) : deviceColors.get(seg)) ?? OTHER;
+  const devTotal = slices.reduce((a, d) => a + (metricOf(d.sums, brKey) ?? 0), 0);
   const timeLabels = timeView === "day" ? DAYS : Array.from({ length: 24 }, (_, h) => String(h));
   const timeValues = timeLabels.map((d) => {
     const m = timeView === "day" ? weekdays.get(d) : hours.get(d);
@@ -421,7 +422,13 @@ export function Dashboard({
           </Note>
         )}
 
-        {!campaign && !account && <StoreStrip workspaceId={workspaceId} range={range} />}
+        {profit}
+
+        {noStore ? summary : fixes}
+
+        {noStore ? fixes : summary}
+
+        {!campaign && !account && <StoreStrip workspaceId={workspaceId} data={store} platform={platform} />}
 
         <div className="stat-grid">
           {(["cost", "conversions_value", "conversions", "roas"] as MetricKey[]).map((k, i) => (
@@ -467,7 +474,7 @@ export function Dashboard({
                     <Legend
                       items={[
                         { key: "cur", label: `${fmtDay(range.start)} – ${fmtDay(range.end)}`, color: trendColor },
-                        { key: "prev", label: compare === "year" ? "Previous year" : "Previous period", color: "var(--muted)", dashed: true },
+                        ...(full ? [{ key: "prev", label: compare === "year" ? "Previous year" : "Previous period", color: "var(--muted)", dashed: true }] : []),
                       ]}
                       hidden={hiddenTrend}
                       onToggle={toggleTrend}
@@ -477,7 +484,7 @@ export function Dashboard({
                     labels={series.labels}
                     series={[
                       { key: "cur", label: def.label, color: trendColor, values: series.values },
-                      { key: "prev", label: compare === "year" ? "Previous year" : "Previous period", color: "var(--muted)", values: prevSeries.values, labels: prevSeries.labels, dashed: true },
+                      ...(full ? [{ key: "prev", label: compare === "year" ? "Previous year" : "Previous period", color: "var(--muted)", values: prevSeries.values, labels: prevSeries.labels, dashed: true }] : []),
                     ]}
                     hidden={hiddenTrend}
                     format={(v) => def.fmt(v, currency)}
@@ -517,10 +524,7 @@ export function Dashboard({
             </ChartCard>
           </div>
 
-          <div className="span-4">
-            <TopInsights workspaceId={workspaceId} insights={insights && insights.period.start === range.start && insights.period.end === range.end ? insights : null} />
-          </div>
-          <div className="span-4">
+          <div className="span-6">
             <ChartCard
               title={`${brDef.label} by ${timeView === "day" ? "day of week" : "hour"}`}
               subtitle={timeView === "hour" ? "Account time zone" : undefined}
@@ -541,20 +545,37 @@ export function Dashboard({
               )}
             </ChartCard>
           </div>
-          <div className="span-4">
+          <div className="span-6">
             <ChartCard
-              title={`${brDef.label} by device`}
-              csv={() => ({ headers: ["Device", brDef.label, "Spend", "ROAS"], rows: devices.map((d) => [titleCase(d.seg), metricOf(d.sums, brKey), metricOf(d.sums, "cost"), metricOf(d.sums, "roas")]) })}
+              title={`${brDef.label} by ${byPlacement ? "Meta placement" : "device"}`}
+              subtitle={byPlacement ? "Meta Ads accounts only" : undefined}
+              extra={
+                hasPlacements ? (
+                  <Segmented
+                    label="Split"
+                    value={splitView}
+                    options={[
+                      { value: "device", label: "Device" },
+                      { value: "placement", label: "FB / IG" },
+                    ]}
+                    onChange={setSplitView}
+                  />
+                ) : undefined
+              }
+              csv={() => ({
+                headers: [byPlacement ? "Placement" : "Device", brDef.label, "Spend", "ROAS"],
+                rows: slices.map((d) => [sliceLabel(d.seg), metricOf(d.sums, brKey), metricOf(d.sums, "cost"), metricOf(d.sums, "roas")]),
+              })}
             >
               {(big) =>
-                devices.length ? (
+                slices.length ? (
                   <Donut
-                    items={devices.map((d) => ({
+                    items={slices.map((d) => ({
                       key: d.seg,
-                      label: titleCase(d.seg),
+                      label: sliceLabel(d.seg),
                       value: metricOf(d.sums, brKey) ?? 0,
                       display: brDef.fmt(metricOf(d.sums, brKey), currency),
-                      color: deviceColors.get(d.seg) ?? OTHER,
+                      color: sliceColor(d.seg),
                     }))}
                     center={brDef.short(devTotal, currency)}
                     centerLabel={brDef.label}
@@ -664,9 +685,10 @@ export function Dashboard({
             )}
           </div>
         </div>
+        {!campaign && !account && <WebsiteStrip workspaceId={workspaceId} range={range} />}
         <p className="xsmall muted">
-          <IconCursor size={12} style={{ verticalAlign: -2 }} /> Google-reported figures for {fmtDay(range.start, true)} – {fmtDay(range.end, true)}, compared with{" "}
-          {fmtDay(prevRange.start, true)} – {fmtDay(prevRange.end, true)} ({daysBetween(range.start, range.end)} days). Conversion value is what Google Ads assigns to conversions, not verified sales. Conversions are counted on the click date.
+          <IconCursor size={12} style={{ verticalAlign: -2 }} /> {platform === "meta_ads" ? "Meta" : platform === "google_ads" ? "Google" : "Platform"}-reported figures for {fmtDay(range.start, true)} – {fmtDay(range.end, true)}, compared with{" "}
+          {fmtDay(prevRange.start, true)} – {fmtDay(prevRange.end, true)} ({daysBetween(range.start, range.end)} days). Conversion value is what the ad platform assigns to conversions, not verified sales. Conversions are counted on the click date.
         </p>
       </div>
     </>

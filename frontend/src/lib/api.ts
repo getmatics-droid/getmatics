@@ -2,7 +2,9 @@
 export type Role = "owner" | "admin" | "member";
 /** Effective role in one workspace. */
 export type WorkspaceRole = "owner" | "admin" | "manager" | "analyst" | "viewer" | "client_viewer";
-export type Capability = "read" | "export" | "ai" | "view_integrations" | "view_team" | "manage" | "invite";
+export type Capability = "read" | "export" | "ai" | "view_integrations" | "view_team" | "manage" | "invite"
+  /** Added in the portal when Google Analytics / Search Console are switched on for this person. */
+  | "website";
 export type AccountType = "business" | "agency";
 export type BusinessModel = "ecommerce" | "lead_generation" | "local" | "saas" | "other";
 
@@ -49,6 +51,35 @@ export type GoogleAdsStatus =
   | "error"
   | "disconnected";
 
+/** What a workspace may use (backend billing/plans.py). */
+export interface Plan {
+  name: "off" | "included" | "pro" | "free" | "locked";
+  full: boolean;
+}
+
+export type BillingInterval = "month" | "year";
+
+/** One question in the app costs one credit. */
+export interface Credits {
+  weekly: number;
+  weekly_left: number;
+  earned: number;
+  resets_on: string;
+}
+
+export interface Billing {
+  plan: Plan;
+  credits: Credits | null;
+  /** Only for the person who created the account. */
+  referral: { link: string; credits_each: number; joined: number; paid: number } | null;
+  can_manage: boolean;
+  can_pay: boolean;
+  test_mode: boolean;
+  currency: string;
+  prices: Record<BillingInterval, number>;
+  subscription: { status: string; interval: BillingInterval | null; period_end: string | null; ends_at: string | null } | null;
+}
+
 export interface Workspace extends Profile {
   id: string;
   organization_id: string;
@@ -57,6 +88,7 @@ export interface Workspace extends Profile {
   role: WorkspaceRole | null;
   capabilities: Capability[];
   archived_at?: string | null;
+  plan?: Plan;
 }
 
 export interface TeamMember {
@@ -120,9 +152,24 @@ export interface AdAccount {
   /** Also imported in these workspaces (set up before one account = one workspace). */
   also_in: string[];
   google_email: string | null;
+  /** Meta: the business portfolio the account was found through. */
+  business_name?: string | null;
+  /** Meta: events counted as conversions (null: the default, purchases and leads). */
+  conversion_events?: string[] | null;
 }
 
-/** A Google login connected to the organization (shared by all its workspaces). */
+export type AdPlatform = "google_ads" | "meta_ads";
+
+export const PLATFORM_LABEL: Record<AdPlatform, string> = { google_ads: "Google Ads", meta_ads: "Meta Ads" };
+
+/** Meta: an event that can count as a conversion. */
+export interface ConversionEventOption {
+  key: string;
+  label: string;
+  default: boolean;
+}
+
+/** A connected login: Google logins are shared by the organization's workspaces, Facebook logins belong to one workspace. */
 export interface GoogleLogin {
   id: string;
   google_email: string | null;
@@ -131,9 +178,12 @@ export interface GoogleLogin {
   accounts_refreshed_at: string | null;
   last_error: string | null;
   can_manage: boolean;
+  /** Meta user logins stop working after about 60 days (null: no end date). */
+  expires_at?: string | null;
 }
 
 export interface GoogleAdsConnection {
+  platform?: AdPlatform;
   workspace_id: string;
   organization_id: string;
   logins: GoogleLogin[];
@@ -149,7 +199,11 @@ export interface GoogleAdsConnection {
   max_daily_history_months: number;
   max_history_months: number;
   accounts: AdAccount[];
+  conversion_event_options?: ConversionEventOption[];
 }
+
+/** Same shape as the Google Ads connection; logins are Facebook logins. */
+export type AdConnection = GoogleAdsConnection;
 
 export interface AccountChoice {
   customer_id: string;
@@ -205,6 +259,7 @@ export interface FailedJob {
 
 export interface AccountSync {
   customer_id: string;
+  platform?: AdPlatform;
   name: string | null;
   currency_code: string | null;
   time_zone: string | null;
@@ -394,6 +449,44 @@ export interface StoreBlended {
   estimated_margin?: number | null;
 }
 
+export type ProfitLineKey = "net_sales" | "product_cost" | "ad_spend" | "shipping_income" | "shipping_cost" | "payment_fees" | "fixed_costs";
+
+/** Estimated profit (backend metrics/profit.py): signed lines that add up to it. */
+export interface StoreProfit {
+  status: "ok" | "needs_product_costs" | "importing" | "before_store_history" | "ad_spend_left_out";
+  /** More than 10% of product sales use the owner's average margin. */
+  rough: boolean;
+  estimated_profit: number | null;
+  /** Before the fixed monthly costs. */
+  profit_from_orders: number | null;
+  margin: number | null;
+  lines: { key: ProfitLineKey; amount: number }[];
+  included: Partial<Record<"product_cost" | "ad_spend" | "shipping" | "payment_fees" | "fixed_costs", { status: "yes" | "partial" | "no"; since?: string }>>;
+  basis: string | null;
+  product_cost_shares?: { shopify: number; average_margin: number };
+  store_history_from?: string;
+  previous_estimated_profit: number | null;
+  previous_profit_from_orders: number | null;
+  not_comparable: string | null;
+  products_without_cost: { product: string; net_sales: number }[];
+}
+
+export type CostKind = "payment_fee" | "shipping" | "fixed_monthly" | "average_margin";
+
+/** A cost the owner entered; start_date null = from the beginning. */
+export interface CostEntry {
+  kind: CostKind;
+  start_date: string | null;
+  amount: number | null;
+  percent: number | null;
+}
+
+export interface BusinessCosts {
+  items: (CostEntry & { currency: string })[];
+  store_currencies: string[];
+  can_edit: boolean;
+}
+
 export interface StoreProduct {
   product: string;
   units: number;
@@ -411,6 +504,7 @@ export interface StoreSalesCurrency {
   previous: StoreTotals;
   blended: StoreBlended;
   previous_blended: StoreBlended;
+  profit: StoreProfit;
   top_products: StoreProduct[];
   channels: { source: string; orders: number; sales: number }[];
   daily?: { date: string; orders: number; net_sales: number; refunds: number; ad_spend: number }[];
@@ -421,9 +515,218 @@ export interface StoreSales {
   previous_period: { start: string; end: string };
   source: string;
   connected: boolean;
-  stores: { name: string; currency: string | null; status: string; history_complete: boolean; last_synced_at: string | null; customers_count: number | null }[];
+  stores: { name: string; shop_domain: string; currency: string | null; status: string; history_complete: boolean; last_synced_at: string | null; customers_count: number | null }[];
   currencies: StoreSalesCurrency[];
   warnings: string[];
+}
+
+export type SummaryPage = "overview" | "advertising" | "sales" | "website";
+
+/** A page's intelligence summary (metrics/summary.py): rule-based, no model call. */
+export interface PageSummary {
+  page: SummaryPage;
+  status: "ok" | "no_data" | "needs_source" | "mixed_currency";
+  tone: "bad" | "warn" | "good" | "neutral";
+  headline: string;
+  body: string;
+  highlight: { label: string; value: string; note: string; tone?: PageSummary["tone"] } | null;
+  rows: { label: string; value: string; tab: string }[];
+  notes: string[];
+  action: { tab: string } | null;
+}
+
+export interface AskAnswer {
+  source: "ai" | "built_in" | "none";
+  answer: string | null;
+  matched_question?: string;
+  details: { label: string; value: string; change?: number | null }[];
+  related: { question: string; answer: string }[];
+  suggestions?: string[];
+  period: { start: string; end: string } | null;
+  deeper: string;
+  notes: string[];
+  remaining_today: number | null;
+  /** What is left on the Free plan; null on other plans. */
+  credits?: Credits | null;
+}
+
+// ---------- Google Analytics 4 and Search Console (backend integrations/google_web, metrics/web.py) ----------
+
+export type WebProduct = "analytics" | "search_console";
+export type WebSyncState = "importing_history" | "refreshing" | "up_to_date" | "needs_attention" | "needs_reconnect" | "error" | "disconnected";
+
+export interface WebLogin {
+  id: string;
+  product: WebProduct;
+  email: string | null;
+  status: "connected" | "needs_reconnect" | "error" | "disconnected";
+  connected_at: string | null;
+  last_error: string | null;
+  can_manage: boolean;
+}
+
+export interface WebSource {
+  id: string;
+  product: WebProduct;
+  external_id: string;
+  name: string | null;
+  account_name: string | null;
+  currency_code: string | null;
+  time_zone: string | null;
+  login_email: string | null;
+  status: "connected" | "needs_reconnect" | "error" | "disconnected";
+  sync_state: WebSyncState;
+  last_error: string | null;
+  history_months: number;
+  max_history_months: number;
+  history_done: boolean;
+  history_from: string | null;
+  synced_at: string | null;
+  days: number;
+  first_day: string | null;
+  last_day: string | null;
+}
+
+export interface WebSources {
+  workspace_id: string;
+  /** False: switched off for this person on this server (until Google verifies the scopes). */
+  enabled: boolean;
+  configured: boolean;
+  can_manage: boolean;
+  logins: WebLogin[];
+  sources: WebSource[];
+}
+
+export interface WebAvailable {
+  login_id: string;
+  email: string | null;
+  items: { id: string; name?: string | null; account_name?: string | null; permission?: string | null; added: boolean }[];
+  error: string | null;
+}
+
+export interface GaTotals {
+  sessions: number;
+  engaged_sessions: number;
+  engagement_rate: number | null;
+  new_users: number;
+  page_views?: number;
+  key_events: number;
+  key_events_per_session: number | null;
+  transactions: number;
+  revenue: number;
+  avg_engagement_seconds_per_session?: number | null;
+  days?: number;
+}
+
+export interface GaRow extends GaTotals {
+  name: string;
+}
+
+export interface GaProperty {
+  name: string;
+  property_id: string;
+  account_name: string | null;
+  currency: string | null;
+  time_zone: string | null;
+  status: string;
+  history_complete: boolean;
+  last_synced_at: string | null;
+  totals: GaTotals;
+  previous: GaTotals;
+  channels: GaRow[];
+  sources: GaRow[];
+  landing_pages: GaRow[];
+  daily?: (GaTotals & { day: string; total_users: number })[];
+}
+
+export interface GscTotals {
+  clicks: number;
+  impressions: number;
+  ctr: number | null;
+  position: number | null;
+  days?: number;
+}
+
+export interface GscSite {
+  name: string;
+  site_url: string;
+  status: string;
+  history_complete: boolean;
+  last_synced_at: string | null;
+  latest_day_with_data: string | null;
+  totals: GscTotals;
+  previous: GscTotals;
+  queries: (GscTotals & { name: string })[];
+  pages: (GscTotals & { name: string })[];
+  daily?: (GscTotals & { day: string })[];
+}
+
+export interface WebsiteSummary {
+  period: { start: string; end: string };
+  previous_period: { start: string; end: string };
+  analytics: { source: string; connected: boolean; properties: GaProperty[] };
+  search: { source: string; connected: boolean; sites: GscSite[] };
+  warnings: string[];
+}
+
+/** Monthly client report (backend metrics/client_report.py). */
+export interface Figure {
+  value: number | null;
+  previous: number | null;
+  change_pct: number | null;
+}
+
+export interface ReportBranding {
+  name: string | null;
+  default_name: string | null;
+  logo: string | null;
+  color: string | null;
+  contact: string | null;
+  is_set: boolean;
+}
+
+export interface ReportNotes {
+  summary: string | null;
+  next_steps: string | null;
+  updated_at: string | null;
+}
+
+export type AdFigure = "cost" | "impressions" | "clicks" | "ctr" | "avg_cpc" | "conversions" | "conversion_rate" | "cost_per_conversion" | "conversions_value" | "roas";
+
+export interface ClientReport {
+  workspace: { id: string; name: string; organization_id: string };
+  month: string;
+  period: { start: string; end: string };
+  previous_period: { start: string; end: string };
+  complete: boolean;
+  branding: ReportBranding;
+  notes: ReportNotes;
+  can_edit: boolean;
+  can_brand: boolean;
+  sales: {
+    currency: string;
+    figures: Record<
+      "net_sales" | "orders" | "average_order_value" | "new_customers" | "returning_customers" | "refunds" | "ad_spend" | "total_roas" | "cost_per_new_customer",
+      Figure
+    >;
+    daily: { date: string; net_sales: number; orders: number }[];
+    products: { name: string; units: number; orders: number; net_sales: number }[];
+  }[];
+  ads: {
+    currency: string | null;
+    /** null when accounts use different currencies; no conversions when platforms are mixed. */
+    totals: Partial<Record<AdFigure, Figure>> | null;
+    platforms: { platform: string; name: string; currency: string | null; figures: Record<AdFigure, Figure> }[];
+    daily: { date: string; cost: number; clicks: number; conversions?: number }[] | null;
+    campaigns: { name: string; platform: string; currency: string | null; cost: number | null; conversions: number | null; cost_per_conversion: number | null; conversions_value: number | null; roas: number | null }[];
+    campaign_count: number;
+  } | null;
+  website: {
+    analytics: { name: string; figures: Record<"sessions" | "new_users" | "engagement_rate" | "key_events", Figure>; channels: { name: string; sessions: number }[] }[];
+    search: { name: string; figures: Record<"clicks" | "impressions" | "ctr" | "position", Figure>; queries: { name: string; clicks: number; position: number | null }[] }[];
+  } | null;
+  highlights: string[];
+  checks: string[];
 }
 
 export class NotSignedIn extends Error {}
@@ -458,8 +761,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-function googleAds(workspaceId: string) {
-  return `/api/workspaces/${encodeURIComponent(workspaceId)}/google-ads`;
+function fixesUrl(workspaceId: string, f: FixFilter, path = "") {
+  const q = new URLSearchParams(Object.entries(f).filter((e): e is [string, string] => Boolean(e[1]))).toString();
+  return `/api/workspaces/${encodeURIComponent(workspaceId)}/fixes${path}${q ? `?${q}` : ""}`;
+}
+
+function billingUrl(workspaceId: string, path = "") {
+  return `/api/workspaces/${encodeURIComponent(workspaceId)}/billing${path}`;
+}
+
+function googleAds(workspaceId: string, platform: AdPlatform = "google_ads") {
+  return `/api/workspaces/${encodeURIComponent(workspaceId)}/${platform === "meta_ads" ? "meta-ads" : "google-ads"}`;
 }
 
 export const api = {
@@ -474,6 +786,13 @@ export const api = {
     }),
   updateOrganization: (organizationId: string, body: { name?: string; account_type?: AccountType; onboarding_complete?: boolean }) =>
     request<Organization>(`/api/organizations/${organizationId}`, { method: "PATCH", body: JSON.stringify(body) }),
+  reportBranding: (organizationId: string) => request<ReportBranding>(`/api/organizations/${organizationId}/report-branding`),
+  saveReportBranding: (organizationId: string, body: Pick<ReportBranding, "name" | "logo" | "color" | "contact">) =>
+    request<ReportBranding>(`/api/organizations/${organizationId}/report-branding`, { method: "PUT", body: JSON.stringify(body) }),
+  clientReport: (workspaceId: string, month: string) =>
+    request<ClientReport>(`/api/workspaces/${encodeURIComponent(workspaceId)}/client-report?month=${month}`),
+  saveReportNotes: (workspaceId: string, body: { month: string; summary: string | null; next_steps: string | null }) =>
+    request<ReportNotes>(`/api/workspaces/${encodeURIComponent(workspaceId)}/client-report/notes`, { method: "PUT", body: JSON.stringify(body) }),
   createWorkspace: (organizationId: string, name: string, profile?: Partial<Profile>) =>
     request<Workspace>(`/api/organizations/${organizationId}/workspaces`, {
       method: "POST",
@@ -515,26 +834,33 @@ export const api = {
   restoreWorkspace: (workspaceId: string) => request<Workspace>(`/api/workspaces/${encodeURIComponent(workspaceId)}/restore`, { method: "POST" }),
   workspace: (workspaceId: string) =>
     request<Workspace>(`/api/workspaces/${encodeURIComponent(workspaceId)}`),
-  googleAds: (workspaceId: string) =>
-    request<GoogleAdsConnection>(googleAds(workspaceId)),
-  refreshGoogleAds: (workspaceId: string) =>
-    request<GoogleAdsConnection>(`${googleAds(workspaceId)}/refresh`, {
+  googleAds: (workspaceId: string, platform: AdPlatform = "google_ads") =>
+    request<GoogleAdsConnection>(googleAds(workspaceId, platform)),
+  metaAds: (workspaceId: string) => request<AdConnection>(googleAds(workspaceId, "meta_ads")),
+  refreshGoogleAds: (workspaceId: string, platform: AdPlatform = "google_ads") =>
+    request<GoogleAdsConnection>(`${googleAds(workspaceId, platform)}/refresh`, {
       method: "POST",
     }),
-  saveGoogleAdsAccounts: (workspaceId: string, accounts: AccountChoice[]) =>
-    request<GoogleAdsConnection>(`${googleAds(workspaceId)}/accounts`, {
+  saveGoogleAdsAccounts: (workspaceId: string, accounts: AccountChoice[], platform: AdPlatform = "google_ads") =>
+    request<GoogleAdsConnection>(`${googleAds(workspaceId, platform)}/accounts`, {
       method: "PUT",
       body: JSON.stringify({ accounts }),
     }),
-  disconnectGoogleLogin: (workspaceId: string, loginId: string) =>
-    request<GoogleAdsConnection>(`${googleAds(workspaceId)}/logins/${encodeURIComponent(loginId)}`, { method: "DELETE" }),
-  deleteAccountData: (workspaceId: string, customerId: string, confirm: string) =>
-    request<GoogleAdsConnection>(`${googleAds(workspaceId)}/accounts/${encodeURIComponent(customerId)}/delete-data`, {
+  disconnectGoogleLogin: (workspaceId: string, loginId: string, platform: AdPlatform = "google_ads") =>
+    request<GoogleAdsConnection>(`${googleAds(workspaceId, platform)}/logins/${encodeURIComponent(loginId)}`, { method: "DELETE" }),
+  deleteAccountData: (workspaceId: string, customerId: string, confirm: string, platform: AdPlatform = "google_ads") =>
+    request<GoogleAdsConnection>(`${googleAds(workspaceId, platform)}/accounts/${encodeURIComponent(customerId)}/delete-data`, {
       method: "POST",
       body: JSON.stringify({ confirm }),
     }),
-  keepAccountHere: (workspaceId: string, customerId: string) =>
-    request<GoogleAdsConnection>(`${googleAds(workspaceId)}/accounts/${encodeURIComponent(customerId)}/keep-here`, { method: "POST" }),
+  keepAccountHere: (workspaceId: string, customerId: string, platform: AdPlatform = "google_ads") =>
+    request<GoogleAdsConnection>(`${googleAds(workspaceId, platform)}/accounts/${encodeURIComponent(customerId)}/keep-here`, { method: "POST" }),
+  /** Meta: which events count as conversions for one ad account (re-imports its history). */
+  setMetaConversionEvents: (workspaceId: string, accountId: string, events: string[]) =>
+    request<AdConnection>(`${googleAds(workspaceId, "meta_ads")}/accounts/${encodeURIComponent(accountId)}/conversion-events`, {
+      method: "PUT",
+      body: JSON.stringify({ events }),
+    }),
   syncStatus: (workspaceId: string) =>
     request<SyncStatus>(
       `/api/workspaces/${encodeURIComponent(workspaceId)}/sync`,
@@ -591,6 +917,22 @@ export const api = {
       `/api/workspaces/${encodeURIComponent(workspaceId)}/metrics/${path}?${q}`,
     );
   },
+  ask: (workspaceId: string, body: { question: string; page: string; start?: string; end?: string; account?: string[]; history?: { question: string; answer: string; source: "ai" | "built_in" }[] }) =>
+    request<AskAnswer>(`/api/workspaces/${encodeURIComponent(workspaceId)}/ask`, { method: "POST", body: JSON.stringify(body) }),
+  billing: (workspaceId: string) => request<Billing>(billingUrl(workspaceId)),
+  billingRefresh: (workspaceId: string, checkout?: string) =>
+    request<Billing>(billingUrl(workspaceId, "/refresh"), { method: "POST", body: JSON.stringify({ checkout }) }),
+  billingCheckout: (workspaceId: string, interval: BillingInterval) =>
+    request<{ url: string }>(billingUrl(workspaceId, "/checkout"), { method: "POST", body: JSON.stringify({ interval }) }),
+  billingPortal: (workspaceId: string, action: "manage" | "cancel" | "card" | BillingInterval) =>
+    request<{ url: string }>(billingUrl(workspaceId, "/portal"), { method: "POST", body: JSON.stringify({ action }) }),
+  fixes: (workspaceId: string, filter: FixFilter) => request<FixList>(fixesUrl(workspaceId, filter)),
+  actOnFix: (workspaceId: string, filter: FixFilter, key: string, action: "done" | "dismissed") =>
+    request<FixList>(fixesUrl(workspaceId, filter), { method: "POST", body: JSON.stringify({ key, action }) }),
+  restoreFix: (workspaceId: string, filter: FixFilter, id: string) =>
+    request<FixList>(fixesUrl(workspaceId, filter, `/${encodeURIComponent(id)}`), { method: "DELETE" }),
+  askStatus: (workspaceId: string) =>
+    request<{ ai: boolean; remaining_today: number | null; deeper: string; credits?: Credits | null }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/ask`),
   targets: (workspaceId: string) =>
     request<Targets>(`/api/workspaces/${encodeURIComponent(workspaceId)}/targets`),
   goalProgress: (workspaceId: string) =>
@@ -607,8 +949,15 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
+  /** Asks Google and Meta whether this workspace's logins still work. */
+  checkConnections: (workspaceId: string) =>
+    request<{ changed: boolean }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/connections/check`, { method: "POST" }),
   googleAdsConnectUrl: (workspaceId: string) =>
     `/integrations/google-ads/connect?workspace_id=${encodeURIComponent(workspaceId)}`,
+  metaAdsConnectUrl: (workspaceId: string) =>
+    `/integrations/meta-ads/connect?workspace_id=${encodeURIComponent(workspaceId)}`,
+  adsConnectUrl: (workspaceId: string, platform: AdPlatform = "google_ads") =>
+    `/integrations/${platform === "meta_ads" ? "meta-ads" : "google-ads"}/connect?workspace_id=${encodeURIComponent(workspaceId)}`,
   shopify: (workspaceId: string) => request<ShopifyConnection>(`/api/workspaces/${encodeURIComponent(workspaceId)}/shopify`),
   /** setup: connecting during onboarding, so Shopify sends the user back into the setup flow. */
   shopifyConnectUrl: (workspaceId: string, shop: string, setup = false) =>
@@ -625,10 +974,37 @@ export const api = {
       `/api/workspaces/${encodeURIComponent(workspaceId)}/shopify/stores/${storeId}${deleteData ? "?delete_data=true" : ""}`,
       { method: "DELETE" },
     ),
-  sales: (workspaceId: string, start: string, end: string, products = 10) =>
+  costs: (workspaceId: string) => request<BusinessCosts>(`/api/workspaces/${encodeURIComponent(workspaceId)}/costs`),
+  /** Replaces every cost of this currency. */
+  saveCosts: (workspaceId: string, currency: string, items: CostEntry[]) =>
+    request<BusinessCosts>(`/api/workspaces/${encodeURIComponent(workspaceId)}/costs`, {
+      method: "PUT",
+      body: JSON.stringify({ currency, items }),
+    }),
+  sales: (workspaceId: string, start: string, end: string, products = 10, compare: "previous" | "year" = "previous") =>
     request<StoreSales>(
-      `/api/workspaces/${encodeURIComponent(workspaceId)}/sales?start=${start}&end=${end}&products=${products}`,
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/sales?start=${start}&end=${end}&products=${products}&compare=${compare}`,
     ),
+  webSources: (workspaceId: string) => request<WebSources>(`/api/workspaces/${encodeURIComponent(workspaceId)}/web-sources`),
+  webConnectUrl: (workspaceId: string, product: WebProduct) =>
+    `/integrations/google/connect?workspace_id=${encodeURIComponent(workspaceId)}&product=${product}`,
+  webAvailable: (workspaceId: string, product: WebProduct) =>
+    request<WebAvailable[]>(`/api/workspaces/${encodeURIComponent(workspaceId)}/web-sources/available?product=${product}`),
+  addWebSource: (workspaceId: string, body: { product: WebProduct; login_id: string; external_id: string; history_months: number }) =>
+    request<WebSources>(`/api/workspaces/${encodeURIComponent(workspaceId)}/web-sources`, { method: "POST", body: JSON.stringify(body) }),
+  updateWebSource: (workspaceId: string, sourceId: string, history_months: number) =>
+    request<WebSources>(`/api/workspaces/${encodeURIComponent(workspaceId)}/web-sources/${sourceId}`, {
+      method: "PUT",
+      body: JSON.stringify({ history_months }),
+    }),
+  syncWebSource: (workspaceId: string, sourceId: string) =>
+    request<WebSources>(`/api/workspaces/${encodeURIComponent(workspaceId)}/web-sources/${sourceId}/sync`, { method: "POST" }),
+  removeWebSource: (workspaceId: string, sourceId: string) =>
+    request<WebSources>(`/api/workspaces/${encodeURIComponent(workspaceId)}/web-sources/${sourceId}`, { method: "DELETE" }),
+  disconnectWebLogin: (workspaceId: string, loginId: string) =>
+    request<WebSources>(`/api/workspaces/${encodeURIComponent(workspaceId)}/web-sources/logins/${loginId}`, { method: "DELETE" }),
+  website: (workspaceId: string, start: string, end: string, limit = 10) =>
+    request<WebsiteSummary>(`/api/workspaces/${encodeURIComponent(workspaceId)}/website?start=${start}&end=${end}&limit=${limit}`),
 };
 
 // ---------- insights (rule-based; see backend getmatics/metrics/insights.py) ----------
@@ -665,6 +1041,57 @@ export interface InsightRecord {
   limitations: string[];
   link: { tab: string; [k: string]: unknown } | null;
   items: { label: string; detail: string }[];
+}
+
+// ---------- fix this week (backend getmatics/metrics/fixes.py) ----------
+
+export interface FixFilter {
+  account?: string;
+  platform?: string;
+}
+
+export interface Fix {
+  key: string;
+  kind: "tracking" | "campaign_zero" | "campaign_low" | "search_terms" | "keywords" | "products" | "raise_budget";
+  account: string;
+  /** Given when the list covers several ad accounts. */
+  account_name: string | null;
+  platform: AdPlatform;
+  currency: string | null;
+  title: string;
+  detail: string;
+  action: string;
+  /** Money at stake; null when nothing is being lost (room to grow). */
+  amount: number | null;
+  amount_note: string;
+  confidence: Confidence;
+  items: { label: string; value: string }[];
+  campaign: number | null;
+}
+
+export type FixState = "checking" | "worked" | "partly" | "not_yet" | "unclear" | "unavailable";
+
+export interface SavedFix {
+  id: string;
+  account_name: string | null;
+  title: string;
+  amount: number | null;
+  amount_note: string;
+  currency: string | null;
+  acted_on: string;
+}
+
+export type FixResult = SavedFix & { result: { state: FixState; detail: string; check_on: string | null; days: number; may_change: boolean } };
+
+export interface FixList {
+  status: "ok" | "no_data" | "mixed_currency";
+  window: { start: string; end: string };
+  fixes: Fix[];
+  more: number;
+  results: FixResult[];
+  dismissed: SavedFix[];
+  notes: string[];
+  can_edit: boolean;
 }
 
 export type InsightAlert = InsightRecord;
@@ -799,6 +1226,8 @@ export interface InsightQuestion {
 }
 
 export interface Insights {
+  /** The ad platform these insights were asked for; null or absent for all of them. */
+  platform?: AdPlatform | null;
   status: "ok" | "no_data" | "mixed_currency";
   accounts: { id: string; name: string | null; currency: string | null }[];
   currency: string | null;
@@ -833,10 +1262,13 @@ export interface Insights {
   };
   recommendations: Recommendation[];
   questions: InsightQuestion[];
+  summaries?: Record<SummaryPage, PageSummary>;
   sources: { id: string; name: string; connected: boolean; hint: string }[];
   rules: string[];
   data_quality: DataQuality;
   warnings: string[];
+  /** On the Free plan: findings shown and left out, and questions left out. */
+  limited?: { shown: number; hidden: number; questions: number };
 }
 
 // ---------- agency overview (backend getmatics/metrics/portfolio.py) ----------
@@ -868,6 +1300,7 @@ export interface ClientRow {
   last_synced_at: string | null;
   data_to: string | null;
   importing: boolean;
+  plan?: Plan;
 }
 
 export interface AgencyOverview {

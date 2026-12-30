@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { LegalPage } from "@/components/Legal";
-import { contactEmail, operatorName } from "@/lib/legal";
+import { LegalPage, Operator } from "@/components/Legal";
+import { contactEmail } from "@/lib/legal";
 
 export const metadata: Metadata = { title: "Privacy Policy · getmatics" };
 
@@ -10,7 +10,7 @@ export default function Privacy() {
     <LegalPage title="Privacy Policy">
       <p>
         This policy explains what getmatics collects, why, who it is shared with, how long it is kept, and the
-        choices you have. getmatics is operated by {operatorName()} (&quot;we&quot;). Questions:{" "}
+        choices you have. getmatics is a product of <Operator /> (&quot;we&quot;). Questions:{" "}
         <a href={`mailto:${email}`}>{email}</a>.
       </p>
 
@@ -21,7 +21,8 @@ export default function Privacy() {
         </li>
         <li>
           <b>Workspace details you enter</b>: business name, website, industry, country, currency, time zone,
-          business goals and targets, and the people you invite.
+          business goals and targets, business costs (payment fees, shipping, fixed monthly costs, average margin), and
+          the people you invite.
         </li>
         <li>
           <b>Google Ads data</b>: when you connect Google Ads we receive a Google refresh token (stored encrypted)
@@ -31,15 +32,36 @@ export default function Privacy() {
           email address is shown so you know which login is connected.
         </li>
         <li>
+          <b>Google Analytics and Search Console data</b>: when you connect either one we receive a separate Google
+          refresh token (stored encrypted) with read-only permission for that product. We import, for the properties
+          and sites you add, daily totals: visits, engagement, new users, key events, purchases and revenue by channel,
+          source and landing page (Google Analytics), and Google Search clicks, impressions and positions by search
+          query and page (Search Console). These are totals: we do not receive data about individual visitors.
+        </li>
+        <li>
+          <b>Meta Ads data</b>: when you connect Meta Ads (Facebook and Instagram ads) with Facebook Login, we
+          receive an access token (stored encrypted) with read-only permission (ads_read, and business_management to
+          list ad accounts shared with you through a business portfolio). We import, for the ad accounts you select:
+          account and business portfolio names, campaigns, ad sets, ads, and daily performance figures (impressions,
+          link clicks, spend, results by event such as purchases and leads, and their value, with device, country and
+          Facebook/Instagram placement breakdowns). The Facebook login&apos;s name and id are shown so you know which login
+          is connected. We do not receive your Facebook password, posts, friends or audiences.
+        </li>
+        <li>
           <b>Shopify store data</b>: when you connect a Shopify store we receive access tokens (stored encrypted) and
           import, read-only, orders, order lines, refunds, discounts, sales channels, products, variants and cost per
           item. A customer is kept only as Shopify&apos;s numeric customer id, to count new and returning customers;
           we do not request or store customer names, emails, phone numbers or addresses.
         </li>
         <li>
-          <b>AI connections</b>: when you connect getmatics to an AI assistant such as ChatGPT, we record which app
+          <b>AI connections</b>: when you connect getmatics to an AI assistant such as ChatGPT or Claude, we record which app
           you approved, for which workspace, and when it was last used. We store access tokens only as one-way
           hashes.
+        </li>
+        <li>
+          <b>Questions you ask in getmatics</b>: the text of a question you ask getmatics AI insights. We do not store
+          it on our servers; it is sent to Google&apos;s Gemini API to be answered (see below). Your chats on the
+          getmatics AI page are kept only in your browser, until you delete them or sign out there.
         </li>
         <li>
           <b>Security records</b>: an audit log of connections, disconnections, AI access granted or revoked, and
@@ -59,11 +81,46 @@ export default function Privacy() {
           To answer questions you ask an AI assistant you connected: the assistant receives only the figures needed
           for that question, from the one workspace you chose when connecting.
         </li>
+        <li>
+          To answer questions you ask inside getmatics with getmatics AI insights: see &quot;getmatics AI insights&quot;
+          below.
+        </li>
         <li>To keep the service secure, fix problems and contact you about your account.</li>
       </ul>
       <p>
-        We do not sell your data, use it for advertising, or use it to train AI models. We never change your Google
-        Ads campaigns: access is read-only.
+        We do not sell your data or use it for advertising, and we do not train AI models with it ourselves. We never
+        change your Google Ads campaigns or your store: access is read-only.
+      </p>
+
+      <h2>getmatics AI insights</h2>
+      <p>
+        getmatics AI insights answers the business questions you ask inside getmatics. When you ask one, we send the question and a summary of the workspace&apos;s figures for
+        the selected period to Google&apos;s Gemini API, which writes the answer. The summary can include totals and
+        names of campaigns, keywords, search terms and products, with their Google Ads figures (spend, clicks,
+        conversions, conversion value), your store&apos;s sales totals, product sales and estimated profit, goals
+        and targets. It never includes the amounts of the separate business costs you enter. It also never
+        includes customer names, emails, phone numbers, addresses or access tokens. On the getmatics AI page, a
+        follow-up question is sent together with up to six earlier questions and AI answers of the same chat, so it
+        can be understood.
+      </p>
+      <p>
+        It never includes Meta Ads data either: no Meta ad account, campaign, ad set or ad names, no Meta figures, and
+        no totals that contain them (store figures such as Total ROAS are then worked out with Google Ads spend only).
+        Questions about Meta, Facebook or Instagram ads are not sent to Gemini, and answers say when Meta figures were
+        left out.
+      </p>
+      <p>
+        Google Analytics and Search Console data is never included either: no visits, channels, landing pages, search
+        queries, clicks or positions. getmatics answers questions about them itself, without an AI model.
+      </p>
+      <p>
+        getmatics uses Gemini as a paid service. Under Google&apos;s{" "}
+        <a href="https://ai.google.dev/gemini-api/terms">Gemini API Additional Terms of Service</a>, Google processes
+        what is sent as our data processor, does not use it to improve its products or train its models, and keeps
+        it only for a limited time to detect abuse, keep the service secure and meet legal requirements. If you
+        don&apos;t want any figures sent to Gemini, don&apos;t use getmatics AI insights: everything else in getmatics,
+        and the ChatGPT and Claude connections, work without it. Questions that match getmatics&apos; built-in answers
+        may be answered without Gemini.
       </p>
 
       <h2>Google user data</h2>
@@ -72,18 +129,52 @@ export default function Privacy() {
         <a href="https://developers.google.com/terms/api-services-user-data-policy">
           Google API Services User Data Policy
         </a>
-        , including the Limited Use requirements. Google Ads data is used only to provide the reporting and
+        , including the Limited Use requirements. Google Ads, Google Analytics and Search Console data is used only to provide the reporting and
         question-answering features you see in getmatics, is not transferred to others except as needed to provide
-        those features (including to an AI assistant you connected yourself), for security, or to comply with law,
-        and is never used for advertising or to train AI models. People at getmatics do not read your Google data
+        those features (including to an AI assistant you connected yourself and, for Google Ads data only, to
+        Google&apos;s Gemini API when you ask a question in getmatics, as described above), for security, or to comply with law, and is never used
+        for advertising. We do not use it to train AI models. People at getmatics do not read your Google data
         unless you ask us to for support, it is needed for security, or the law requires it.
       </p>
 
+      <h2 id="meta">Meta user data and how to delete it</h2>
+      <p>
+        Data from Meta&apos;s Marketing API is used only to provide the reporting and question-answering features you see
+        in getmatics, read-only. It is not sold, not used for advertising, not used to train AI models, and never sent to
+        Google&apos;s Gemini API. Apart from our hosting provider, it is shared only with an AI assistant you connect
+        yourself (such as ChatGPT or Claude), when you ask it a question. getmatics never creates or changes ads, budgets or audiences.
+      </p>
+      <p>To delete the Meta data getmatics holds about you:</p>
+      <ol>
+        <li>
+          In getmatics, open <b>Integrations &gt; Meta Ads &gt; Manage</b> and choose <b>Disconnect</b> on your Facebook login.
+          This deletes that workspace&apos;s stored token at once. Each workspace has its own Meta connection, so repeat this
+          in every workspace where you connected; getmatics&apos; permission at Meta is removed with the last one.
+        </li>
+        <li>
+          Owners and admins can delete each Meta ad account&apos;s imported data in <b>Integrations &gt; Meta Ads &gt; Manage &gt;
+          Import details &gt; Delete imported data</b>; it is deleted at once.
+        </li>
+        <li>
+          You can also remove getmatics in Facebook under <b>Settings &amp; privacy &gt; Settings &gt; Business integrations</b>
+          (or Apps and websites). That stops our access; to have the imported data deleted as well, use step 2 or write to
+          us.
+        </li>
+        <li>
+          Or email <a href={`mailto:${email}?subject=Delete%20my%20Meta%20data`}>{email}</a> with the subject &quot;Delete my Meta
+          data&quot;. We delete it within 30 days and confirm by email.
+        </li>
+      </ol>
+
       <h2>Who we share it with</h2>
       <ul>
-        <li>Service providers that run getmatics for us: hosting (Google Cloud), database (Neon), sign-in (WorkOS).</li>
+        <li>Service providers that run getmatics for us: server hosting, where our database also runs (Hostinger), and sign-in (WorkOS).</li>
         <li>
-          AI assistants you connect yourself, such as ChatGPT (OpenAI). Their use of the answers is covered by their
+          Google (Gemini API), as our data processor for questions you ask getmatics AI insights, as described in
+          &quot;getmatics AI insights&quot;. Meta Ads, Google Analytics and Search Console data is never sent to Gemini.
+        </li>
+        <li>
+          AI assistants you connect yourself, such as ChatGPT (OpenAI) or Claude (Anthropic). Their use of the answers is covered by their
           own privacy policies.
         </li>
         <li>People you invite to your organization or workspaces, according to the role you give them.</li>
@@ -93,6 +184,14 @@ export default function Privacy() {
       <h2>How long we keep it</h2>
       <ul>
         <li>Imported Google Ads data: while the account is connected, for the history period you chose (up to 4 years).</li>
+        <li>
+          Imported Google Analytics and Search Console data: until you remove the property or site in Integrations, which
+          deletes its data at once, for the history period you chose (up to 48 and 16 months).
+        </li>
+        <li>
+          Imported Meta Ads data: while the account is connected, for the history period you chose (up to 37 months).
+          Disconnecting a Facebook login deletes its stored token at once (see &quot;Meta user data and how to delete it&quot;).
+        </li>
         <li>
           Disconnecting Google deletes the stored Google token at once. Owners and admins can delete an account&apos;s
           imported data at any time in Integrations; it is deleted at once.
@@ -109,7 +208,7 @@ export default function Privacy() {
 
       <h2>Your choices</h2>
       <ul>
-        <li>Disconnect Google Ads, or remove an AI connection, at any time in getmatics.</li>
+        <li>Disconnect Google Ads, Google Analytics, Search Console or Meta Ads, or remove an AI connection, at any time in getmatics.</li>
         <li>
           You can also remove getmatics&apos; access in your Google Account at{" "}
           <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.
@@ -122,7 +221,7 @@ export default function Privacy() {
 
       <h2>Security</h2>
       <p>
-        Data is encrypted in transit (HTTPS) and at rest. Google tokens are additionally encrypted with our own key.
+        Data is encrypted in transit (HTTPS) and at rest. Google and Meta tokens are additionally encrypted with our own key.
         Each organization&apos;s data is separated in the database, and every request is checked against your role.
       </p>
 

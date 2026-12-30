@@ -13,16 +13,26 @@ from sqlalchemy import text
 
 from getmatics import __version__
 from getmatics.app_service.api import router as api_router
+from getmatics.ask import router as ask_router
 from getmatics.auth.routes import router as auth_router
 from getmatics.auth.workos import IdentityProvider, WorkOSAuthKit
+from getmatics.billing import routes as billing_routes
+from getmatics.billing.stripe import StripeGateway
 from getmatics.config import Environment, get_settings
 from getmatics.db import get_engine
+from getmatics.integrations import health
 from getmatics.integrations.google_ads.gateway import GoogleAdsGateway, GoogleAdsRest
+from getmatics.integrations.google_web import routes as google_web_routes
+from getmatics.integrations.google_web.gateway import GoogleWebGateway, GoogleWebRest
+from getmatics.integrations.meta_ads.gateway import MetaAdsGateway, MetaAdsRest
+from getmatics.integrations.meta_ads.routes import api_router as meta_ads_api_router
+from getmatics.integrations.meta_ads.routes import oauth_router as meta_ads_oauth_router
 from getmatics.integrations.routes import api_router as google_ads_api_router
 from getmatics.integrations.routes import oauth_router as google_ads_oauth_router
 from getmatics.integrations.shopify import routes as shopify_routes
 from getmatics.integrations.shopify.gateway import ShopifyGateway, ShopifyRest
 from getmatics.logging_setup import configure_logging
+from getmatics.metrics.client_report import router as client_report_router
 from getmatics.metrics.portfolio import router as portfolio_router
 from getmatics.metrics.routes import router as metrics_router
 from getmatics.oauth.routes import api_router as ai_connections_router
@@ -36,7 +46,7 @@ log = logging.getLogger(__name__)
 
 # Portal pages that are public and may be served on the marketing domain
 # (SITE_BASE_URL), plus the static files they load.
-SITE_PAGES = ("/", "/privacy/", "/terms/", "/support/")
+SITE_PAGES = ("/", "/docs/", "/privacy/", "/terms/", "/support/")
 SITE_PREFIXES = ("/_next/", "/favicon")
 
 
@@ -50,6 +60,8 @@ def create_app(
     identity_provider: IdentityProvider | None = None,
     google_ads: GoogleAdsGateway | None = None,
     shopify: ShopifyGateway | None = None,
+    google_web: GoogleWebGateway | None = None,
+    meta_ads: MetaAdsGateway | None = None,
 ) -> FastAPI:
     settings = get_settings()
     configure_logging(settings.log_level)
@@ -66,6 +78,10 @@ def create_app(
     app.state.identity_provider = identity_provider or WorkOSAuthKit(settings)
     app.state.google_ads = google_ads or GoogleAdsRest(settings)
     app.state.shopify = shopify or ShopifyRest(settings)
+    app.state.stripe = StripeGateway(settings)
+    app.state.google_web = google_web or GoogleWebRest(settings)
+    app.state.meta_ads = meta_ads or MetaAdsRest(settings)
+    app.state.login_checks = {}  # when each login was last checked (integrations.health)
     if settings.google_ads_missing_settings:
         log.warning(
             "Google Ads connect is off until these settings are set",
@@ -137,15 +153,25 @@ def create_app(
     app.include_router(api_router)
     app.include_router(google_ads_oauth_router)
     app.include_router(google_ads_api_router)
+    app.include_router(meta_ads_oauth_router)
+    app.include_router(meta_ads_api_router)
     app.include_router(shopify_routes.oauth_router)
     app.include_router(shopify_routes.webhook_router)
     app.include_router(shopify_routes.api_router)
+    app.include_router(google_web_routes.oauth_router)
+    app.include_router(google_web_routes.api_router)
+    app.include_router(health.router)
     app.include_router(sync_router)
     app.include_router(metrics_router)
     app.include_router(oauth_router)
     app.include_router(ai_connections_router)
     app.include_router(team_router)
     app.include_router(portfolio_router)
+    app.include_router(client_report_router)
+    app.include_router(ask_router)
+    app.include_router(billing_routes.router)
+    app.include_router(billing_routes.webhook_router)
+    app.include_router(billing_routes.referral_router)
 
     portal = settings.portal_path
     if (portal / "index.html").is_file():

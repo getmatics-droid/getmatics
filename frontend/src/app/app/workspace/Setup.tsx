@@ -5,7 +5,7 @@ import { api, GoogleAdsConnection, Me, ShopifyConnection, SyncStatus, Workspace 
 import { fmtDay } from "@/lib/format";
 import { workspaceHref } from "@/components/AppShell";
 import { OnboardingLayout, StepTitle } from "@/components/Onboarding";
-import { IconAlert, IconArrowRight, IconCampaigns, IconCart, IconCheck, IconCheckCircle, IconClock, IconLock } from "@/components/icons";
+import { IconAlert, IconArrowRight, IconCampaigns, IconCart, IconCheck, IconCheckCircle, IconClock, IconLock, MetaAdsMark } from "@/components/icons";
 import { Chip, Note, Progress } from "@/components/ui";
 import { SYNC_STATE } from "@/lib/status";
 import { AccountPicker } from "./AccountPicker";
@@ -123,12 +123,15 @@ export function ConnectStep({
   me,
   workspace,
   conn,
+  meta,
   returned,
   storeConnected,
 }: {
   me: Me;
   workspace: Workspace;
   conn: GoogleAdsConnection;
+  /** Meta Ads, when this server has a Meta app: offered as another way to start. */
+  meta?: GoogleAdsConnection | null;
   returned?: string | null;
   storeConnected?: boolean;
 }) {
@@ -186,6 +189,20 @@ export function ConnectStep({
           </Note>
         )}
       </section>
+      {meta?.configured && meta.can_manage && (
+        <section className="card card-pad row wrap" style={{ gap: 14 }}>
+          <span className="icon-sq lg">
+            <MetaAdsMark size={22} />
+          </span>
+          <div className="grow" style={{ minWidth: 200 }}>
+            <h2>Meta Ads</h2>
+            <span className="small muted">Facebook and Instagram ads. Connect it now or later from Integrations, with or without Google Ads.</span>
+          </div>
+          <a className="btn btn-secondary" href={api.metaAdsConnectUrl(workspace.id)}>
+            Continue with Facebook <IconArrowRight />
+          </a>
+        </section>
+      )}
       <a
         className="small muted"
         href={`/app/workspace/?id=${encodeURIComponent(workspace.id)}&setup=skip`}

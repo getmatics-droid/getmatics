@@ -21,10 +21,17 @@ from sqlalchemy import func, or_, select, update
 
 from getmatics import audit
 from getmatics.auth.routes import current_user_id
+from getmatics.billing import plans
 from getmatics.config import get_settings
 from getmatics.db import system_session, tenant_session
 from getmatics.integrations import service as integrations
-from getmatics.integrations.models import AdAccount
+from getmatics.integrations.models import (
+    GOOGLE_ADS_PROVIDER,
+    META_ADS_PROVIDER,
+    PLATFORM_NAMES,
+    AdAccount,
+    Integration,
+)
 from getmatics.integrations.routes import format_customer_id, parse_customer_id
 from getmatics.sync import export, planner, status
 from getmatics.sync import tables as t
@@ -73,6 +80,7 @@ class FailedJob(BaseModel):
 
 class AccountSync(BaseModel):
     customer_id: str
+    platform: str = GOOGLE_ADS_PROVIDER
     name: str | None
     currency_code: str | None
     time_zone: str | None
@@ -121,6 +129,7 @@ async def _require_read(session, workspace_id: uuid.UUID) -> None:
 
 async def build_status(user_id: uuid.UUID, workspace_id: uuid.UUID) -> SyncStatus:
     now = datetime.now(UTC)
+    plan = await plans.for_workspace(workspace_id)
     async with tenant_session(user_id) as s:
         await _require_read(s, workspace_id)
         manage = await integrations.can_manage(s, workspace_id)
@@ -169,6 +178,15 @@ async def build_status(user_id: uuid.UUID, workspace_id: uuid.UUID) -> SyncStatu
             .mappings()
             .all()
         )
+        login_status = dict(
+            (
+                await s.execute(
+                    select(Integration.id, Integration.status).where(
+                        Integration.id.in_({a.integration_id for a in accounts})
+                    )
+                )
+            ).all()
+        )
         channel_rows = (
             await s.execute(
                 select(t.campaigns.c.ad_account_id, t.campaigns.c.channel_type)
@@ -203,12 +221,17 @@ async def build_status(user_id: uuid.UUID, workspace_id: uuid.UUID) -> SyncStatu
             for r in job_rows
             if r["ad_account_id"] == a.id
         ]
+        own = login_status.get(a.integration_id)
+        cat = planner.catalogue(a.platform)
         st = status.account_status(
             history_months=a.history_months,
-            history_paused=a.history_paused,
+            # Free and locked workspaces import no older history until they are on Pro.
+            history_paused=a.history_paused or not plan.full,
             time_zone=a.time_zone,
             accessible=a.accessible,
-            connection=conn,
+            connection=str(own.value) if own is not None else conn,
+            report_list=[*cat.daily, *cat.monthly],
+            platform_name=PLATFORM_NAMES.get(a.platform, "Google").split()[0],
             channels={c for acc, c in channel_rows if acc == a.id and c},
             coverage=cov,
             jobs=jobs,
@@ -218,7 +241,8 @@ async def build_status(user_id: uuid.UUID, workspace_id: uuid.UUID) -> SyncStatu
         synced = [c["last_synced_at"] for c in cov.values()]
         out.append(
             AccountSync(
-                customer_id=format_customer_id(a.customer_id) or "",
+                customer_id=format_customer_id(a.customer_id, a.platform) or "",
+                platform=a.platform,
                 name=a.name,
                 currency_code=a.currency_code,
                 time_zone=a.time_zone,
@@ -298,7 +322,9 @@ async def retry_job(workspace_id: uuid.UUID, job_id: uuid.UUID, user_id: UserId)
         )
     async with system_session() as s:
         account = await s.get(AdAccount, job["ad_account_id"])
-        report = REPORTS.get(job["report"])
+        report = (
+            planner.report_named(account.platform, job["report"]) if account is not None else None
+        )
         if account is not None and report is not None:
             await planner.enqueue(s, account, report, job["kind"], job["date_from"], job["date_to"])
     return await build_status(user_id, workspace_id)
@@ -314,12 +340,14 @@ async def pause_history(
     workspace_id: uuid.UUID, body: HistoryChange, user_id: UserId
 ) -> SyncStatus:
     """Pause (cancel queued history jobs) or resume an account's historical import."""
+    if not body.paused and not (await plans.for_workspace(workspace_id)).full:
+        raise HTTPException(402, "Importing older history is part of the Pro plan.")
     async with tenant_session(user_id) as s:
         await _require_manage(s, workspace_id)
         account_id = await s.scalar(
             select(AdAccount.id).where(
                 AdAccount.workspace_id == workspace_id,
-                AdAccount.customer_id == parse_customer_id(body.account),
+                AdAccount.customer_id == parse_customer_id(body.account, META_ADS_PROVIDER),
                 AdAccount.selected.is_(True),
             )
         )
@@ -390,7 +418,9 @@ async def list_reports(workspace_id: uuid.UUID, user_id: UserId) -> list[ReportI
     ]
 
 
-@router.get("/reports/{report}/export")
+@router.get(
+    "/reports/{report}/export", dependencies=[Depends(plans.require_pro("Downloading reports"))]
+)
 async def export_report(
     workspace_id: uuid.UUID,
     report: str,
@@ -403,7 +433,7 @@ async def export_report(
         raise HTTPException(404, "Unknown report")
     if start and end and start > end:
         raise HTTPException(422, "Start date is after end date")
-    customer_id = parse_customer_id(account) if account else None
+    customer_id = parse_customer_id(account, META_ADS_PROVIDER) if account else None
     async with tenant_session(user_id) as s:
         await _require_read(s, workspace_id)
         if not permissions.can(await permissions.workspace_role(s, workspace_id), "export"):

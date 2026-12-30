@@ -23,10 +23,12 @@ import { handleError } from "@/lib/session";
 import { ChartCard, ColumnChart, countChange, CsvTable, Donut, downloadCsv, HBars, Legend, LineChart, Slice, Spark, StatCard, useToggleSet } from "@/components/viz";
 import { IconAlert, IconBan, IconCalendar, IconBars, IconCampaigns, IconCheckCircle, IconChevronDown, IconColumns, IconDownload, IconLayers, IconMoney, IconSearch, IconTarget, IconWallet } from "@/components/icons";
 import { Range } from "@/components/RangePicker";
+import { usePlan } from "@/lib/plan";
 import { Note } from "@/components/ui";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { Popover } from "@/components/Popover";
 import { workspaceHref } from "@/components/AppShell";
+import { IntelligenceSummary } from "./Summary";
 import { campaignKey, StatusChip } from "./Dashboard";
 
 type Env = Envelope<MetricRow, Record<string, Value>>;
@@ -129,7 +131,10 @@ export function Advertising({
   setCampaign,
   head,
   canExport,
+  platform = "",
 }: {
+  /** "" all ad platforms, or "google_ads" / "meta_ads". */
+  platform?: string;
   workspaceId: string;
   range: Range;
   setRange: (r: Range) => void;
@@ -143,26 +148,30 @@ export function Advertising({
   canExport: boolean;
 }) {
   const router = useRouter();
-  const def = DEFS[level];
+  // Meta calls ad groups "ad sets".
+  const def = platform === "meta_ads" && level === "ad_groups" ? { ...DEFS.ad_groups, noun: "ad set", plural: "ad sets" } : DEFS[level];
+  const plat = platform || undefined;
   const g = granularityFor(range);
   const prevRange = comparisonRange(range, compare);
+  const { full } = usePlan().plan;
   const [campAccount, campId] = campaign ? campaign.split("~") : ["", ""];
   const acct = campAccount || account || undefined;
 
   // ---------- page data: cards and charts ----------
-  const [page, setPage] = useState<{ key: string; cur: Env; prev: Env; trend: Env; campaigns: Env; split: Env | null; lastActivity: string | null } | null>(null);
+  const [page, setPage] = useState<{ key: string; cur: Env; prev: Env | null; trend: Env; campaigns: Env; split: Env | null; lastActivity: string | null } | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
-  const pageKey = JSON.stringify([level, range.start, range.end, acct, campaign, compare]);
+  const pageKey = JSON.stringify([level, range.start, range.end, acct, campaign, compare, plat]);
   const latestPage = useRef("");
   useEffect(() => {
     latestPage.current = pageKey;
-    const base = { start: range.start, end: range.end, account: acct };
+    const base = { start: range.start, end: range.end, account: acct, platform: plat };
     const withCamp = { ...base, campaign_id: campId || undefined };
     const get = (path: string, params: Record<string, string | undefined>) => api.metrics<Env>(workspaceId, path, params as never);
     Promise.all([
       get(`rank/${level}`, { ...withCamp, limit: "200", sort_by: level === "keywords" || level === "search_terms" ? "conversions" : "cost" }),
-      get(`rank/${level}`, { ...prevRange, account: acct, campaign_id: campId || undefined, limit: "1" }),
+      // Days before the last 30 are part of Pro.
+      full ? get(`rank/${level}`, { ...prevRange, account: acct, platform: plat, campaign_id: campId || undefined, limit: "1" }) : Promise.resolve(null),
       get("trend", { ...withCamp, granularity: g, level: def.trendLevel ?? "campaign" }),
       get("rank/campaigns", { ...base, limit: "50" }),
       level === "campaigns" ? get("trend", { ...base, granularity: g, split: "campaign" }) : Promise.resolve(null),
@@ -206,7 +215,7 @@ export function Advertising({
     return () => clearTimeout(t);
   }, [query]);
   useEffect(() => {
-    const key = JSON.stringify([level, sort, debounced, limit, view, range.start, range.end, acct, campaign, status, channel]);
+    const key = JSON.stringify([level, sort, debounced, limit, view, range.start, range.end, acct, campaign, status, channel, plat]);
     latestTable.current = key;
     setTableLoading(true);
     api
@@ -214,6 +223,7 @@ export function Advertising({
         start: range.start,
         end: range.end,
         account: acct,
+        platform: plat,
         campaign_id: campId || undefined,
         sort_by: sort.by,
         order: sort.desc ? "desc" : "asc",
@@ -231,7 +241,7 @@ export function Advertising({
       .catch((err) => latestTable.current === key && setTableError(handleError(err, "Could not load this list.")))
       .finally(() => latestTable.current === key && setTableLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceId, level, sort, debounced, limit, view, range.start, range.end, acct, campaign, status, channel]);
+  }, [workspaceId, level, sort, debounced, limit, view, range.start, range.end, acct, campaign, status, channel, plat]);
 
   const campaignRows = page?.campaigns.results ?? [];
   const colors = useMemo(() => colorMap(campaignRows.map(campaignKey)), [campaignRows]);
@@ -258,9 +268,9 @@ export function Advertising({
   const { cur, prev } = page;
   const currency = cur.currency;
   const T = (cur.totals ?? {}) as Record<string, Value>;
-  const P = (prev.totals ?? {}) as Record<string, Value>;
+  const P = (prev?.totals ?? {}) as Record<string, Value>;
   const facets: Facets | undefined = cur.facets;
-  const prevFacets: Facets | undefined = prev.facets;
+  const prevFacets: Facets | undefined = prev?.facets;
   const total = cur.total_rows ?? cur.results.length;
   const compareLabel = COMPARE_LABEL[compare];
   const stale = page.key !== pageKey;
@@ -269,6 +279,7 @@ export function Advertising({
   const label = def.plural.charAt(0).toUpperCase() + def.plural.slice(1);
 
   // ---------- cards ----------
+  const noCompare = full ? undefined : <span>in this period</span>;
   const money = (k: MetricKey, i: number, hero = false, labelText?: string, icon?: ReactNode) => (
     <StatCard
       key={`${k}${i}`}
@@ -281,11 +292,12 @@ export function Advertising({
       currency={currency}
       color={METRIC_COLOR[k]}
       compareLabel={compareLabel}
+      sub={noCompare}
       tip={METRICS[k].tip}
     />
   );
   const countCard = (labelText: string, cur: number, prevN: number | null | undefined, icon: ReactNode, hero = false, color = "var(--c-growth)") => (
-    <StatCard key={labelText} hero={hero} icon={icon} label={labelText} value={cur.toLocaleString()} change={countChange(cur, prevN)} def={{ ...METRICS.clicks, direction: "neutral", count: true, fmt: (v) => String(v ?? "—") }} currency={null} color={color} compareLabel={compareLabel} tip={`${labelText} with impressions or spend in the period.`} />
+    <StatCard key={labelText} hero={hero} icon={icon} label={labelText} value={cur.toLocaleString()} change={countChange(cur, prevN)} def={{ ...METRICS.clicks, direction: "neutral", count: true, fmt: (v) => String(v ?? "—") }} currency={null} color={color} compareLabel={compareLabel} sub={noCompare} tip={`${labelText} with impressions or spend in the period.`} />
   );
   const nonConverting = (
     <StatCard
@@ -296,19 +308,19 @@ export function Advertising({
       color="var(--c-decline)"
       compareLabel={compareLabel}
       sub={<span>{ncCost !== null && totalSpend > 0 ? `${Math.round((ncCost / totalSpend) * 100)}% of ${def.noun} spend · ${facets?.non_converting ?? 0} ${def.plural}` : ncCost === null ? "Mixed currencies" : "No spend"}</span>}
-      tip={`Spend on ${def.plural} that had no Google-reported conversions in the period. Review before pausing: conversions can arrive up to the conversion window later.`}
+      tip={`Spend on ${def.plural} that had no platform-reported conversions in the period. Review before pausing: conversions can arrive up to the conversion window later.`}
     />
   );
   let cards: ReactNode[];
   if (level === "campaigns") cards = [money("cost", 0, true), money("conversions_value", 1), money("conversions", 2), money("roas", 3)];
   else if (level === "keywords" || level === "search_terms")
     cards = [
-      countCard(`Total ${def.plural}`, total, prev.total_rows ?? null, <IconSearch />, true),
+      countCard(`Total ${def.plural}`, total, prev?.total_rows ?? null, <IconSearch />, true),
       countCard(`Converting ${def.plural}`, facets?.converting ?? 0, prevFacets?.converting ?? null, <IconCheckCircle />, false, "var(--c-growth)"),
       nonConverting,
       level === "keywords" ? money("avg_cpc", 3, false, "Avg. cost per click") : money("cost_per_conversion", 3, false, "Cost / conversion"),
     ];
-  else cards = [countCard(`Total ${def.plural}`, total, prev.total_rows ?? null, <IconLayers />, true), money("conversions", 1), money("cost", 2), money("roas", 3)];
+  else cards = [countCard(`Total ${def.plural}`, total, prev?.total_rows ?? null, <IconLayers />, true), money("conversions", 1), money("cost", 2), money("roas", 3)];
 
   // ---------- charts ----------
   const trendRows = page.trend.results as Record<string, unknown>[];
@@ -454,7 +466,7 @@ export function Advertising({
             tone="neutral"
             icon={<IconCalendar />}
             title="No ad activity in this period"
-            action={
+            action={full &&
               <button className="btn btn-primary btn-sm" onClick={() => setRange({ preset: "custom", start: iso(addDays(parseDay(page.lastActivity!), -364)), end: page.lastActivity! })}>
                 Show the 12 months up to {fmtDay(page.lastActivity)}
               </button>
@@ -468,6 +480,7 @@ export function Advertising({
             {w}
           </Note>
         ))}
+        {!campaign && <IntelligenceSummary workspaceId={workspaceId} page="advertising" range={range} account={account} platform={platform} />}
         <div className="stat-grid">{cards}</div>
         <div className="grid-12">
           <div className="span-7">{charts[0]}</div>
@@ -673,7 +686,7 @@ export function Advertising({
         </section>
         {multiCurrency && <span className="xsmall muted">Each row is in its account&apos;s currency; totals are not added together.</span>}
         <p className="xsmall muted">
-          Google-reported figures for {fmtDay(range.start, true)} – {fmtDay(range.end, true)}, compared with {fmtDay(prevRange.start, true)} – {fmtDay(prevRange.end, true)}. Conversion value is what Google Ads assigns to conversions, not verified sales.
+          {platform === "meta_ads" ? "Meta" : platform === "google_ads" ? "Google" : "Platform"}-reported figures for {fmtDay(range.start, true)} – {fmtDay(range.end, true)}{full && `, compared with ${fmtDay(prevRange.start, true)} – ${fmtDay(prevRange.end, true)}`}. Conversion value is what the ad platform assigns to conversions, not verified sales.
         </p>
       </div>
     </>

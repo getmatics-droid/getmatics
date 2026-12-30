@@ -60,7 +60,9 @@ async def test_test_cases_name_real_tools(builder):
     cases = plugin["extensions"]["com.openai"]["review"]["test_cases"]["positive"]
     tools = {t.name for t in await build_server().list_tools()}
     for case in cases:
-        assert set(case["tools_triggered"]) <= tools, case["prompt"]
+        assert isinstance(case["tools_triggered"], str), case["prompt"]
+        named = {name.strip() for name in case["tools_triggered"].split(",")}
+        assert named <= tools, case["prompt"]
 
 
 def test_production_addresses_are_the_defaults(builder, monkeypatch, tmp_path):
