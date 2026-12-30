@@ -38,6 +38,8 @@ import {
   IconWallet,
 } from "@/components/icons";
 import { Range } from "@/components/RangePicker";
+import { ProNote } from "@/components/ProGate";
+import { usePlan } from "@/lib/plan";
 import { Chip, Note, Tone } from "@/components/ui";
 import { ChartCard, Donut, LineChart, Slice } from "@/components/viz";
 import { ErrorState, LoadingState } from "@/components/states";
@@ -489,6 +491,7 @@ export function InsightsView({
   head: ReactNode;
   importing: boolean;
 }) {
+  const { full } = usePlan().plan;
   const [reload, setReload] = useState(0);
   const { data, loading, error } = useInsights(workspaceId, range, account, reload);
   const ok = data?.status === "ok" && !!data.headline;
@@ -582,7 +585,7 @@ export function InsightsView({
                   ? `The last day with spend was ${fmtDay(data.last_activity, true)}, so your campaigns look paused or out of budget since then. Nothing here means zero results: there was simply no activity to judge.`
                   : "Insights need spend in the selected period."}
             </p>
-            {data.last_activity && (
+            {data.last_activity && full && (
               <button
                 className="btn btn-primary"
                 onClick={() =>
@@ -636,6 +639,11 @@ export function InsightsView({
             Insights for older days may change until it finishes.
           </Note>
         )}
+        {data.limited && (
+          <ProNote title={data.limited.hidden ? `${data.limited.hidden} more insight${data.limited.hidden === 1 ? "" : "s"} with Pro` : "Pro answers more"}>
+            {data.limited.hidden ? "Free shows the most urgent ones. " : ""}Pro also answers {data.limited.questions} business questions on this page.
+          </ProNote>
+        )}
 
         <div className="stat-grid">
           <CountCard
@@ -651,6 +659,8 @@ export function InsightsView({
             }}
             title="Insights marked priority attention or worth a look. Click to list them."
           />
+          {!data.limited && (
+            <>
           <CountCard
             icon={<IconCheckCircle size={20} />}
             label="Answered"
@@ -674,6 +684,8 @@ export function InsightsView({
             }}
             title="Questions that need Shopify, Google Analytics or another source that isn't connected yet."
           />
+            </>
+          )}
           <CountCard
             icon={<IconWallet size={20} />}
             label="Spend at issue"
@@ -896,6 +908,7 @@ export function InsightsView({
           </div>
         </div>
 
+        {!data.limited && (
         <section className="card" id="questions">
           <div className="card-head">
             <div>
@@ -929,6 +942,7 @@ export function InsightsView({
             )}
           </div>
         </section>
+        )}
 
         <div className="grid-12">
           <div className="span-5">

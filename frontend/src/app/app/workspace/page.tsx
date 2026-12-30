@@ -9,6 +9,8 @@ import { AppShell, FullPageLoading, PageHead, Tab, TABS, visibleTabs, workspaceH
 import { GoogleAdsMark, IconAlert, MetaAdsMark } from "@/components/icons";
 import { presetRange, Preset, Range, RangePicker } from "@/components/RangePicker";
 import { AccountFilter, Note } from "@/components/ui";
+import { ProCard } from "@/components/ProGate";
+import { firstFreeDay, planValue, PlanProvider } from "@/lib/plan";
 import { NeedsConnectionState, ReconnectManyState, ReconnectState, StaleState } from "@/components/states";
 
 const STALE_AFTER_MS = 30 * 3600 * 1000;
@@ -61,10 +63,16 @@ function WorkspacePage() {
   const [web, setWeb] = useState<WebSources | null>(null);
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const range = useMemo(() => readRange(params), [params]);
+  // Until the workspace is loaded nothing is asked for.
+  const plan = workspace ? (workspace.plan ?? { name: "off", full: true }) : null;
+  const full = workspace?.plan?.full !== false;
+  const range = useMemo(() => {
+    const r = readRange(params);
+    return !full && r.start < firstFreeDay() ? presetRange("last30") : r;
+  }, [params, full]);
   const account = params.get("account") ?? "";
   const platformParam = params.get("platform") ?? "";
-  const compare: Compare = params.get("compare") === "year" ? "year" : "previous";
+  const compare: Compare = full && params.get("compare") === "year" ? "year" : "previous";
   const levelParam = params.get("level") as AdvLevel | null;
   const level: AdvLevel = ADV_LEVELS.some((l) => l.id === levelParam) ? levelParam! : "campaigns";
   const campaign = params.get("campaign") ?? "";
@@ -180,10 +188,10 @@ function WorkspacePage() {
   }, [id, storeBusy]);
 
   useEffect(() => {
-    if (!id) return;
+    if (!id || !plan || plan.name === "locked") return;
     const end = new Date();
-    const start = new Date(end.getFullYear() - 3, end.getMonth(), 1);
-    const p = { start: start.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10), limit: "1" };
+    const start = plan.full ? new Date(end.getFullYear() - 3, end.getMonth(), 1).toISOString().slice(0, 10) : firstFreeDay();
+    const p = { start, end: end.toISOString().slice(0, 10), limit: "1" };
     Promise.all(
       (["products", "asset_groups"] as AdvLevel[]).map((l) =>
         api
@@ -192,7 +200,8 @@ function WorkspacePage() {
           .catch(() => null),
       ),
     ).then((ls) => setAvailable(ls.filter((l): l is AdvLevel => l !== null)));
-  }, [id]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, plan?.name]);
 
   const active = status?.accounts.some((a) => a.queued + a.running > 0 || a.state === "importing" || a.state === "waiting") ?? false;
   useEffect(() => {
@@ -231,7 +240,10 @@ function WorkspacePage() {
   const anySelected = conn.accounts.some((a) => a.selected) || (meta?.accounts.some((a) => a.selected) ?? false);
   const skipped = setup === "skip" || (typeof window !== "undefined" && sessionStorage.getItem(`gm-skip-connect-${workspace.id}`) === "1");
   const hasStore = (shop?.stores.length ?? 0) > 0;
-  const inSetup = conn.status === "not_connected" && !anySelected && !metaInUse && !metaReturned && conn.can_manage && !skipped;
+  // Someone paying, or whose workspace needs Pro first, is not walked through setup.
+  const locked = workspace.plan?.name === "locked";
+  const onBilling = urlTab === "settings" && params.get("section") === "billing";
+  const inSetup = !locked && !onBilling && conn.status === "not_connected" && !anySelected && !metaInUse && !metaReturned && conn.can_manage && !skipped;
   if (inSetup && !shopLoaded) return <FullPageLoading />;
   const storeSkipped = typeof window !== "undefined" && sessionStorage.getItem(skipStoreKey(workspace.id)) === "1";
   if (inSetup && shop?.configured && !hasStore && !storeSkipped && setup !== "google" && (!shopifyReturned || setup === "store")) {
@@ -251,7 +263,7 @@ function WorkspacePage() {
   if (inSetup && ((!hasStore && !shopifyReturned) || setup === "google")) {
     return <ConnectStep me={me} workspace={workspace} conn={conn} meta={meta} returned={returned} storeConnected={params.get("shopify") === "connected"} />;
   }
-  if ((conn.status === "connected" || conn.status === "error") && !anySelected && conn.can_manage) {
+  if ((conn.status === "connected" || conn.status === "error") && !anySelected && conn.can_manage && !locked && !onBilling) {
     return (
       <AccountsStep
         me={me}
@@ -264,7 +276,7 @@ function WorkspacePage() {
       />
     );
   }
-  if (setup === "import") return <ImportStep me={me} workspace={workspace} />;
+  if (setup === "import" && !locked) return <ImportStep me={me} workspace={workspace} />;
 
   // ---------- the app ----------
   // A tab this role may not open (e.g. Integrations for a client viewer) falls back to Overview.
@@ -317,7 +329,7 @@ function WorkspacePage() {
         />
       )}
       <RangePicker value={range} onChange={setRange} />
-      {(tab === "dashboard" || tab === "campaigns") && (
+      {full && (tab === "dashboard" || tab === "campaigns") && (
         <select className="select" aria-label="Compare with" value={compare} onChange={(e) => setCompare(e.target.value as Compare)}>
           <option value="previous">{COMPARE_LABEL.previous}</option>
           <option value="year">{COMPARE_LABEL.year}</option>
@@ -329,7 +341,7 @@ function WorkspacePage() {
   const sh = tab === "settings" ? settingsHead : null;
   const title = sh ? sh.title : tab === "campaigns" ? (platform === "meta_ads" && level === "ad_groups" ? "Ad sets" : advLevel.label) : TABS.find((t) => t.id === tab)!.label;
   const SUBTITLE: Partial<Record<Tab, string>> = {
-    dashboard: hasStore ? "Your store sales and advertising performance at a glance." : "Your advertising performance at a glance.",
+    dashboard: hasStore ? "Your profit, what to fix first, and how your ads are doing." : "Your advertising performance at a glance.",
     chat: "Ask about your ads, sales and goals, and get insights from this workspace's data.",
     sales: "Verified sales from your Shopify store, next to your ad spend.",
     website: "Website traffic from Google Analytics and organic search from Search Console.",
@@ -438,7 +450,21 @@ function WorkspacePage() {
     text: message.error ? message.text : "Data refreshes on the next sync.",
   };
 
+  if (locked && tab !== "settings") {
+    return (
+      <PlanProvider value={planValue(workspace.id, workspace.plan)}>
+        <AppShell me={me} workspace={ws} tab={tab} wide sub={{ level, available }}>
+          <PageHead title={title} crumbs={workspace.name} />
+          <ProCard title={`${workspace.name} needs Pro`}>
+            Free covers one workspace per account, and yours is already in use. Everything here is kept, and comes back as soon as this workspace is on Pro.
+          </ProCard>
+        </AppShell>
+      </PlanProvider>
+    );
+  }
+
   return (
+    <PlanProvider value={planValue(workspace.id, workspace.plan)}>
     <AppShell me={me} workspace={ws} tab={tab} attention={{ data: needsAttention }} wide sub={{ level, available }}>
       {workspace.archived_at && (
         <div style={{ marginBottom: 16 }}>
@@ -458,7 +484,7 @@ function WorkspacePage() {
           </Note>
         </div>
       )}
-      {notConnectedNote}
+      {!onBilling && notConnectedNote}
       {reconnectNote}
       {staleNote}
       {tab === "dashboard" && (
@@ -494,7 +520,7 @@ function WorkspacePage() {
           campaign={campaign}
           setCampaign={setCampaign}
           head={head}
-          canExport={workspace.capabilities.includes("export")}
+          canExport={workspace.capabilities.includes("export") && full}
           platform={platform}
         />
       )}
@@ -534,8 +560,9 @@ function WorkspacePage() {
         />
       )}
       {tab === "ai" && <AiConnections workspaceId={workspace.id} head={head} />}
-      {tab === "settings" && <SettingsView me={me} workspace={workspace} accounts={accounts} conn={conn} status={status} head={head} setHead={setSettingsHead} />}
+      {tab === "settings" && <SettingsView me={me} workspace={workspace} accounts={accounts} conn={conn} status={status} head={head} setHead={setSettingsHead} onPlan={(p) => setWorkspace((w) => w && { ...w, plan: p })} />}
     </AppShell>
+    </PlanProvider>
   );
 }
 

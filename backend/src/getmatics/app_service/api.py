@@ -13,6 +13,8 @@ from sqlalchemy import select
 
 from getmatics import audit
 from getmatics.auth.routes import current_user_id
+from getmatics.billing import plans
+from getmatics.billing import service as billing
 from getmatics.db import tenant_session
 from getmatics.integrations import service as integrations_service
 from getmatics.tenancy import permissions, service
@@ -83,6 +85,11 @@ class UpdateWorkspace(Profile):
     name: str | None = Field(default=None, min_length=1, max_length=120)
 
 
+class PlanOut(BaseModel):
+    name: plans.PlanName = "off"
+    full: bool = True
+
+
 class WorkspaceOut(Profile):
     id: uuid.UUID
     organization_id: uuid.UUID
@@ -93,6 +100,8 @@ class WorkspaceOut(Profile):
     role: str | None = None
     capabilities: list[str] = []
     archived_at: datetime | None = None
+    # What the workspace may use, see billing/plans.py.
+    plan: PlanOut = PlanOut()
 
 
 class OrganizationOut(BaseModel):
@@ -112,7 +121,12 @@ class MeOut(BaseModel):
     organizations: list[OrganizationOut]
 
 
-def _ws(ws, google_ads_status: str = "not_connected", role: str | None = None) -> WorkspaceOut:
+def _ws(
+    ws,
+    google_ads_status: str = "not_connected",
+    role: str | None = None,
+    plan: plans.Plan = plans.OFF,
+) -> WorkspaceOut:
     return WorkspaceOut(
         id=ws.id,
         organization_id=ws.organization_id,
@@ -121,11 +135,12 @@ def _ws(ws, google_ads_status: str = "not_connected", role: str | None = None) -
         role=role,
         capabilities=permissions.capabilities(role),
         archived_at=ws.archived_at,
+        plan=PlanOut(**plan.out()),
         **{f: getattr(ws, f) for f in service.PROFILE_FIELDS},
     )
 
 
-def _org(o, statuses: dict) -> OrganizationOut:
+def _org(o, statuses: dict, states: dict) -> OrganizationOut:
     return OrganizationOut(
         id=o.id,
         name=o.name,
@@ -133,7 +148,12 @@ def _org(o, statuses: dict) -> OrganizationOut:
         account_type=o.account_type,
         onboarding_complete=o.onboarded_at is not None,
         workspaces=[
-            _ws(w, statuses.get(w.id, "not_connected"), o.workspace_roles.get(w.id))
+            _ws(
+                w,
+                statuses.get(w.id, "not_connected"),
+                o.workspace_roles.get(w.id),
+                states.get(w.id, plans.OFF),
+            )
             for w in o.workspaces
         ],
     )
@@ -150,12 +170,13 @@ async def me(user_id: UserId) -> MeOut:
             ws_id: status.value
             for ws_id, status in (await integrations_service.workspace_statuses(session)).items()
         }
+    states = await plans.for_workspaces([w.id for o in orgs for w in o.workspaces])
     return MeOut(
         id=user.id,
         email=user.email,
         first_name=user.first_name,
         last_name=user.last_name,
-        organizations=[_org(o, statuses) for o in orgs],
+        organizations=[_org(o, statuses, states) for o in orgs],
     )
 
 
@@ -185,7 +206,7 @@ async def create_organization(body: CreateOrganization, user_id: UserId) -> Orga
         role=Role.OWNER,
         account_type=org.account_type,
         onboarding_complete=org.onboarded_at is not None,
-        workspaces=[_ws(ws, role="owner")],
+        workspaces=[_ws(ws, role="owner", plan=await plans.for_workspace(ws.id))],
     )
 
 
@@ -223,7 +244,7 @@ async def update_organization(
         )
         orgs = await service.list_organizations(session, user_id)
     view = next(o for o in orgs if o.id == organization_id)
-    return _org(view, {})
+    return _org(view, {}, await plans.for_workspaces([w.id for w in view.workspaces]))
 
 
 @router.post(
@@ -248,7 +269,7 @@ async def create_workspace(
         raise HTTPException(404, "Organization not found") from exc
     except service.Forbidden as exc:
         raise HTTPException(403, str(exc)) from exc
-    return _ws(ws, role="manager")
+    return _ws(ws, role="manager", plan=await plans.for_workspace(ws.id))
 
 
 @router.get("/workspaces/{workspace_id}", response_model=WorkspaceOut)
@@ -259,7 +280,7 @@ async def get_workspace(workspace_id: uuid.UUID, user_id: UserId) -> WorkspaceOu
             role = await permissions.workspace_role(session, workspace_id)
     except service.NotFound as exc:
         raise HTTPException(404, "Workspace not found") from exc
-    return _ws(ws, role=role)
+    return _ws(ws, role=role, plan=await plans.for_workspace(ws.id))
 
 
 @router.patch("/workspaces/{workspace_id}", response_model=WorkspaceOut)
@@ -292,10 +313,19 @@ async def update_workspace(
         raise HTTPException(404, "Workspace not found") from exc
     except service.Forbidden as exc:
         raise HTTPException(403, str(exc)) from exc
-    return _ws(ws, role=role)
+    return _ws(ws, role=role, plan=await plans.for_workspace(ws.id))
 
 
 async def _set_archived(workspace_id: uuid.UUID, user_id: uuid.UUID, archived: bool):
+    sub = await billing.current(workspace_id) if archived else None
+    if sub and sub["ends_at"] is None:
+        async with tenant_session(user_id) as session:
+            if await permissions.workspace_role(session, workspace_id) in ("owner", "admin"):
+                raise HTTPException(
+                    409,
+                    "This workspace has a Pro plan that would keep being charged. Cancel it "
+                    "under Settings > Billing & Plan first, then archive.",
+                )
     try:
         async with tenant_session(user_id) as session:
             ws = await service.set_archived(session, user_id, workspace_id, archived)
@@ -311,7 +341,7 @@ async def _set_archived(workspace_id: uuid.UUID, user_id: uuid.UUID, archived: b
         raise HTTPException(404, "Workspace not found") from exc
     except service.Forbidden as exc:
         raise HTTPException(403, str(exc)) from exc
-    return _ws(ws, role=role)
+    return _ws(ws, role=role, plan=await plans.for_workspace(ws.id))
 
 
 @router.post("/workspaces/{workspace_id}/archive", response_model=WorkspaceOut)

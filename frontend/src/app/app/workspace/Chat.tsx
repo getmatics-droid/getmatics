@@ -3,18 +3,20 @@
 /*
  * getmatics AI: a conversation about this workspace's data. Each question uses the period
  * and account picked at the top of the page, through the same endpoint as "Ask a business
- * question" (so the same AI allowance). Chats are kept in this browser only (lib/chats).
+ * question", so it uses the same credits. Chats are kept in this browser only (lib/chats).
  */
 
 import Link from "next/link";
 import { FormEvent, Fragment, KeyboardEvent, ReactNode, useEffect, useRef, useState } from "react";
-import { api, AskAnswer } from "@/lib/api";
+import { api, AskAnswer, Credits } from "@/lib/api";
 import { Chat as SavedChat, chatKey, loadChats, saveChats } from "@/lib/chats";
 import { ago, fmtDay } from "@/lib/format";
 import { handleError } from "@/lib/session";
+import { usePlan } from "@/lib/plan";
 import { workspaceHref } from "@/components/AppShell";
 import { IconClose, IconPlus, IconSend, IconSpark } from "@/components/icons";
 import { Range, rangeLabel } from "@/components/RangePicker";
+import { Note } from "@/components/ui";
 
 const MAX_QUESTION = 500;
 const HISTORY = 6; // earlier questions sent along, as the server allows
@@ -61,7 +63,7 @@ function Answer({ a, account, last, onAsk }: { a: AskAnswer; account: string; la
   const next = [...a.related.map((r) => r.question), ...(a.suggestions ?? [])].filter((q, i, all) => q !== a.matched_question && all.indexOf(q) === i).slice(0, 4);
   return (
     <div className="chat-answer">
-      {a.answer ? <AnswerText text={a.answer} /> : <p>getmatics can&apos;t answer that from this workspace&apos;s data yet. {next.length > 0 && last ? "Try one of these:" : ""}</p>}
+      {a.answer ? <AnswerText text={a.answer} /> : <p>getmatics can&apos;t answer that from this workspace&apos;s data yet{a.credits ? ", so it used no credit" : ""}. {next.length > 0 && last ? "Try one of these:" : ""}</p>}
       {a.details.length > 0 && (
         <ul className="ask-details">
           {a.details.slice(0, 4).map((d) => (
@@ -119,6 +121,10 @@ export function Chat({
   const [error, setError] = useState<string | null>(null);
   const [ai, setAi] = useState<boolean | null>(null);
   const [left, setLeft] = useState<number | null>(null);
+  const [credits, setCredits] = useState<Credits | null>(null);
+  const { plan, billing } = usePlan();
+  const creditsLeft = credits && credits.weekly_left + credits.earned;
+  const out = creditsLeft === 0;
   const input = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const open = chats.find((c) => c.id === openId);
@@ -131,6 +137,7 @@ export function Chat({
       .then((s) => {
         setAi(s.ai);
         setLeft(s.remaining_today);
+        setCredits(s.credits ?? null);
       })
       .catch(() => undefined);
     // Not on touch screens: the keyboard would cover the page.
@@ -149,7 +156,7 @@ export function Chat({
 
   const send = async (raw: string) => {
     const question = raw.trim();
-    if (question.length < 2 || pending) return;
+    if (question.length < 2 || pending || out) return;
     const chatId = openId ?? crypto.randomUUID();
     setOpenId(chatId);
     setPending({ chatId, question });
@@ -168,6 +175,7 @@ export function Chat({
           .map((t) => ({ question: t.question, answer: t.answer.answer!, source: "ai" as const })),
       });
       setLeft(answer.remaining_today);
+      setCredits(answer.credits ?? null);
       const turn = { question, answer, account: accountName };
       update((list) => {
         const now = Date.now();
@@ -218,7 +226,7 @@ export function Chat({
                 <p className="muted">Answers use this workspace&apos;s figures for the period picked above.</p>
                 <div className="chat-starters">
                   {(hasStore ? STORE_STARTERS : ADS_STARTERS).map((q) => (
-                    <button key={q} type="button" onClick={() => void send(q)} disabled={!!pending}>
+                    <button key={q} type="button" onClick={() => void send(q)} disabled={!!pending || out}>
                       {q}
                     </button>
                   ))}
@@ -229,7 +237,7 @@ export function Chat({
                 {turns.map((t, i) => (
                   <div className="chat-turn" key={i}>
                     <p className="chat-question">{t.question}</p>
-                    <Answer a={t.answer} account={t.account} last={i === turns.length - 1 && !waiting} onAsk={(q) => void send(q)} />
+                    <Answer a={t.answer} account={t.account} last={i === turns.length - 1 && !waiting && !out} onAsk={(q) => void send(q)} />
                   </div>
                 ))}
                 {waiting && (
@@ -247,12 +255,17 @@ export function Chat({
                 {error}
               </p>
             )}
+            {out && credits && (
+              <Note tone="neutral" title="You have used your credits" action={<Link className="btn btn-primary btn-sm" href={billing}>Get more</Link>}>
+                {credits.weekly} new ones on {fmtDay(credits.resets_on)}. Pro includes more questions every day.
+              </Note>
+            )}
             <div className="chat-box">
               <label className="sr-only" htmlFor="chat-input">
                 Your question
               </label>
-              <textarea id="chat-input" ref={input} rows={2} value={text} maxLength={MAX_QUESTION} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} placeholder={turns.length ? "Ask a follow-up question" : "Ask about your ads, sales or goals"} />
-              <button className="btn btn-primary icon-btn" disabled={!!pending || text.trim().length < 2} aria-label="Send" title="Send">
+              <textarea id="chat-input" ref={input} rows={2} value={text} maxLength={MAX_QUESTION} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} disabled={out} placeholder={turns.length ? "Ask a follow-up question" : "Ask about your ads, sales or goals"} />
+              <button className="btn btn-primary icon-btn" disabled={!!pending || out || text.trim().length < 2} aria-label="Send" title="Send">
                 <IconSend size={16} />
               </button>
             </div>
@@ -260,10 +273,14 @@ export function Chat({
               <span>
                 {rangeLabel(range)}
                 {accountName ? ` · ${accountName}` : ""}
-                {left !== null ? ` · ${left} AI answer${left === 1 ? "" : "s"} left today` : ""}
+                {credits
+                  ? ` · ${creditsLeft} credit${creditsLeft === 1 ? "" : "s"} left. One question uses one credit.`
+                  : left !== null
+                    ? ` · ${left} AI answer${left === 1 ? "" : "s"} left today`
+                    : ""}
               </span>
               <span>
-                {ai ? "AI can make mistakes, so check important figures. Meta Ads data is never sent to the AI. " : ""}
+                {ai ? "AI can make mistakes, so check important figures. Meta Ads, Google Analytics and Search Console data is never sent to the AI. " : ""}
                 <a href="/privacy/" target="_blank" rel="noopener">
                   Privacy
                 </a>
@@ -295,7 +312,7 @@ export function Chat({
               <p className="xsmall muted">Kept in this browser only, and deleted when you sign out.</p>
             </div>
           )}
-          {canConnectAi && (
+          {canConnectAi && plan.full && (
             <p className="xsmall muted">
               For any period, ad group or product, <Link href={workspaceHref(workspaceId, "ai")}>connect ChatGPT or Claude</Link>.
             </p>

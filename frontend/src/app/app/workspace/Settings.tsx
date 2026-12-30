@@ -3,13 +3,13 @@
 /*
  * Settings (Dec 2026 redesign): a section list on the left; workspace details, goals, team,
  * connections, data & sync, notifications, billing and organization. Things that do not
- * exist yet (email reports, billing) are labelled "Coming soon" or explained, never faked.
+ * exist yet (email reports) are labelled "Coming soon" or explained, never faked.
  * A target that is not set shows "Not set", never zero.
  */
 
 import { FormEvent, ReactNode, useEffect, useState } from "react";
 import Link from "next/link";
-import { AccountSync, AccountType, api, GoogleAdsConnection, Me, ROLE_LABEL, SyncStatus, Targets, Workspace } from "@/lib/api";
+import { AccountSync, AccountType, api, GoogleAdsConnection, Me, Plan, ROLE_LABEL, SyncStatus, Targets, Workspace } from "@/lib/api";
 import { ago, fmtDateTime, fmtDay, historyLabel } from "@/lib/format";
 import { SOURCES } from "@/lib/modules";
 import { getTheme, setTheme, Theme } from "@/lib/theme";
@@ -18,12 +18,15 @@ import { handleError } from "@/lib/session";
 import { workspaceHref } from "@/components/AppShell";
 import { Chip, Note } from "@/components/ui";
 import { fromForm, ProfileFields, toForm } from "@/components/ProfileFields";
-import { GoogleAdsMark, IconAlert, IconBell, IconBuilding, IconCalendar, IconCampaigns, IconCard, IconChat, IconCheckCircle, IconDatabase, IconHome, IconLink, IconMail, IconRefresh, IconSpark, IconTarget, IconTrend, IconUsers } from "@/components/icons";
+import { GoogleAdsMark, IconAlert, IconBell, IconBuilding, IconCalendar, IconCampaigns, IconCard, IconChat, IconCheckCircle, IconDatabase, IconHome, IconLink, IconMail, IconRefresh, IconSpark, IconTarget, IconTrend, IconUsers, IconWallet } from "@/components/icons";
 import { TargetsCard } from "./Targets";
 import { ConversionMapping, GoalProgressCard } from "./Goals";
+import { CostsCard } from "./Costs";
 import { TeamCard } from "./Team";
+import { ReportBrandingCard } from "./ReportBranding";
+import { BillingSection } from "./Billing";
 
-type SettingsSection = "workspace" | "goals" | "team" | "connections" | "data" | "notifications" | "billing" | "organization";
+type SettingsSection = "workspace" | "goals" | "costs" | "team" | "connections" | "data" | "notifications" | "billing" | "organization";
 
 function Saved({ msg }: { msg: { ok: boolean; text: string } | null }) {
   if (!msg) return null;
@@ -205,12 +208,13 @@ function Appearance() {
 const SECTIONS: { id: SettingsSection; label: string; sub: string; icon: ReactNode }[] = [
   { id: "workspace", label: "Workspace", sub: "General workspace settings", icon: <IconHome size={20} /> },
   { id: "goals", label: "Business goals", sub: "Targets and what counts as a result", icon: <IconTarget size={20} /> },
+  { id: "costs", label: "Your costs", sub: "What profit takes off your sales", icon: <IconWallet size={20} /> },
   { id: "team", label: "Team & Access", sub: "Team members and roles", icon: <IconUsers size={20} /> },
   { id: "connections", label: "Connections", sub: "Your integrated accounts", icon: <IconLink size={20} /> },
   { id: "data", label: "Data & Sync", sub: "Refresh schedule and history", icon: <IconDatabase size={20} /> },
   { id: "notifications", label: "Notifications", sub: "Alerts, reports and updates", icon: <IconBell size={20} /> },
   { id: "billing", label: "Billing & Plan", sub: "Subscription and usage", icon: <IconCard size={20} /> },
-  { id: "organization", label: "Organization", sub: "Name and account type", icon: <IconBuilding size={20} /> },
+  { id: "organization", label: "Organization", sub: "Name, account type and report branding", icon: <IconBuilding size={20} /> },
 ];
 
 export function SettingsView({
@@ -221,6 +225,7 @@ export function SettingsView({
   status,
   head,
   setHead,
+  onPlan,
 }: {
   me: Me;
   workspace: Workspace;
@@ -229,6 +234,7 @@ export function SettingsView({
   status: SyncStatus | null;
   head: ReactNode;
   setHead?: (section: { title: string; crumb?: string; subtitle?: string }) => void;
+  onPlan: (plan: Plan) => void;
 }) {
   const [workspace, setWorkspace] = useState(initial);
   const [view, setViewState] = useState<SettingsSection>(() => {
@@ -305,7 +311,7 @@ export function SettingsView({
           {current === "workspace" && (
             <>
               <WorkspaceDetails workspace={workspace} onSaved={setWorkspace} />
-              <Section title="Usage" sub="What this workspace uses today. There are no plan limits yet.">
+              <Section title="Usage" sub="What this workspace uses today.">
                 <div className="usage-grid">
                   <div>
                     <IconLink />
@@ -335,7 +341,7 @@ export function SettingsView({
                 <div className="pref-grid">
                   <Pref icon={<IconRefresh />} title="Auto data sync" text={`Always on. Last refresh ${ago(lastSync)}.`} on />
                   <Pref icon={<IconTrend />} title="Weekly performance email" text="A summary every Monday." on={false} soon />
-                  <Pref icon={<IconCalendar />} title="Monthly business report" text="A PDF summary each month." on={false} soon />
+                  <Pref icon={<IconCalendar />} title="Monthly report by email" text="Create it on the Reports page today." on={false} soon />
                   <Pref icon={<IconMail />} title="Email alerts" text="Alerts and insights by email." on={false} soon />
                 </div>
               </Section>
@@ -370,6 +376,12 @@ export function SettingsView({
                 </Section>
               )}
             </>
+          )}
+
+          {current === "costs" && (
+            <Section title="Your costs" sub="Everything is optional. Blank costs are left out of profit, and the Overview says so.">
+              <CostsCard workspaceId={workspace.id} fallbackCurrency={defaultCurrency} />
+            </Section>
           )}
 
           {current === "team" && <TeamCard workspace={workspace} org={org} />}
@@ -482,24 +494,18 @@ export function SettingsView({
           )}
 
           {current === "billing" && (
-            <Section title="Billing & Plan">
-              <div className="empty" style={{ padding: "28px 12px" }}>
-                <span className="icon-sq lg">
-                  <IconCard size={20} />
-                </span>
-                <h2>Billing is not set up yet</h2>
-                <p>There is no plan or invoice to manage. Usage for this workspace is on the Workspace page.</p>
-                <button className="btn btn-secondary" onClick={() => setView("workspace")}>
-                  See usage
-                </button>
-              </div>
-            </Section>
+            <BillingSection workspace={workspace} onPlan={onPlan} />
           )}
 
           {current === "organization" && isAdmin && org && (
-            <Section title="Organization">
-              <OrganizationCard me={me} orgId={org.id} />
-            </Section>
+            <>
+              <Section title="Organization">
+                <OrganizationCard me={me} orgId={org.id} />
+              </Section>
+              <Section title="Report branding" sub="Shown on the monthly reports you send to clients. getmatics is not named on them.">
+                <ReportBrandingCard orgId={org.id} />
+              </Section>
+            </>
           )}
         </div>
       </div>

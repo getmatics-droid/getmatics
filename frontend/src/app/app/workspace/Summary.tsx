@@ -2,20 +2,21 @@
 
 /*
  * Intelligence summary: one short, page-specific read of the period (Overview = the
- * whole business, Advertising = the ad platforms, Sales = Shopify), with "Ask a
+ * whole business, Advertising = the ad platforms, Sales = Shopify, Website = Google
+ * Analytics and Search Console), with "Ask a
  * business question" underneath. With one ad platform picked, Overview and Advertising
  * summarise that platform only.
  *
  * Summaries come from the insights rules (metrics/summary.py), so they use the same
  * numbers and wording as Insights. Questions are answered in the app from this
  * workspace's data by getmatics AI insights (Gemini when the server has a key,
- * otherwise the built-in answers);
+ * otherwise the built-in answers; website questions always get a built-in answer);
  * deeper questions go to Claude or ChatGPT through the getmatics connection.
  */
 
 import Link from "next/link";
 import { FormEvent, useEffect, useId, useRef, useState } from "react";
-import { AdPlatform, api, AskAnswer, Insights, PageSummary, PLATFORM_LABEL, SummaryPage } from "@/lib/api";
+import { AdPlatform, api, AskAnswer, Credits, Insights, PageSummary, PLATFORM_LABEL, SummaryPage } from "@/lib/api";
 import { fmtDay } from "@/lib/format";
 import { handleError } from "@/lib/session";
 import { IconArrowRight, IconClose, IconExternal, IconInfo, IconSend, IconSpark } from "@/components/icons";
@@ -23,13 +24,15 @@ import { Range, rangeLabel } from "@/components/RangePicker";
 import { workspaceHref } from "@/components/AppShell";
 import type { Tab } from "@/lib/modules";
 import { useInsights } from "./Insights";
+import { usePlan } from "@/lib/plan";
 
-const PAGE_LABEL: Record<SummaryPage, string> = { overview: "Overview", advertising: "Advertising", sales: "Sales" };
+const PAGE_LABEL: Record<SummaryPage, string> = { overview: "Overview", advertising: "Advertising", sales: "Sales", website: "Website" };
 
 const EXAMPLES: Record<SummaryPage, string[]> = {
   overview: ["What needs my attention this week?", "How did this month compare with last month?"],
   advertising: ["Which campaigns are wasting money?", "Which keywords should I investigate?"],
   sales: ["What are my best-selling products?", "What is my average order value?"],
+  website: ["Where do my website visitors come from?", "Which landing pages perform best?"],
 };
 
 /** Loads insights itself unless the page already has them. */
@@ -53,6 +56,8 @@ export function IntelligenceSummary({
   const data = insights !== undefined ? insights : own.data;
   // While another platform's figures load, never show the last ones under its name.
   const s = (data && (data.platform ?? "") === platform && data.summaries?.[page]) || null;
+  // Offered only when the store and Google Analytics can answer it.
+  const why = page !== "advertising" && data?.questions?.find((q) => q.id === "sales_change_reason" && q.answer);
   const [asking, setAsking] = useState(false);
 
   if (insights === undefined && own.error && !own.loading && !s) return null; // the page shows its own errors
@@ -118,7 +123,7 @@ export function IntelligenceSummary({
         )}
       </div>
       {asking ? (
-        <AskPanel workspaceId={workspaceId} page={page} range={range} account={account} onClose={() => setAsking(false)} />
+        <AskPanel workspaceId={workspaceId} page={page} range={range} account={account} suggest={why ? why.question : undefined} onClose={() => setAsking(false)} />
       ) : (
         <div className="intel-ask">
           <span className="intel-ask-label">
@@ -139,6 +144,7 @@ export function AskPanel({
   page,
   range,
   account = "",
+  suggest,
   onClose,
   autoFocus = true,
 }: {
@@ -146,6 +152,8 @@ export function AskPanel({
   page: SummaryPage | "insights";
   range: Range;
   account?: string;
+  /** A question to offer first. */
+  suggest?: string;
   onClose?: () => void;
   autoFocus?: boolean;
 }) {
@@ -156,6 +164,9 @@ export function AskPanel({
   const [answer, setAnswer] = useState<(AskAnswer & { question: string }) | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ai, setAi] = useState(false);
+  const [credits, setCredits] = useState<Credits | null>(null);
+  const { plan, billing } = usePlan();
+  const left = credits && credits.weekly_left + credits.earned;
 
   useEffect(() => {
     if (autoFocus) input.current?.focus();
@@ -164,7 +175,11 @@ export function AskPanel({
     let live = true;
     api
       .askStatus(workspaceId)
-      .then((st) => live && setAi(st.ai))
+      .then((st) => {
+        if (!live) return;
+        setAi(st.ai);
+        setCredits(st.credits ?? null);
+      })
       .catch(() => undefined);
     return () => {
       live = false;
@@ -185,6 +200,7 @@ export function AskPanel({
         account: account ? [account] : undefined,
       });
       setAnswer({ ...a, question });
+      setCredits(a.credits ?? null);
     } catch (err) {
       setError(handleError(err, "Could not answer the question."));
     } finally {
@@ -199,7 +215,7 @@ export function AskPanel({
     const text = (answer?.question ?? q).trim();
     window.open(`https://chatgpt.com/?q=${encodeURIComponent(text)}`, "_blank", "noopener");
   };
-  const examples = page === "insights" ? EXAMPLES.advertising : EXAMPLES[page];
+  const examples = [...(suggest ? [suggest] : []), ...(page === "insights" ? EXAMPLES.advertising : EXAMPLES[page])];
 
   return (
     <div className="ask-panel">
@@ -214,9 +230,9 @@ export function AskPanel({
           onChange={(e) => setQ(e.target.value)}
           placeholder={`e.g. ${examples[0]}`}
           maxLength={500}
-          disabled={busy}
+          disabled={busy || left === 0}
         />
-        <button className="btn btn-primary icon-btn" disabled={busy || q.trim().length < 2} aria-label="Ask" title="Ask">
+        <button className="btn btn-primary icon-btn" disabled={busy || left === 0 || q.trim().length < 2} aria-label="Ask" title="Ask">
           <IconSend size={16} />
         </button>
         {onClose && (
@@ -225,7 +241,15 @@ export function AskPanel({
           </button>
         )}
       </form>
-      {!answer && !busy && !error && (
+      {credits && (
+        <p className="xsmall muted ask-credits">
+          {left === 0
+            ? `You have used your credits. ${credits.weekly} new ones on ${fmtDay(credits.resets_on)}. `
+            : `${left} credit${left === 1 ? "" : "s"} left${credits.earned ? "" : " this week"}. One question uses one credit. `}
+          <Link href={billing}>{left === 0 ? "Get more" : "Plans and credits"}</Link>
+        </p>
+      )}
+      {!answer && !busy && !error && left !== 0 && (
         <div className="ask-examples">
           {examples.map((e) => (
             <button
@@ -249,14 +273,14 @@ export function AskPanel({
       </div>
       {ai && (
         <p className="xsmall muted ask-privacy">
-          getmatics AI insights answers from your question and this workspace&apos;s figures for the period (never Meta Ads
-          data).{" "}
+          getmatics AI insights answers from your question and this workspace&apos;s figures for the period (never Meta Ads,
+          Google Analytics or Search Console data).{" "}
           <a href="/privacy/" target="_blank" rel="noopener">
             Privacy
           </a>
         </p>
       )}
-      <div className="ask-deeper xsmall muted">
+      {plan.full && <div className="ask-deeper xsmall muted">
         <span>For deeper questions, ask Claude or ChatGPT with the getmatics connection.</span>
         <span className="row" style={{ gap: 8 }}>
           <Link href={workspaceHref(workspaceId, "ai")}>Connect Claude</Link>
@@ -264,12 +288,13 @@ export function AskPanel({
             Open in ChatGPT <IconExternal size={12} />
           </button>
         </span>
-      </div>
+      </div>}
     </div>
   );
 }
 
 function AnswerView({ a, onAsk }: { a: AskAnswer & { question: string }; onAsk: (q: string) => void }) {
+  const { full } = usePlan().plan;
   const period = a.period ? `${fmtDay(a.period.start)} – ${fmtDay(a.period.end, true)}` : null;
   return (
     <div className="ask-answer">
@@ -295,7 +320,7 @@ function AnswerView({ a, onAsk }: { a: AskAnswer & { question: string }; onAsk: 
       ) : (
         <>
           <p className="ask-a">
-            getmatics can&apos;t answer that here yet. Try one of these, or ask Claude or ChatGPT with the getmatics connection for a deeper look.
+            getmatics can&apos;t answer that here yet{a.credits ? ", so it used no credit" : ""}. Try one of these{full ? ", or ask Claude or ChatGPT with the getmatics connection for a deeper look" : ""}.
           </p>
           <div className="ask-examples">
             {[...a.related.map((r) => r.question), ...(a.suggestions ?? [])]

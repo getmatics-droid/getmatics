@@ -29,6 +29,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 
+from getmatics.billing import plans
 from getmatics.config import get_settings
 from getmatics.db import system_session
 from getmatics.integrations import crypto
@@ -462,7 +463,7 @@ async def _check_export(
 async def active_store_ids() -> list[uuid.UUID]:
     async with system_session() as s:
         rows = await s.scalars(
-            select(m.ShopifyStore.id)
+            select(m.ShopifyStore)
             .join(Integration, Integration.id == m.ShopifyStore.integration_id)
             .join(Workspace, Workspace.id == m.ShopifyStore.workspace_id)
             .where(
@@ -470,7 +471,7 @@ async def active_store_ids() -> list[uuid.UUID]:
                 Workspace.archived_at.is_(None),
             )
         )
-        return list(rows)
+        return [x.id for x in await plans.unlocked(s, list(rows))]
 
 
 async def run_all(gateway: ShopifyGateway) -> dict[str, str]:

@@ -295,6 +295,15 @@ export function AppShell({
               </span>
             </Link>
           )}
+          {workspace && workspace.plan?.full === false && (
+            <Link className="ask-card" href={workspaceHref(workspace.id, "settings", "&section=billing")}>
+              <IconSpark size={20} />
+              <span className="grow" style={{ lineHeight: 1.3 }}>
+                <span style={{ display: "block", fontWeight: 600 }}>{workspace.plan.name === "free" ? "Free plan" : "Needs Pro"}</span>
+                <span className="xsmall muted">See what Pro adds</span>
+              </span>
+            </Link>
+          )}
           {!collapsed && <UserRow me={me} />}
         </div>
       </aside>

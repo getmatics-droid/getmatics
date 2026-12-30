@@ -25,6 +25,7 @@ import { MetricDef } from "@/lib/metrics";
 import { niceTicks } from "./charts";
 import { IconClose, IconDownload, IconExpand, IconMore } from "./icons";
 import { Popover } from "./Popover";
+import { usePlan } from "@/lib/plan";
 
 // ---------- shared ----------
 
@@ -201,7 +202,9 @@ export function ChartCard({
   }, [expanded]);
 
   const root = () => (expanded ? big.current : body.current);
-  const menu = (
+  // Free does not export, so there is no menu (full screen has its own button).
+  const canExport = usePlan().plan.full;
+  const menu = canExport && (
     <Popover
       trigger={(open, toggle) => (
         <button className="btn btn-ghost btn-sm icon-btn" aria-expanded={open} onClick={toggle} aria-label={`More for ${title}`} title="Export">

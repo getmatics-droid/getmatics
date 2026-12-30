@@ -1,10 +1,14 @@
 "use client";
 
 /*
- * Overview: "Is my advertising turning into results, and what needs me?"
+ * Overview: "Am I really making money, and what needs me?"
  *
- * Layout (Dec 2026 redesign): four metric cards, a performance trend with a metric
- * switch and the comparison period, spend by campaign, top insights, conversions by
+ * With a Shopify store it leads with estimated profit, how it was worked out and the
+ * "Fix this week" list. Without one it stays ad-focused: conversion value is not sales,
+ * so it is never turned into profit.
+ *
+ * Below (Dec 2026 redesign): summary, store cards, four metric cards, a performance trend with a metric
+ * switch and the comparison period, spend by campaign, conversions by
  * day / hour and by device, and the campaign table. Every chart follows the page's date
  * range, comparison (previous period or previous year), account and campaign filters.
  *
@@ -15,7 +19,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { api, Change, Envelope, InsightRecord, Insights, MetricRow, Severity, SummaryRow } from "@/lib/api";
+import { api, Change, Envelope, MetricRow, SummaryRow } from "@/lib/api";
 import { addDays, daysBetween, fmtDay, iso, parseDay, titleCase, toNum } from "@/lib/format";
 import { groupSums, MetricKey, metricOf, METRICS } from "@/lib/metrics";
 import { colorMap, METRIC_COLOR, OTHER } from "@/lib/palette";
@@ -24,12 +28,16 @@ import { handleError } from "@/lib/session";
 import { ChartCard, ColumnChart, DeltaPill, Donut, Legend, LineChart, Slice, Spark, StatCard, useToggleSet } from "@/components/viz";
 import { IconAlert, IconArrowRight, IconBars, IconCalendar, IconCheckCircle, IconCursor, IconInfo, IconMoney, IconSpark, IconTarget, IconWallet } from "@/components/icons";
 import { Range } from "@/components/RangePicker";
+import { ProNote } from "@/components/ProGate";
+import { usePlan } from "@/lib/plan";
 import { Note, Segmented } from "@/components/ui";
 import { ErrorState, LoadingState } from "@/components/states";
 import { workspaceHref } from "@/components/AppShell";
+import { FixThisWeek } from "./FixThisWeek";
 import { GoalProgressCard } from "./Goals";
 import { useInsights } from "./Insights";
-import { StoreStrip } from "./Sales";
+import { ProfitPanel } from "./Profit";
+import { StoreStrip, useSales } from "./Sales";
 import { IntelligenceSummary } from "./Summary";
 import { WebsiteStrip } from "./Website";
 
@@ -40,7 +48,7 @@ interface Payload {
   key: string;
   summary: Envelope<SummaryRow, Totals>;
   trend: TrendEnv;
-  prevTrend: TrendEnv;
+  prevTrend: TrendEnv | null;
   campaigns: Envelope<MetricRow>;
   split: TrendEnv;
   devices: Envelope<MetricRow>;
@@ -62,63 +70,12 @@ const CARD_ICON: Partial<Record<MetricKey, ReactNode>> = {
 
 export const campaignKey = (r: { account?: unknown; campaign_id?: unknown }) => `${r.account}-${r.campaign_id}`;
 
-const SEV_ORDER: Severity[] = ["critical", "warning", "opportunity", "info", "good", "none"];
-
 function StatusChip({ status }: { status: unknown }) {
   if (!status) return <span className="muted">—</span>;
   const s = String(status).toLowerCase();
   return <span className={`status-chip ${s}`}>{titleCase(s)}</span>;
 }
 export { StatusChip };
-
-function TopInsights({ workspaceId, insights }: { workspaceId: string; insights: Insights | null }) {
-  const href = workspaceHref(workspaceId, "insights");
-  const items: InsightRecord[] = insights && insights.status === "ok" ? [...insights.alerts, ...insights.recommendations] : [];
-  const seen = new Set<string>();
-  const top = items
-    .filter((i) => i.severity !== "none" && !seen.has(i.id) && seen.add(i.id))
-    .sort((a, b) => SEV_ORDER.indexOf(a.severity) - SEV_ORDER.indexOf(b.severity))
-    .slice(0, 3);
-  return (
-    <section className="card" style={{ height: "100%" }}>
-      <div className="card-head">
-        <h2>
-          <IconSpark size={18} style={{ color: "var(--accent)" }} /> Top insights
-        </h2>
-        <Link className="small" href={href}>
-          See all insights <IconArrowRight size={14} style={{ verticalAlign: -2 }} />
-        </Link>
-      </div>
-      <div className="card-body" style={{ paddingTop: 4 }}>
-        {!insights ? (
-          <p className="small muted">Checking what needs attention…</p>
-        ) : top.length === 0 ? (
-          <div className="row small muted" style={{ padding: "12px 0" }}>
-            <IconCheckCircle style={{ color: "var(--c-growth)" }} />
-            {insights.status === "ok" ? "Nothing needs attention in this period." : "Insights need one currency and some spend in this period."}
-          </div>
-        ) : (
-          <div className="insight-rows">
-            {top.map((i) => (
-              <Link key={i.id} className="insight-row" href={href} title={i.why || i.detail}>
-                <span className={`insight-icon ${i.severity}`}>{i.severity === "critical" || i.severity === "warning" ? <IconAlert size={18} /> : i.severity === "good" ? <IconCheckCircle size={18} /> : <IconInfo size={18} />}</span>
-                <span className="grow">
-                  <span style={{ display: "block", fontWeight: 600 }} className="truncate">
-                    {i.title}
-                  </span>
-                  <span className="xsmall muted" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
-                    {i.detail}
-                  </span>
-                </span>
-                <IconArrowRight size={14} className="muted" />
-              </Link>
-            ))}
-          </div>
-        )}
-      </div>
-    </section>
-  );
-}
 
 export function Dashboard({
   workspaceId,
@@ -149,6 +106,7 @@ export function Dashboard({
   importing: boolean;
 }) {
   const router = useRouter();
+  const { full } = usePlan().plan;
   const [data, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -157,6 +115,9 @@ export function Dashboard({
   const [splitView, setSplitView] = useState<"device" | "placement">("device");
   const [hiddenTrend, toggleTrend] = useToggleSet();
   const { data: insights } = useInsights(workspaceId, range, account, 0, false, platform);
+  const [costsVersion, setCostsVersion] = useState(0);
+  // The whole store: not shown when the page is filtered to one ad account or campaign.
+  const { data: store, error: storeError } = useSales(workspaceId, range, 1, compare, costsVersion);
   const latest = useRef("");
   const [retry, setRetry] = useState(0);
 
@@ -178,7 +139,8 @@ export function Dashboard({
     Promise.all([
       get<Envelope<SummaryRow, Totals>>("summary", { ...p, compare }),
       get<TrendEnv>("trend", { ...p, granularity: g }),
-      get<TrendEnv>("trend", { ...prev, granularity: g }),
+      // Days before the last 30 are part of Pro.
+      full ? get<TrendEnv>("trend", { ...prev, granularity: g }) : Promise.resolve(null),
       get<Envelope<MetricRow>>("rank/campaigns", { ...all, limit: "50" }),
       get<TrendEnv>("trend", { ...all, granularity: g, split: "campaign" }),
       get<Envelope<MetricRow>>("breakdown/device", p),
@@ -204,7 +166,7 @@ export function Dashboard({
 
   const series = useMemo(() => seriesOf(trendRows, range.start, range.end, g, metric), [trendRows, range, g, metric]);
   const prevSeries = useMemo(
-    () => seriesOf((data?.prevTrend.results ?? []) as Record<string, unknown>[], prevRange.start, prevRange.end, g, metric),
+    () => seriesOf((data?.prevTrend?.results ?? []) as Record<string, unknown>[], prevRange.start, prevRange.end, g, metric),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [data, prevRange.start, prevRange.end, g, metric],
   );
@@ -214,11 +176,26 @@ export function Dashboard({
     return out;
   }, [trendRows, range, g]);
 
+  const profit = !campaign && !account && (
+    <ProfitPanel workspaceId={workspaceId} data={store} error={storeError} canEdit={canEditGoals} onCostsSaved={() => setCostsVersion((v) => v + 1)} />
+  );
+
+  const noStore = store !== null && store.stores.length === 0;
+  const summary = !campaign && <IntelligenceSummary workspaceId={workspaceId} page="overview" range={range} account={account} platform={platform} insights={insights} />;
+  const fixes =
+    !campaign &&
+    (full ? (
+      <FixThisWeek workspaceId={workspaceId} account={account} platform={platform} />
+    ) : (
+      <ProNote title="Fix this week is part of Pro">A short list of what to fix first, ranked by the money at stake.</ProNote>
+    ));
+
   // ---------- states ----------
   if (!data && error) {
     return (
       <>
         {head}
+        {profit && <div style={{ marginBottom: 16 }}>{profit}</div>}
         <ErrorState title="Could not load the overview" message={error} onRetry={() => setRetry((n) => n + 1)} />
       </>
     );
@@ -285,6 +262,7 @@ export function Dashboard({
         {head}
         <div className="stack">
           {notes}
+          {profit}
           <section className="card">
             <div className="empty">
               <span className="icon-sq lg">
@@ -298,7 +276,7 @@ export function Dashboard({
                     ? "The first days are still importing. This fills in within a few minutes."
                     : "No campaign activity has been imported for these accounts."}
               </p>
-              {s.last_activity && (
+              {s.last_activity && full && (
                 <div className="row wrap" style={{ justifyContent: "center" }}>
                   <button className="btn btn-primary" onClick={() => setRange({ preset: "custom", start: iso(addDays(parseDay(s.last_activity!), -29)), end: s.last_activity! })}>
                     Show the 30 days up to {fmtDay(s.last_activity)} <IconArrowRight />
@@ -321,6 +299,7 @@ export function Dashboard({
         {head}
         <div className="stack">
           {notes}
+          {profit}
           <Note tone="neutral" icon={<IconInfo />} title="These accounts use different currencies">
             Amounts can&apos;t be added together. Pick one account to see its overview.
           </Note>
@@ -443,9 +422,13 @@ export function Dashboard({
           </Note>
         )}
 
-        {!campaign && <IntelligenceSummary workspaceId={workspaceId} page="overview" range={range} account={account} platform={platform} insights={insights} />}
+        {profit}
 
-        {!campaign && !account && <StoreStrip workspaceId={workspaceId} range={range} platform={platform} />}
+        {noStore ? summary : fixes}
+
+        {noStore ? fixes : summary}
+
+        {!campaign && !account && <StoreStrip workspaceId={workspaceId} data={store} platform={platform} />}
 
         <div className="stat-grid">
           {(["cost", "conversions_value", "conversions", "roas"] as MetricKey[]).map((k, i) => (
@@ -491,7 +474,7 @@ export function Dashboard({
                     <Legend
                       items={[
                         { key: "cur", label: `${fmtDay(range.start)} – ${fmtDay(range.end)}`, color: trendColor },
-                        { key: "prev", label: compare === "year" ? "Previous year" : "Previous period", color: "var(--muted)", dashed: true },
+                        ...(full ? [{ key: "prev", label: compare === "year" ? "Previous year" : "Previous period", color: "var(--muted)", dashed: true }] : []),
                       ]}
                       hidden={hiddenTrend}
                       onToggle={toggleTrend}
@@ -501,7 +484,7 @@ export function Dashboard({
                     labels={series.labels}
                     series={[
                       { key: "cur", label: def.label, color: trendColor, values: series.values },
-                      { key: "prev", label: compare === "year" ? "Previous year" : "Previous period", color: "var(--muted)", values: prevSeries.values, labels: prevSeries.labels, dashed: true },
+                      ...(full ? [{ key: "prev", label: compare === "year" ? "Previous year" : "Previous period", color: "var(--muted)", values: prevSeries.values, labels: prevSeries.labels, dashed: true }] : []),
                     ]}
                     hidden={hiddenTrend}
                     format={(v) => def.fmt(v, currency)}
@@ -541,10 +524,7 @@ export function Dashboard({
             </ChartCard>
           </div>
 
-          <div className="span-4">
-            <TopInsights workspaceId={workspaceId} insights={insights && (insights.platform ?? "") === platform && insights.period.start === range.start && insights.period.end === range.end ? insights : null} />
-          </div>
-          <div className="span-4">
+          <div className="span-6">
             <ChartCard
               title={`${brDef.label} by ${timeView === "day" ? "day of week" : "hour"}`}
               subtitle={timeView === "hour" ? "Account time zone" : undefined}
@@ -565,7 +545,7 @@ export function Dashboard({
               )}
             </ChartCard>
           </div>
-          <div className="span-4">
+          <div className="span-6">
             <ChartCard
               title={`${brDef.label} by ${byPlacement ? "Meta placement" : "device"}`}
               subtitle={byPlacement ? "Meta Ads accounts only" : undefined}
