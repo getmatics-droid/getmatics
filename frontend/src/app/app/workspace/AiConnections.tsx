@@ -1,12 +1,13 @@
 "use client";
 
 import { ReactNode, useCallback, useEffect, useState } from "react";
-import { GoogleAdsMark, IconArrowRight, IconBars, IconCampaigns, IconCart, IconChat, IconCheck, IconCursor, IconGlobe, IconLink, IconLock, IconSearch, IconSend, IconSpark, IconTarget, IconTrend, IconUsers } from "@/components/icons";
+import { ClaudeMark, GoogleAdsMark, IconArrowRight, IconBars, IconCampaigns, IconCart, IconChat, IconCheck, IconCursor, IconExternal, IconGlobe, IconLink, IconLock, IconSearch, IconSend, IconSpark, IconTarget, IconTrend, IconUsers } from "@/components/icons";
 import { Chip, Empty, Note, Skeleton } from "@/components/ui";
 import { ErrorState } from "@/components/states";
 import { ProCard } from "@/components/ProGate";
 import { usePlan } from "@/lib/plan";
 import { AiConnection, AiConnections as Connections, api } from "@/lib/api";
+import { CLAUDE_LISTING_URL } from "@/lib/assistants";
 import { ago, fmtDay } from "@/lib/format";
 
 
@@ -273,6 +274,9 @@ export function AiConnections({ workspaceId, head, sources }: { workspaceId: str
               ) : (
                 <Chip>Not connected yet</Chip>
               )}
+              <a className="btn btn-primary btn-sm" href={CLAUDE_LISTING_URL} target="_blank" rel="noopener noreferrer">
+                Add to Claude <IconExternal />
+              </a>
               <a className="btn btn-secondary btn-sm" href="#connect">
                 {connected ? "Connect another app" : "How to connect"} <IconArrowRight />
               </a>
@@ -380,24 +384,36 @@ export function AiConnections({ workspaceId, head, sources }: { workspaceId: str
           <div className="span-6">
             <section className="card" id="connect" style={{ height: "100%", scrollMarginTop: 90 }}>
               <div className="card-head">
-                <h2>Connect ChatGPT</h2>
+                <h2>Connect Claude or ChatGPT</h2>
                 <span className="xsmall muted">About 2 minutes</span>
               </div>
-              <div className="card-body stack" style={{ gap: 12 }}>
-                <ol className="connect-steps">
-                  <li>
-                    In ChatGPT on the web, open <strong>Plugins</strong>, press <strong>+</strong> and choose <strong>Add custom MCP server</strong>.
-                  </li>
-                  <li>
-                    Paste this address and choose OAuth sign-in:
-                    <div style={{ marginTop: 8 }}>{data ? <CopyField value={data.mcp_url} /> : <Skeleton h={36} />}</div>
-                  </li>
-                  <li>Sign in to getmatics when asked, pick this workspace and press Allow.</li>
-                </ol>
+              <div className="card-body stack" style={{ gap: 14 }}>
+                <div className="row wrap" style={{ gap: 12 }}>
+                  <ClaudeMark size={24} />
+                  <div className="grow" style={{ minWidth: 180 }}>
+                    <strong>Claude</strong>
+                    <div className="small muted">Open getmatics in Claude&apos;s directory, connect it, sign in, pick this workspace and press Allow.</div>
+                  </div>
+                  <a className="btn btn-primary btn-sm" href={CLAUDE_LISTING_URL} target="_blank" rel="noopener noreferrer">
+                    Add to Claude <IconExternal />
+                  </a>
+                </div>
+                <div className="stack" style={{ gap: 10, borderTop: "1px solid var(--line)", paddingTop: 14 }}>
+                  <strong>ChatGPT</strong>
+                  <ol className="connect-steps">
+                    <li>
+                      In ChatGPT on the web, open <strong>Plugins</strong>, press <strong>+</strong> and choose <strong>Add custom MCP server</strong>.
+                    </li>
+                    <li>
+                      Paste this address and choose OAuth sign-in:
+                      <div style={{ marginTop: 8 }}>{data ? <CopyField value={data.mcp_url} /> : <Skeleton h={36} />}</div>
+                    </li>
+                    <li>Sign in to getmatics when asked, pick this workspace and press Allow.</li>
+                  </ol>
+                </div>
                 <Note icon={<IconLink />}>
-                  Until the getmatics plugin is listed in ChatGPT, adding a custom server needs a ChatGPT plan that allows it (Pro, Business, Enterprise or Edu). In Claude, open{" "}
-                  <strong>Customize &gt; Connectors</strong>, choose <strong>Add custom connector</strong> and paste the same address (the Free
-                  plan allows one custom connector). Any other app that supports MCP with OAuth can connect the same way.
+                  Until the getmatics plugin is listed in ChatGPT, adding a custom server needs a ChatGPT plan that allows it (Pro, Business, Enterprise or Edu). Any other app that
+                  supports MCP with OAuth can connect with the same address.
                 </Note>
               </div>
             </section>

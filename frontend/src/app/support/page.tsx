@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { LegalPage } from "@/components/Legal";
+import { CLAUDE_LISTING_URL } from "@/lib/assistants";
 import { contactEmail } from "@/lib/legal";
 
 export const metadata: Metadata = { title: "Support · getmatics" };
@@ -33,8 +34,8 @@ export default function Support() {
           <a href="/">Create a getmatics account</a> and connect your Shopify store, Google Ads or both.
         </li>
         <li>
-          In Claude (web, desktop or mobile), open <b>Customize &gt; Connectors</b>. If getmatics is listed, connect
-          it from there. Otherwise choose <b>Add custom connector</b> and paste{" "}
+          Open <a href={CLAUDE_LISTING_URL}>getmatics in Claude&apos;s directory</a> and connect it. You can also open{" "}
+          <b>Customize &gt; Connectors</b> in Claude, choose <b>Add custom connector</b> and paste{" "}
           <code>https://mcp.getmatics.com/mcp</code>. On Team and Enterprise plans an Owner adds it under
           Organization settings &gt; Connectors first.
         </li>
