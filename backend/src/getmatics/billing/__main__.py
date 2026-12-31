@@ -26,6 +26,9 @@ from getmatics.config import get_settings
 from getmatics.logging_setup import configure_logging
 
 PRODUCT = "getmatics_pro"
+# "Software as a service (SaaS) - business use". Stripe's Managed Payments, on by default
+# in some accounts, refuses to sell a product without an eligible tax code.
+TAX_CODE = "txcd_10103001"
 EVENTS = [
     "checkout.session.completed",
     "customer.subscription.created",
@@ -45,8 +48,11 @@ async def setup(stripe: StripeGateway, say=print) -> None:
             id=PRODUCT,
             name="getmatics Pro",
             description="Everything in getmatics, for one workspace.",
+            tax_code=TAX_CODE,
             metadata=APP,
         )
+    elif not products[0].get("tax_code"):  # one chosen in the Dashboard stays
+        await stripe.post(f"products/{PRODUCT}", tax_code=TAX_CODE)
     existing = {
         p["lookup_key"]: p
         for p in await stripe.get_all("prices", active=True, lookup_keys=list(LOOKUP_KEYS.values()))
@@ -56,6 +62,8 @@ async def setup(stripe: StripeGateway, say=print) -> None:
         old = existing.get(LOOKUP_KEYS[interval])
         if old and old["unit_amount"] == amount and old["currency"] == CURRENCY:
             prices[interval] = old["id"]
+            if old.get("tax_behavior") == "unspecified":
+                await stripe.post(f"prices/{old['id']}", tax_behavior="exclusive")
             continue
         new = await stripe.post(
             "prices",
@@ -63,6 +71,9 @@ async def setup(stripe: StripeGateway, say=print) -> None:
             currency=CURRENCY,
             unit_amount=amount,
             recurring={"interval": interval},
+            # Tax, where it is charged, comes on top. Said here rather than left to the
+            # account: changing to monthly at the end of a paid year needs it with tax on.
+            tax_behavior="exclusive",
             lookup_key=LOOKUP_KEYS[interval],
             transfer_lookup_key=True,
             metadata=APP,
