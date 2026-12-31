@@ -1,7 +1,7 @@
 "use client";
 
 import { ReactNode, useCallback, useEffect, useState } from "react";
-import { ClaudeMark, GoogleAdsMark, IconArrowRight, IconBars, IconCampaigns, IconCart, IconChat, IconCheck, IconCursor, IconExternal, IconGlobe, IconLink, IconLock, IconSearch, IconSend, IconSpark, IconTarget, IconTrend, IconUsers } from "@/components/icons";
+import { ClaudeMark, GoogleAdsMark, IconArrowRight, IconBars, IconCampaigns, IconCart, IconChat, IconCheck, IconExternal, IconGlobe, IconLink, IconLock, IconSpark, IconTarget, IconUsers } from "@/components/icons";
 import { Chip, Empty, Note, Skeleton } from "@/components/ui";
 import { ErrorState } from "@/components/states";
 import { ProCard } from "@/components/ProGate";
@@ -91,34 +91,6 @@ export interface AiSources {
   webEnabled: boolean;
 }
 
-type Question = { q: string; icon: ReactNode };
-
-const STORE_QUESTIONS: Question[] = [
-  { q: "What are my best-selling products in the last 30 days?", icon: <IconCart /> },
-  { q: "How did my net sales change this month compared with last month?", icon: <IconTrend /> },
-  { q: "What is my average order value?", icon: <IconBars /> },
-  { q: "How many of my customers are returning customers?", icon: <IconUsers /> },
-];
-
-const ADS_QUESTIONS: Question[] = [
-  { q: "Which campaigns spent the most last week without a conversion?", icon: <IconTarget /> },
-  { q: "How did ROAS change this month compared with last month?", icon: <IconTrend /> },
-  { q: "Which search terms should I add as negatives?", icon: <IconSearch /> },
-  { q: "Which devices bring the cheapest conversions?", icon: <IconCursor /> },
-];
-
-const ANALYTICS_QUESTION: Question = { q: "Which channels bring the most visits to my website?", icon: <IconGlobe /> };
-const SEARCH_QUESTION: Question = { q: "Which Google searches bring the most clicks to my website?", icon: <IconSearch /> };
-
-/** Questions the connected data can answer; a mix while nothing is connected. */
-function suggestedQuestions(s: AiSources): Question[] {
-  const web = [...(s.analytics ? [ANALYTICS_QUESTION] : []), ...(s.search ? [SEARCH_QUESTION] : [])];
-  const both = Boolean(s.store) === Boolean(s.ads);
-  const store = both ? STORE_QUESTIONS.slice(0, 2) : s.store ? STORE_QUESTIONS : [];
-  const ads = both ? ADS_QUESTIONS.slice(0, 2) : s.ads ? ADS_QUESTIONS : [];
-  return (s.store || s.ads ? [...store, ...ads, ...web] : web.length ? web : [...store, ...ads]).slice(0, 5);
-}
-
 /** "store sales, advertising and website traffic": only what is connected. */
 function readableData(s: AiSources): string {
   const parts = [s.store && "store sales", s.ads && "advertising", s.analytics && "website traffic", s.search && "Google Search results"].filter(
@@ -198,8 +170,6 @@ export function AiConnections({ workspaceId, head, sources }: { workspaceId: str
   const { full } = usePlan().plan;
   const [data, setData] = useState<Connections | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [question, setQuestion] = useState("");
-  const [copied, setCopied] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -216,14 +186,6 @@ export function AiConnections({ workspaceId, head, sources }: { workspaceId: str
 
   const active = data?.connections ?? [];
   const connected = active.length > 0;
-  const ask = async (q: string) => {
-    if (!q.trim()) return;
-    await navigator.clipboard?.writeText(q.trim()).catch(() => undefined);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2500);
-    window.open(`https://chatgpt.com/?q=${encodeURIComponent(q.trim())}`, "_blank", "noopener");
-  };
-
   const revoke = async (c: AiConnection) => {
     await api.revokeAiConnection(c.id);
     await load();
@@ -298,53 +260,6 @@ export function AiConnections({ workspaceId, head, sources }: { workspaceId: str
           </div>
         </section>
 
-        <section className="card">
-          <div className="card-pad stack" style={{ gap: 14 }}>
-            <form
-              className="ask-bar"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void ask(question);
-              }}
-            >
-              <label className="ask-input">
-                <IconSpark size={18} />
-                <span className="sr-only">Your question</span>
-                <input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={`Ask a question about your ${sources.store || !sources.ads ? "store sales" : "advertising"}…`} maxLength={500} />
-              </label>
-              <button className="btn btn-primary btn-lg" disabled={!question.trim()}>
-                <IconSend /> Ask in ChatGPT
-              </button>
-            </form>
-            <div className="row wrap" style={{ gap: 8 }}>
-              <span className="small muted">Try asking:</span>
-              {suggestedQuestions(sources).map((t) => (
-                <button key={t.q} type="button" className="try-chip" onClick={() => setQuestion(t.q)}>
-                  {t.icon}
-                  {t.q}
-                </button>
-              ))}
-            </div>
-            <span className="xsmall muted">
-              {copied
-                ? "Question copied and ChatGPT opened in a new tab. If it isn't filled in, paste it there."
-                : "Opens ChatGPT with your question. ChatGPT answers from this workspace's data once getmatics is connected to it (steps below)."}
-            </span>
-          </div>
-        </section>
-
-        <div className="topic-grid">
-          {topics(sources).map((t) => (
-            <div key={t.title} className={`topic ${t.ready === false ? "planned" : ""}`} style={{ ["--tint" as string]: t.color }}>
-              <span className="pack-icon">{t.icon}</span>
-              <strong>{t.title}</strong>
-              <span className="small muted">{t.text}</span>
-              {t.ready === false && <Chip>{t.note}</Chip>}
-              {t.ready && (t.importing ? <Chip tone="warn">Importing history</Chip> : <Chip tone="good">Available</Chip>)}
-            </div>
-          ))}
-        </div>
-
         <div className="grid-12">
           <div className="span-6">
             <section className="card" style={{ overflow: "hidden", height: "100%" }}>
@@ -418,6 +333,18 @@ export function AiConnections({ workspaceId, head, sources }: { workspaceId: str
               </div>
             </section>
           </div>
+        </div>
+
+        <div className="topic-grid">
+          {topics(sources).map((t) => (
+            <div key={t.title} className={`topic ${t.ready === false ? "planned" : ""}`} style={{ ["--tint" as string]: t.color }}>
+              <span className="pack-icon">{t.icon}</span>
+              <strong>{t.title}</strong>
+              <span className="small muted">{t.text}</span>
+              {t.ready === false && <Chip>{t.note}</Chip>}
+              {t.ready && (t.importing ? <Chip tone="warn">Importing history</Chip> : <Chip tone="good">Available</Chip>)}
+            </div>
+          ))}
         </div>
       </div>
     </>
