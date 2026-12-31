@@ -1,0 +1,45 @@
+---
+// Definitions follow backend/src/getmatics/metrics/dictionary.py and metrics/profit.py.
+import Base from "../layouts/Base.astro";
+type T = [string, string, string?];
+const groups: [string, string, T[]][] = [
+  ["Profit and sales", "profit", [
+    ["Net sales", "What your store sold after discounts and refunds, without shipping and tax."],
+    ["Product cost", "What the items you sold cost you, using the cost per item in Shopify.", "Units sold × cost per item"],
+    ["Estimated profit", "What is left of net sales after product cost, ad spend and the other costs you enter. An estimate for running the business, not an accounting figure.", "Net sales − product cost − ad spend − costs you enter"],
+    ["Margin", "The share of sales you keep. A 40% margin means 40 cents of every dollar.", "Profit ÷ net sales"],
+    ["Average order value", "How much a typical order is worth.", "Net sales ÷ orders"],
+    ["Total ROAS", "All store sales for each dollar of ad spend, whatever brought the sale.", "Store net sales ÷ total ad spend"],
+    ["Ad spend per new customer", "What it costs in ads to win one new customer.", "Total ad spend ÷ new customers"],
+  ]],
+  ["Advertising", "ads", [
+    ["Impressions", "How many times an ad was shown."],
+    ["CTR", "Click-through rate: how many of the people who saw the ad clicked it.", "Clicks ÷ impressions"],
+    ["CPC", "Cost per click: what one visit from an ad costs.", "Spend ÷ clicks"],
+    ["CPM", "What it costs to show an ad a thousand times.", "Spend ÷ impressions × 1,000"],
+    ["Conversion", "An action you count as a success, such as a purchase, a call or a form. The ad platform reports it, and it isn’t always a sale."],
+    ["Conversion rate", "How many clicks turn into a conversion.", "Conversions ÷ clicks"],
+    ["Cost per conversion", "What one conversion costs. Also called CPA.", "Spend ÷ conversions"],
+    ["ROAS", "Return on ad spend: the value a platform credits to its ads for each dollar spent. It isn’t profit.", "Conversion value ÷ spend"],
+    ["Cost per lead", "What one real lead costs, counting only the calls and forms you marked as leads.", "Spend ÷ leads"],
+    ["Search impression share", "How often your search ads showed, out of the times they could have.", "Impressions ÷ eligible impressions"],
+    ["Lost to budget", "The share of possible impressions you missed because the budget ran out."],
+  ]],
+  ["Website and search", "web", [
+    ["Session", "One visit to your website. The same person can have several."],
+    ["Channel", "Where a visit came from, such as unpaid search, ads, email or social media."],
+    ["Landing page", "The first page somebody sees on a visit."],
+    ["Key event", "An action you mark as important in Google Analytics, such as a purchase or a sign-up."],
+    ["Average position", "How high your page appears in Google on average. Position 1 is the top."],
+    ["Query", "The words somebody typed into Google before your page appeared."],
+  ]],
+];
+const jsonLd = [{ "@type": "DefinedTermSet", name: "getmatics metrics glossary", hasDefinedTerm: groups.flatMap(([, , t]) => t).map(([name, description]) => ({ "@type": "DefinedTerm", name, description })) }];
+---
+<Base title="Metrics glossary: ROAS, CPA, margin and more | getmatics" description="Plain-English definitions and formulas for the figures store owners and marketers use most: net sales, margin, ROAS, CPA, CTR, impression share and more." crumbs={[["Metrics glossary", "/glossary/"]]} jsonLd={jsonLd}>
+  <section class="ph ph--mid"><div class="wrap ph__one"><h1 data-words>Marketing numbers in plain words</h1><p class="ph__lead" data-hero-in>What each figure means and how it’s worked out, exactly as getmatics uses it.</p></div></section>
+  <section class="sec"><div class="wrap gloss">
+    <nav aria-label="Topics">{groups.map(([t, id]) => <a href={`#${id}`}>{t}</a>)}</nav>
+    <div>{groups.map(([t, id, terms]) => <section id={id}><h2>{t}</h2>{terms.map(([n, d, f]) => <div class="term"><h3>{n}</h3><div><p>{d}</p>{f && <em>{f}</em>}</div></div>)}</section>)}</div>
+  </div></section>
+</Base>

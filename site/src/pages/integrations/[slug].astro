@@ -1,0 +1,39 @@
+---
+import Base from "../../layouts/Base.astro";
+import Icon from "../../components/Icon.astro";
+import Mock from "../../components/Mock.astro";
+import Faq from "../../components/Faq.astro";
+import { APP } from "../../data/nav";
+import { integrations } from "../../data/integrations";
+export const getStaticPaths = () => integrations.map((i) => ({ params: { slug: i.slug }, props: { i } }));
+const { i } = Astro.props;
+const ai = i.kind === "Assistant";
+const related = i.related.map((s) => integrations.find((x) => x.slug === s)!);
+const jsonLd = [{ "@type": "FAQPage", mainEntity: i.faq.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a.replace(/<[^>]+>/g, "") } })) }];
+const icons = ai ? ["megaphone", "cart", "globe", "target"] : ["chart", "search", "tag", "eye"];
+---
+<Base title={`${i.name} integration: ${i.title} | getmatics`} description={i.description} crumbs={[["Integrations", "/integrations/"], [i.name, `/integrations/${i.slug}/`]]} jsonLd={jsonLd} cta={{ title: ai ? `Bring your numbers to ${i.name}` : `Connect ${i.name} today`, text: ai ? "Create a workspace and connect an account first." : "Start on the Free plan. No card needed." }}>
+  <section class="ph"><div class="wrap ph__two">
+    <div>
+      <nav class="crumb" aria-label="Breadcrumb"><a href="/integrations/">Integrations</a><span aria-hidden="true">/</span><span aria-current="page">{i.name}</span></nav>
+      <div class="ph__logos" aria-hidden="true"><span><img src={ai ? "/icon.svg" : `/icons/${i.logo}.svg`} alt="" /></span><i></i><span><img src={ai ? `/icons/${i.logo}.svg` : "/icon.svg"} alt="" /></span></div>
+      <h1 data-words>{i.title}</h1>
+      <p class="ph__lead" data-hero-in>{i.lead}</p>
+      <div class="btns" data-hero-in><a class="btn btn--lg" href={APP}>{ai ? "Get started free" : `Connect ${i.name}`}<Icon name="arrow" size={18} /></a></div>
+    </div>
+    <div class="ph__v" data-hero-in><Mock name={i.hero} /></div>
+  </div></section>
+  <section class="sec"><div class="wrap">
+    <div class="head" data-rise><h2>{ai ? `What ${i.name} can look up` : "What comes in"}</h2></div>
+    <div class="cards">{i.brings.map(([t, x], k) => <div class="card" data-rise><span class="card__i"><Icon name={icons[k]} size={24} /></span><h3>{t}</h3><p>{x}</p></div>)}</div>
+    <div class="facts facts--3">{i.facts.map(([b, t]) => <div data-rise><b>{b}</b><span>{t}</span></div>)}</div>
+  </div></section>
+  <section class="sec sec--soft"><div class="wrap rows">
+    <div class="row"><div data-rise><h2>{i.row.title}</h2><p class="row__t">{i.row.text}</p></div><div class="row__v"><Mock name={i.row.mock} /></div></div>
+    <div class="row"><div data-rise><h2>{ai ? "Things to ask first" : "Questions you can answer"}</h2><p class="row__t">{ai ? "Copy one of these into a chat after you connect, then follow your curiosity." : "Ask them in getmatics, or in ChatGPT or Claude once you’ve connected one."}</p></div>
+      <div class="row__v"><ul class="asks">{i.asks.map((q) => <li data-rise><Icon name="chat" />{q}</li>)}</ul></div></div>
+  </div></section>
+  <section class="sec"><div class="wrap"><div class="head" data-rise><h2>How to connect {i.name}</h2></div><ol class="steps">{i.steps.map(([t, x]) => <li data-rise><h3>{t}</h3><p>{x}</p></li>)}</ol></div></section>
+  <div class="sec--soft"><Faq items={i.faq} /></div>
+  <section class="sec"><div class="wrap"><div class="head" data-rise><h2>Better together</h2></div><div class="cards">{related.map((r) => <a class="card" href={`/integrations/${r.slug}/`} data-rise><span class="card__i"><img src={`/icons/${r.logo}.svg`} alt="" /></span><h3>{r.name}</h3><p>{r.blurb}</p><span class="more">See {r.name}<Icon name="arrow" size={18} /></span></a>)}</div></div></section>
+</Base>

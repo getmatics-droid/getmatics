@@ -1,0 +1,83 @@
+---
+// Sticky header. Each menu is a full-width panel on wide screens and an accordion on phones
+// (scripts/site.ts opens and closes them; every link is also in the footer).
+import Icon from "./Icon.astro";
+import MenuItem from "./MenuItem.astro";
+import { APP, connect, product, resources, solutions } from "../data/nav";
+
+const here = Astro.url.pathname;
+const on = (p: string) => here.startsWith(p);
+---
+<header class="top" data-top>
+  <div class="wrap top__bar">
+    <a class="top__logo" href="/"><img src="/logo.svg" alt="getmatics home" width="152" height="27" /></a>
+    <nav class="menu" id="menu" aria-label="Main" data-menu>
+      <div class="menu__item" data-drop>
+        <button class={`menu__btn${on("/features") ? " is-here" : ""}`} type="button" aria-expanded="false" aria-controls="m-product">Product<Icon name="down" size={14} /></button>
+        <div class="mega" id="m-product"><div class="wrap mega__in mega__in--side">
+          <div>
+            <div class="mega__cols">
+              {product.map((c) => (
+                <div class="mega__col">
+                  <p class="mega__h"><b>{c.title[0]}</b> {c.title[1]}</p>
+                  {c.items.map((i) => <MenuItem {...i} />)}
+                </div>
+              ))}
+            </div>
+            <a class="mega__all" href="/features/"><span><b>One workspace for the whole business.</b> See everything getmatics does.</span><em>View all features<Icon name="arrow" size={16} /></em></a>
+          </div>
+          <a class="mega__card" href="/features/ai-questions/">
+            <span class="mega__glyph"><Icon name="spark" size={26} /></span>
+            <b>Stop digging through reports. Just ask.</b>
+            <span>getmatics AI answers from your own sales and ads, and shows the figures it used.</span>
+            <em>Meet getmatics AI<Icon name="arrow" size={16} /></em>
+          </a>
+        </div></div>
+      </div>
+      <div class="menu__item" data-drop>
+        <button class={`menu__btn${on("/solutions") ? " is-here" : ""}`} type="button" aria-expanded="false" aria-controls="m-solutions">Solutions<Icon name="down" size={14} /></button>
+        <div class="mega" id="m-solutions"><div class="wrap mega__in mega__in--side">
+          <div>
+            <p class="mega__h"><b>Made</b> for the way you work</p>
+            <div class="mega__two">{solutions.map((i) => <MenuItem {...i} />)}</div>
+          </div>
+          <a class="mega__card" href="/compare/">
+            <span class="mega__glyph"><Icon name="scale" size={26} /></span>
+            <b>Why not just use Google Ads and Shopify?</b>
+            <span>Each shows its own part. See what changes once they are joined.</span>
+            <em>Compare them<Icon name="arrow" size={16} /></em>
+          </a>
+        </div></div>
+      </div>
+      <div class="menu__item" data-drop>
+        <button class={`menu__btn${on("/integrations") ? " is-here" : ""}`} type="button" aria-expanded="false" aria-controls="m-integrations">Integrations<Icon name="down" size={14} /></button>
+        <div class="mega" id="m-integrations"><div class="wrap mega__in mega__in--split">
+          <div>
+            <p class="mega__h"><b>Data</b> that comes in</p>
+            <div class="mega__two">{connect.slice(0, 5).map((i) => <MenuItem {...i} />)}
+              <MenuItem name="All integrations" text="What each one imports" href="/integrations/" icon="plug" />
+            </div>
+          </div>
+          <div>
+            <p class="mega__h"><b>Assistants</b> that answer</p>
+            {connect.slice(5).map((i) => <MenuItem {...i} />)}
+          </div>
+        </div></div>
+      </div>
+      <div class="menu__item" data-drop>
+        <button class={`menu__btn${["/getting-started", "/compare", "/glossary", "/about"].some(on) ? " is-here" : ""}`} type="button" aria-expanded="false" aria-controls="m-resources">Resources<Icon name="down" size={14} /></button>
+        <div class="mega" id="m-resources"><div class="wrap mega__in">
+          <div>
+            <p class="mega__h"><b>Learn</b> and get help</p>
+            <div class="mega__three">{resources.map((i) => <MenuItem {...i} />)}</div>
+          </div>
+        </div></div>
+      </div>
+      <div class="menu__item"><a class={`menu__btn${on("/pricing") ? " is-here" : ""}`} href="/pricing/">Pricing</a></div>
+      <div class="menu__foot"><a class="btn btn--line" href={APP}>Sign in</a><a class="btn" href={APP}>Get started free</a></div>
+    </nav>
+    <div class="top__act"><a class="top__in" href={APP}>Sign in</a><a class="btn btn--sm" href={APP}>Get started free</a></div>
+    <button class="burger" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menu" data-burger><i></i><i></i></button>
+  </div>
+</header>
+<div class="scrim" data-scrim></div>

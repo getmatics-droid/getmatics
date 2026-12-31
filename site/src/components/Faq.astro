@@ -1,0 +1,9 @@
+---
+const { items, title = "Questions people ask", text } = Astro.props;
+---
+<section class="sec">
+  <div class="wrap faq">
+    <div class="faq__h" data-rise><h2>{title}</h2><p>{text ?? <>Something else on your mind? <a href="https://getmatics.com/support/">Write to support</a> and a person replies.</>}</p></div>
+    <div class="faq__l">{items.map((f, i) => <details name="faq" open={i === 0}><summary>{f.q}<span></span></summary><p set:html={f.a} /></details>)}</div>
+  </div>
+</section>

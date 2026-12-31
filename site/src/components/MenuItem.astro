@@ -1,0 +1,8 @@
+---
+import Icon from "./Icon.astro";
+const { name, text, href, icon, logo } = Astro.props;
+---
+<a class="mi" href={href}>
+  <span class="mi__ico">{logo ? <img src={`/icons/${logo}.svg`} alt="" width="20" height="20" /> : <Icon name={icon} />}</span>
+  <span><b>{name}</b><small>{text}</small></span>
+</a>

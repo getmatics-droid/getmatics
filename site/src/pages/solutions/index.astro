@@ -1,0 +1,10 @@
+---
+import Base from "../../layouts/Base.astro";
+import PicCard from "../../components/PicCard.astro";
+import { solutionPages } from "../../data/features";
+const tints = ["", "pc--lilac", "pc--peach", "pc--mint"];
+---
+<Base title="Solutions | getmatics" description="How online stores, marketing agencies, paid ads teams and lead generation businesses use getmatics." crumbs={[["Solutions", "/solutions/"]]}>
+  <section class="ph ph--mid"><div class="wrap ph__one"><h1 data-words>Same numbers, seen your way</h1><p class="ph__lead" data-hero-in>A store owner, an agency and a clinic ask different questions. Start with the one closest to you.</p></div></section>
+  <section class="sec"><div class="wrap grid2">{solutionPages.map((s, i) => <PicCard class={tints[i]} href={`/solutions/${s.slug}/`} mock={s.mock} title={s.name} text={s.blurb} tag="h2" />)}</div></section>
+</Base>

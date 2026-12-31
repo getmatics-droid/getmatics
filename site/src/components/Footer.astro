@@ -1,0 +1,36 @@
+---
+import Icon from "./Icon.astro";
+import { APP, connect, ext, product, resources, solutions } from "../data/nav";
+const { cta } = Astro.props;
+const c = cta === false ? null : cta ?? { title: "See what your business really made", text: "Connect your first account today. The Free plan doesn’t ask for a card." };
+const cols: [string, { name: string; href: string }[]][] = [
+  ["Product", [...product.flatMap((p) => p.items), { name: "Pricing", href: "/pricing/" }]],
+  ["Solutions", solutions],
+  ["Integrations", connect],
+  ["Resources", resources],
+];
+---
+<footer class="foot">
+  <div class="foot__wash" aria-hidden="true"></div>
+  <div class="wrap">
+    {c && (
+      <div class="cta" data-rise>
+        <h2>{c.title}</h2>
+        <p>{c.text}</p>
+        <div class="btns"><a class="btn btn--lg" href={APP}>Get started free<Icon name="arrow" size={18} /></a><a class="btn btn--lg btn--line" href="/pricing/">See pricing</a></div>
+      </div>
+    )}
+    <div class="foot__cols">
+      <div class="foot__brand">
+        <img src="/logo.svg" alt="getmatics" width="152" height="27" />
+        <p>Profit, ads and sales in one workspace, with answers in the app, ChatGPT and Claude.</p>
+      </div>
+      {cols.map(([h, items]) => <div><h3>{h}</h3><ul>{items.map((i) => <li><a href={i.href}>{i.name}</a></li>)}</ul></div>)}
+    </div>
+    <div class="foot__end">
+      <span>© 2026 getmatics, a product of <a href="https://ainsol.com/">Ainsol</a></span>
+      <span class="foot__legal"><a href={ext.privacy}>Privacy</a><a href={ext.terms}>Terms</a></span>
+      <span>Product names and logos belong to their owners.</span>
+    </div>
+  </div>
+</footer>
