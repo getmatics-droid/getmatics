@@ -1,5 +1,4 @@
-# Search engines and AI assistants are welcome. The preview host is kept out of
-# indexes by a noindex tag and header, not here, so crawlers can still read that.
+# Search engines and AI assistants are welcome.
 User-agent: *
 Allow: /
 

@@ -5,7 +5,7 @@ WORKDIR /site
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
-# false = noindex on every page (preview on new.getmatics.com).
+# false = noindex on every page; production passes true (deploy/prod/compose.yml).
 ARG SITE_INDEXABLE=false
 ENV SITE_INDEXABLE=$SITE_INDEXABLE
 RUN npm run build

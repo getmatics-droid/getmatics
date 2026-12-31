@@ -8,6 +8,6 @@ export const SITE = {
   logo: "/icon.svg",
 };
 
-// false = every page says noindex (the preview on new.getmatics.com).
-// Set SITE_INDEXABLE=true when the site moves to getmatics.com (docs/marketing-site.md).
+// false = every page says noindex. Production builds with SITE_INDEXABLE=true
+// (deploy/prod/compose.yml).
 export const INDEXABLE = import.meta.env.SITE_INDEXABLE === "true";

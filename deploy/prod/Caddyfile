@@ -1,9 +1,10 @@
 # HTTPS for all three hosts, certificates from Let's Encrypt (automatic).
-#   SITE_DOMAIN  getmatics.com       public pages (home, docs, privacy, terms, support)
+#   SITE_DOMAIN  getmatics.com       the website (site/); docs, privacy, terms and support
+#                come from the app
 #   APP_DOMAIN   app.getmatics.com   the app, sign-in, OAuth for ChatGPT
 #   MCP_DOMAIN   mcp.getmatics.com   the MCP server ChatGPT calls (<MCP_DOMAIN>/mcp)
-#   SITE_PREVIEW_DOMAIN  new.getmatics.com  marketing site (site/) before it moves to
-#                SITE_DOMAIN; kept out of search results (docs/marketing-site.md)
+#   SITE_PREVIEW_DOMAIN  new.getmatics.com  the website's address before it moved to
+#                SITE_DOMAIN; now sends visitors there (docs/marketing-site.md)
 {
 	email {$ACME_EMAIL}
 }
@@ -20,9 +21,21 @@
 
 {$SITE_DOMAIN} {
 	import common
-	# The app answers here for public pages only and sends everything else to
-	# APP_DOMAIN (SITE_BASE_URL in .env).
-	reverse_proxy app:8080
+	# From the app: the docs, support and legal pages with their files, the domain-check
+	# files and the API. Google, Shopify, Meta and ChatGPT have these addresses on file.
+	@app path /docs /docs/* /privacy /privacy/* /terms /terms/* /support /support/* /_next/* /favicon* /.well-known/* /api/* /healthz /readyz
+	handle @app {
+		reverse_proxy app:8080
+	}
+	# Pages that live on APP_DOMAIN: old links and bookmarks still get there.
+	@moved path /app /app/* /auth/* /oauth/* /login /login/* /signup /signup/* /forgot-password /forgot-password/* /reset-password /reset-password/* /verify-email /verify-email/* /r/* /integrations/*/callback /integrations/shopify/install
+	handle @moved {
+		redir https://{$APP_DOMAIN}{uri} 307
+	}
+	# Everything else: the website.
+	handle {
+		reverse_proxy site:80
+	}
 }
 
 www.{$SITE_DOMAIN} {
@@ -44,7 +57,6 @@ www.{$SITE_DOMAIN} {
 
 {$SITE_PREVIEW_DOMAIN} {
 	import common
-	# A preview: search engines and AI crawlers may read it but must not list it.
-	header X-Robots-Tag "noindex, nofollow"
-	reverse_proxy site:80
+	# Temporary (302), so browsers do not remember it if the site ever moves back.
+	redir https://{$SITE_DOMAIN}{uri}
 }
