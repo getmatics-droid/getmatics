@@ -95,6 +95,34 @@ Also set, outside the server:
   `getmatics.com`; homepage `https://getmatics.com/`, privacy policy
   `https://getmatics.com/privacy/`.
 
+## Moving WorkOS from Staging to Production
+
+WorkOS keeps users per environment, so in Production everyone gets a new WorkOS
+user id. getmatics keeps their accounts by matching the verified email while
+`WORKOS_RELINK_BY_EMAIL=true`.
+
+1. WorkOS dashboard: switch the environment (top left) to **Production** and finish
+   its setup. Under **Redirects** add `https://app.getmatics.com/auth/callback` (and
+   set it as default), sign-in endpoint `https://app.getmatics.com/auth/login`, logout
+   redirect `https://getmatics.com/`. Under **Authentication** turn on the methods you
+   want (Email + Password is needed for the ChatGPT reviewer).
+   Production needs billing details in WorkOS (AuthKit itself is free up to 1 million
+   monthly active users). Staging lends you WorkOS's own Google credentials;
+   Production does not: under **Authentication > OAuth providers > Google** choose
+   "Your app's credentials", copy the Redirect URI shown there into a new Google Cloud
+   OAuth client (Web application, separate from the Google Ads client), and paste that
+   client's ID and secret back into WorkOS.
+2. Reviewers (ChatGPT, Shopify, Google): in Production create each reviewer user with
+   the same email and password as in Staging, email marked verified, so the logins
+   given in the review forms keep working without an email code.
+3. Copy the Production **Client ID** and **API key** (API Keys page).
+4. On the server, in `deploy/prod/.env`: set `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`
+   and `WORKOS_RELINK_BY_EMAIL=true`, then `docker compose -f compose.yml up -d`.
+5. Each person signs in again (Production asks them to sign up once with the same
+   email; it must be verified). They land in their existing workspaces.
+6. When everyone who matters, reviewers included, has signed in, set `WORKOS_RELINK_BY_EMAIL=false` and
+   run `up -d` again.
+
 ## Shopify
 
 The Shopify app's settings live in `shopify-app/shopify.app.toml` (app URL

@@ -6,9 +6,10 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from getmatics.config import get_settings
 from getmatics.tenancy.models import (
     ACCOUNT_TYPES,
     Organization,
@@ -45,6 +46,19 @@ class IdentityProfile:
 async def upsert_user(session: AsyncSession, profile: IdentityProfile) -> User:
     user = await session.scalar(select(User).where(User.workos_user_id == profile.workos_user_id))
     now = datetime.now(UTC)
+    if user is None and profile.email_verified and get_settings().workos_relink_by_email:
+        # Same person, new WorkOS user id (after moving from the WorkOS Staging to the
+        # Production environment): keep their account by relinking it, but only when
+        # WorkOS has verified the email and exactly one account has it. Switched on
+        # only for the move (WORKOS_RELINK_BY_EMAIL), since then every id changes.
+        matches = (
+            await session.scalars(
+                select(User).where(func.lower(User.email) == profile.email.strip().lower())
+            )
+        ).all()
+        if len(matches) == 1:
+            user = matches[0]
+            user.workos_user_id = profile.workos_user_id
     if user is None:
         user = User(workos_user_id=profile.workos_user_id, email=profile.email)
         session.add(user)
