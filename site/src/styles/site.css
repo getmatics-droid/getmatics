@@ -420,3 +420,48 @@ a.card:hover { translate: 0 -3px; box-shadow: 0 0 0 1px #c6d9fb, 0 24px 44px -32
   *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
   .mq { overflow-x: auto; }
 }
+
+/* ---------- floating "Add to Claude or ChatGPT" (under the header menus: z-index) ---------- */
+.add { position: fixed; right: 24px; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 30; }
+.add[hidden] { display: none; }
+.add summary { display: flex; align-items: center; gap: 14px; padding: 12px 20px 12px 14px; border-radius: 99px; background: #fff; box-shadow: 0 0 0 1px var(--line), 0 18px 40px -16px rgb(16 40 110 / .38); cursor: pointer; list-style: none; user-select: none; transition: box-shadow .25s; }
+.add summary::-webkit-details-marker { display: none; }
+.add summary:hover { box-shadow: 0 0 0 1px #c6d9fb, 0 22px 46px -16px rgb(16 40 110 / .5); }
+.add summary:focus-visible { border-radius: 99px; }
+.add__i { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 12px; background: #d97757; }
+.add__i--openai { background: #16181d; }
+.add__i img { width: 23px; height: 23px; object-fit: contain; filter: brightness(0) invert(1); }
+.add__pair { display: flex; }
+.add__pair .add__i + .add__i { margin-left: -9px; box-shadow: 0 0 0 3px #fff; }
+.add__t { display: grid; flex: 1; line-height: 1.35; }
+.add__t b { font-size: 16px; letter-spacing: -.01em; }
+.add__t small { font-size: 14px; color: var(--mute); }
+.add__v { color: var(--blue); rotate: 180deg; transition: rotate .3s var(--ease); }
+.add details[open] .add__v { rotate: 0deg; }
+.add__p { position: absolute; right: 0; bottom: calc(100% + 14px); width: 100%; min-width: 326px; padding: 18px 10px 10px; border-radius: 22px; background: #fff; box-shadow: 0 0 0 1px var(--line), 0 30px 60px -22px rgb(16 40 110 / .45); }
+.add__p > p { padding: 0 12px 8px; font-size: 14px; font-weight: 600; color: var(--mute); }
+.add__p a { display: flex; align-items: center; gap: 14px; padding: 11px 12px; border-radius: 14px; color: var(--text); text-decoration: none; transition: background-color .2s; }
+.add__p a > .i { color: #98a5ba; transition: color .2s; }
+.add__p a:hover { background: var(--soft); }
+.add__p a:hover > .i { color: var(--blue); }
+.add__x { position: absolute; top: -9px; right: -5px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px var(--line), 0 4px 10px -4px rgb(16 40 110 / .4); color: var(--mute); }
+.add__x::after { content: ""; position: absolute; inset: -7px -7px 0 0; }
+.add__x:hover { color: var(--ink); }
+html:not(.js) .add__x { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .add { animation: add .6s var(--ease) 1s backwards; }
+  .add details[open] .add__p { animation: add-p .25s var(--ease); }
+}
+@keyframes add { from { opacity: 0; transform: translateY(24px); } }
+@keyframes add-p { from { opacity: 0; transform: translateY(10px); } }
+@media (max-width: 699px) {
+  .add { right: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); }
+  .add summary { gap: 10px; padding: 8px 14px 8px 9px; }
+  .add__pair .add__i { width: 34px; height: 34px; border-radius: 10px; }
+  .add__pair .add__i img { width: 19px; height: 19px; }
+  .add summary .add__t b { font-size: 15px; }
+  .add summary small { display: none; }
+  .foot__end { padding-bottom: 92px; }
+}
+@media (max-width: 380px) { .add__p { min-width: min(326px, 100vw - 28px); } }
+@media print { .add { display: none; } }

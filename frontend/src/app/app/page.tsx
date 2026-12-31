@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, Organization, PendingInvitation, ROLE_LABEL } from "@/lib/api";
 import { CONNECTION } from "@/lib/status";
-import { allWorkspaces, handleError, useMe } from "@/lib/session";
+import { allWorkspaces, handleError, lastWorkspace, useMe } from "@/lib/session";
 import {
   AppShell,
   FullPageLoading,
@@ -155,10 +155,13 @@ function AddWorkspace({
 export default function Home() {
   const { me, error } = useMe();
   const [showAll, setShowAll] = useState(false);
+  const [toAi, setToAi] = useState(false);
   const [pending, setPending] = useState<PendingInvitation[] | null>(null);
 
   useEffect(() => {
-    setShowAll(new URLSearchParams(window.location.search).has("all"));
+    const query = new URLSearchParams(window.location.search);
+    setShowAll(query.has("all"));
+    setToAi(query.get("to") === "ai");
     api
       .pendingInvitations()
       .then(setPending)
@@ -180,13 +183,20 @@ export default function Home() {
       return;
     }
     const all = allWorkspaces(me);
+    // From the website's "Add to Claude or ChatGPT" button: straight to AI connections,
+    // in the workspace opened last on this browser.
+    if (toAi && all.length > 0) {
+      const last = lastWorkspace();
+      window.location.replace(workspaceHref((all.find((w) => w.id === last) ?? all[0]).id, "ai"));
+      return;
+    }
     if (
       all.length === 1 &&
       !new URLSearchParams(window.location.search).has("all")
     ) {
       window.location.replace(workspaceHref(all[0].id));
     }
-  }, [me, pending]);
+  }, [me, pending, toAi]);
 
   const joined = (workspaceId: string | null) => {
     window.location.href = workspaceId
@@ -221,7 +231,7 @@ export default function Home() {
     !me ||
     pending === null ||
     me.organizations.length === 0 ||
-    (!showAll && !pending.length && allWorkspaces(me).length === 1)
+    (!pending.length && allWorkspaces(me).length > 0 && (toAi || (!showAll && allWorkspaces(me).length === 1)))
   )
     return <FullPageLoading />;
 

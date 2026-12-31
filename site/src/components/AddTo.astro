@@ -1,0 +1,32 @@
+---
+// The floating "Add to Claude or ChatGPT" button on every page. Both choices open AI
+// connections in the app; someone who is signed out signs in first.
+import Icon from "./Icon.astro";
+import { AI_CONNECT } from "../data/nav";
+const apps = [
+  { id: "claude", name: "Claude", text: "Add the getmatics connector" },
+  { id: "openai", name: "ChatGPT", text: "Set up the connection" },
+];
+---
+<aside class="add" data-add aria-label="Add getmatics to Claude or ChatGPT">
+  {/* Closed earlier: gone before it is drawn. It comes back after a week. */}
+  <script is:inline>try{if(Date.now()-Number(localStorage.getItem("gm-add-closed"))<6048e5)document.currentScript.parentNode.hidden=true}catch(e){}</script>
+  <details>
+    <summary>
+      <span class="add__pair" aria-hidden="true">{apps.map((a) => <span class={`add__i add__i--${a.id}`}><img src={`/icons/${a.id}.svg`} alt="" width="22" height="22" /></span>)}</span>
+      <span class="add__t"><b>Add to Claude or ChatGPT</b><small>Ask about your sales and ads</small></span>
+      <span class="add__v"><Icon name="down" size={20} /></span>
+    </summary>
+    <div class="add__p">
+      <p>Add getmatics to</p>
+      <ul>{apps.map((a) => (
+        <li><a href={AI_CONNECT}>
+          <span class={`add__i add__i--${a.id}`} aria-hidden="true"><img src={`/icons/${a.id}.svg`} alt="" width="22" height="22" /></span>
+          <span class="add__t"><b>{a.name}</b><small>{a.text}</small></span>
+          <Icon name="upright" size={19} />
+        </a></li>
+      ))}</ul>
+    </div>
+  </details>
+  <button class="add__x" type="button" data-add-close aria-label="Hide this button"><Icon name="close" size={14} /></button>
+</aside>

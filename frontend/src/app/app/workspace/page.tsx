@@ -5,7 +5,7 @@ import { ReactNode, Suspense, useCallback, useEffect, useMemo, useState } from "
 import { useRouter, useSearchParams } from "next/navigation";
 import { AdConnection, api, GoogleAdsConnection, ShopifyConnection, SyncStatus, WebSources, Workspace } from "@/lib/api";
 import { ago } from "@/lib/format";
-import { handleError, useMe } from "@/lib/session";
+import { handleError, rememberWorkspace, useMe } from "@/lib/session";
 import { CreditsPill } from "@/components/CreditsPill";
 import { AppShell, FullPageLoading, PageHead, Tab, TABS, visibleTabs, workspaceHref } from "@/components/AppShell";
 import { GoogleAdsMark, IconAlert, MetaAdsMark } from "@/components/icons";
@@ -119,6 +119,7 @@ function WorkspacePage() {
       .then(([w, c]) => {
         setWorkspace(w);
         setConn(c);
+        rememberWorkspace(id);
       })
       .catch((err) => setError(handleError(err, "Could not load this workspace.")));
     void loadStatus();

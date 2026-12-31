@@ -109,3 +109,15 @@ $$(".pc, a.card").forEach((c) => c.addEventListener("pointermove", (e) => {
   const r = c.getBoundingClientRect();
   c.style.setProperty("--x", `${e.clientX - r.left}px`); c.style.setProperty("--y", `${e.clientY - r.top}px`);
 }));
+
+/* the floating "Add to Claude or ChatGPT" button */
+const add = $("[data-add]")!, panel = add.querySelector("details")!;
+$("[data-add-close]")!.addEventListener("click", () => {
+  add.hidden = true;
+  try { localStorage.setItem("gm-add-closed", String(Date.now())); } catch { /* storage blocked: it is back on the next page */ }
+});
+document.addEventListener("click", (e) => { if (!add.contains(e.target as Node)) panel.open = false; });
+add.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !panel.open) return;
+  e.stopPropagation(); panel.open = false; panel.querySelector("summary")!.focus();
+});
