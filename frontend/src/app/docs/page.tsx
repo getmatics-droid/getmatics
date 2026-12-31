@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { LegalPage } from "@/components/Legal";
+import { CLAUDE_LISTING_URL } from "@/lib/assistants";
 import { contactEmail } from "@/lib/legal";
 
 export const metadata: Metadata = {
@@ -110,8 +111,9 @@ export default function Docs() {
 
       <h2>Connect in Claude</h2>
       <p>
-        <b>Free, Pro and Max plans.</b> Open <b>Customize &gt; Connectors</b>. If getmatics is listed in the directory,
-        connect it from there. Otherwise choose <b>Add custom connector</b>, paste <code>{MCP_URL}</code> and press Add
+        <b>Free, Pro and Max plans.</b> Open{" "}
+        <a href={CLAUDE_LISTING_URL}>getmatics in Claude&apos;s directory</a>. You can also open{" "}
+        <b>Customize &gt; Connectors</b>, choose <b>Add custom connector</b>, paste <code>{MCP_URL}</code> and press Add
         (leave the advanced settings empty). Then press <b>Connect</b>, sign in to getmatics, pick the workspace Claude
         may read and press <b>Allow</b>. The Free plan allows one custom connector.
       </p>

@@ -1288,20 +1288,6 @@ table.data tfoot td { background: color-mix(in srgb, var(--accent) 7%, var(--car
 .menu-item:disabled { opacity: 0.5; cursor: default; }
 
 /* AI connections */
-.ask-bar { display: flex; gap: 12px; }
-.ask-input { flex: 1; display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 14px; border-radius: 12px; border: 1.5px solid color-mix(in srgb, var(--accent) 55%, var(--line)); background: var(--card); color: var(--accent); }
-.ask-input:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
-.ask-input input { flex: 1; border: 0; outline: 0; background: none; font: inherit; font-size: 15px; color: var(--ink); min-width: 0; }
-.ask-bar .btn-lg { height: 48px; }
-@media (max-width: 700px) {
-  .ask-bar { flex-direction: column; }
-  .ask-input { flex: none; }
-  .row .try-chip { height: auto; min-height: 32px; padding: 6px 12px; text-align: left; }
-  .try-chip svg { flex: none; }
-}
-.try-chip { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); font: inherit; font-size: 12.5px; color: var(--ink-2); cursor: pointer; }
-.try-chip:hover { border-color: var(--accent); }
-.try-chip svg { color: var(--accent); }
 .connect-steps { margin: 0; padding-left: 20px; display: grid; gap: 10px; font-size: 13.5px; color: var(--ink-2); }
 
 /* Team & Access */
