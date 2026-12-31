@@ -1,0 +1,30 @@
+# The image the server runs, built the same way.
+name: App image
+
+on:
+  pull_request:
+    paths: &paths
+      - backend/**
+      - frontend/**
+      - Dockerfile
+      - .dockerignore
+      - .github/workflows/image.yml
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+# A newer version stops the check of the older one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t getmatics:ci .

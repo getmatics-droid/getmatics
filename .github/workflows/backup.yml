@@ -1,0 +1,34 @@
+# Everything a backup or restore depends on, database migrations included.
+name: Backup
+
+on:
+  pull_request:
+    paths: &paths
+      - deploy/prod/backup*
+      - deploy/prod/test-backup.sh
+      - deploy/prod/compose.yml
+      - deploy/prod/postgres-init.sh
+      - backend/alembic/**
+      - Dockerfile
+      - .github/workflows/backup.yml
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+# A newer version stops the check of the older one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backup-and-restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t getmatics:latest .
+      - name: Database backup, off-server copy, restore and failure alerts
+        run: sh deploy/prod/test-backup.sh

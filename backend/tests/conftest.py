@@ -19,6 +19,9 @@ os.environ["META_CONFIG_ID"] = "555"
 # A fixed, test-only Fernet key (not used anywhere real).
 os.environ["CREDENTIALS_ENCRYPTION_KEY"] = "dGVzdC1vbmx5LWtleS1ub3QtYS1zZWNyZXQtMDAwMDA="
 if os.environ.get("TEST_DATABASE_URL"):
+    # Parallel runs (pytest -n 2): each worker has its own database, ..._gw0, ..._gw1.
+    if worker := os.environ.get("PYTEST_XDIST_WORKER"):
+        os.environ["TEST_DATABASE_URL"] += f"_{worker}"
     os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]
 
 import pytest  # noqa: E402

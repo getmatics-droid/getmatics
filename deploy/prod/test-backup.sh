@@ -67,7 +67,9 @@ dc exec -T db pg_restore -U postgres -d getmatics --clean --if-exists --no-owner
 
 echo "== a failed off-server copy is reported, the local backup is kept"
 docker stop -t 1 $P-s3 >/dev/null
-dc exec -T backup sh /usr/local/bin/backup.sh once && fail "failure not noticed (offsite)"
+# One attempt is enough here; with rclone's default retries this step takes 13 minutes.
+dc exec -T -e RCLONE_RETRIES=1 -e RCLONE_LOW_LEVEL_RETRIES=1 backup \
+  sh /usr/local/bin/backup.sh once && fail "failure not noticed (offsite)"
 [ "$(ls backups/getmatics-*.dump | wc -l)" = 2 ] || fail "local backup missing"
 docker logs $P-ping 2>&1 | grep -q 'GET /check/fail ' || fail "monitor not told about failure"
 
