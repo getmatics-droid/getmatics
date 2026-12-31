@@ -37,7 +37,7 @@ export const PRODUCT: Record<WebProduct, { name: string; item: string; items: st
     item: "site",
     items: "sites",
     provides: "Organic Google Search clicks, impressions, queries, pages and average position.",
-    color: "var(--c-revenue)",
+    color: "var(--c-conv)",
     icon: (size) => <IconSearch size={size} />,
   },
 };

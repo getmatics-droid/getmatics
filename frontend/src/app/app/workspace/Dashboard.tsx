@@ -3,42 +3,39 @@
 /*
  * Overview: "Am I really making money, and what needs me?"
  *
- * With a Shopify store it leads with estimated profit, how it was worked out and the
- * "Fix this week" list. Without one it stays ad-focused: conversion value is not sales,
- * so it is never turned into profit.
+ * One screen first: what was kept, a question box, "Fix this week", five figures and three
+ * charts. Below: the intelligence summary, how the ads are doing, goals and the website.
+ * Detail by day, device, account and campaign is on Advertising.
  *
- * Below (Dec 2026 redesign): summary, store cards, four metric cards, a performance trend with a metric
- * switch and the comparison period, spend by campaign, conversions by
- * day / hour and by device, and the campaign table. Every chart follows the page's date
- * range, comparison (previous period or previous year), account and campaign filters.
- *
- * Figures are Google-reported: conversion value is never called revenue, and a day
- * without imported data is a gap, never a zero.
+ * Without a Shopify store (or filtered to an account or campaign) it is about the ads:
+ * conversion value is platform-reported and is never called sales or turned into profit.
+ * A day without imported data is a gap, never a zero.
  */
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { api, Change, Envelope, MetricRow, SummaryRow } from "@/lib/api";
+import { AdPlatform, api, Change, Envelope, MetricRow, PLATFORM_LABEL, SummaryRow } from "@/lib/api";
 import { addDays, daysBetween, fmtDay, iso, parseDay, titleCase, toNum } from "@/lib/format";
-import { groupSums, MetricKey, metricOf, METRICS } from "@/lib/metrics";
-import { colorMap, METRIC_COLOR, OTHER } from "@/lib/palette";
+import { MetricKey, METRICS } from "@/lib/metrics";
+import { METRIC_COLOR } from "@/lib/palette";
 import { bucketLabel, bucketTooltip, Compare, COMPARE_LABEL, comparisonRange, granularityFor, seriesOf } from "@/lib/periods";
 import { handleError } from "@/lib/session";
-import { ChartCard, ColumnChart, DeltaPill, Donut, HBars, Legend, LineChart, Slice, Spark, StatCard, useToggleSet } from "@/components/viz";
+import { ChartCard, DeltaPill, Legend, LineChart, StatCard, useToggleSet } from "@/components/viz";
 import { IconAlert, IconArrowRight, IconCalendar, IconCursor, IconInfo } from "@/components/icons";
-import { Range } from "@/components/RangePicker";
-import { ProNote } from "@/components/ProGate";
+import { Range, rangeLabel } from "@/components/RangePicker";
+import { SeePro } from "@/components/ProGate";
 import { usePlan } from "@/lib/plan";
 import { Note, Segmented } from "@/components/ui";
 import { ErrorState, LoadingState } from "@/components/states";
 import { workspaceHref } from "@/components/AppShell";
+import { CampaignBars, OverviewHero, StoreCharts, StoreFigures, storeHeadline } from "./OverviewTop";
 import { FixThisWeek } from "./FixThisWeek";
 import { GoalProgressCard } from "./Goals";
 import { useInsights } from "./Insights";
 import { ProfitPanel } from "./Profit";
-import { StoreStrip, useSales } from "./Sales";
-import { IntelligenceSummary } from "./Summary";
+import { useSales } from "./Sales";
+import { AskPanel, IntelligenceSummary } from "./Summary";
 import { WebsiteStrip } from "./Website";
 
 type Totals = Record<string, Change>;
@@ -50,16 +47,10 @@ interface Payload {
   trend: TrendEnv;
   prevTrend: TrendEnv | null;
   campaigns: Envelope<MetricRow>;
-  split: TrendEnv;
-  devices: Envelope<MetricRow>;
-  weekdays: Envelope<MetricRow>;
-  hours: Envelope<MetricRow>;
-  placements: Envelope<MetricRow> | null;
 }
 
 export { granularityFor };
 
-const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const TREND_METRICS: MetricKey[] = ["conversions_value", "cost", "conversions", "roas", "clicks", "cost_per_conversion"];
 export const campaignKey = (r: { account?: unknown; campaign_id?: unknown }) => `${r.account}-${r.campaign_id}`;
 
@@ -79,7 +70,8 @@ export function Dashboard({
   compare,
   campaign,
   setCampaign,
-  head,
+  bar,
+  workspaceName,
   importing,
   canEditGoals = false,
   platform = "",
@@ -95,7 +87,9 @@ export function Dashboard({
   compare: Compare;
   campaign: string;
   setCampaign: (c: string) => void;
-  head: ReactNode;
+  /** How fresh the figures are, the filters and the credits. */
+  bar: ReactNode;
+  workspaceName: string;
   importing: boolean;
 }) {
   const router = useRouter();
@@ -104,8 +98,6 @@ export function Dashboard({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [metric, setMetric] = useState<MetricKey>("conversions_value");
-  const [timeView, setTimeView] = useState<"day" | "hour">("day");
-  const [splitView, setSplitView] = useState<"device" | "placement">("device");
   const [hiddenTrend, toggleTrend] = useToggleSet();
   const { data: insights } = useInsights(workspaceId, range, account, 0, false, platform);
   const [costsVersion, setCostsVersion] = useState(0);
@@ -135,16 +127,10 @@ export function Dashboard({
       // Days before the last 30 are part of Pro.
       full ? get<TrendEnv>("trend", { ...prev, granularity: g }) : Promise.resolve(null),
       get<Envelope<MetricRow>>("rank/campaigns", { ...all, limit: "50" }),
-      get<TrendEnv>("trend", { ...all, granularity: g, split: "campaign" }),
-      get<Envelope<MetricRow>>("breakdown/device", p),
-      get<Envelope<MetricRow>>("breakdown/day_of_week", p),
-      get<Envelope<MetricRow>>("breakdown/hour", p),
-      // Meta placements (Facebook, Instagram, ...): empty without Meta accounts.
-      platform === "google_ads" ? Promise.resolve(null) : get<Envelope<MetricRow>>("breakdown/platform", p).catch(() => null),
     ])
-      .then(([summary, trend, prevTrend, campaigns, split, devices, weekdays, hours, placements]) => {
+      .then(([summary, trend, prevTrend, campaigns]) => {
         if (latest.current !== key) return; // a newer request owns the screen
-        setData({ key, summary, trend, prevTrend, campaigns, split, devices, weekdays, hours, placements });
+        setData({ key, summary, trend, prevTrend, campaigns });
         setError(null);
       })
       .catch((err) => latest.current === key && setError(handleError(err, "Could not load the overview.")))
@@ -163,40 +149,77 @@ export function Dashboard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [data, prevRange.start, prevRange.end, g, metric],
   );
-  const sparks = useMemo(() => {
-    const out: Partial<Record<MetricKey, (number | null)[]>> = {};
-    for (const k of ["cost", "conversions_value", "conversions", "roas"] as MetricKey[]) out[k] = seriesOf(trendRows, range.start, range.end, g, k).values;
-    return out;
-  }, [trendRows, range, g]);
 
-  const profit = !campaign && !account && (
-    <ProfitPanel workspaceId={workspaceId} data={store} error={storeError} canEdit={canEditGoals} onCostsSaved={() => setCostsVersion((v) => v + 1)} />
+  // The store's figures are the whole store's: not with one ad account or campaign picked.
+  const stores = !campaign && !account && store !== null && store.stores.length > 0 ? store : null;
+  const cur = stores?.currencies.length === 1 ? stores.currencies[0] : null;
+  const period = rangeLabel(range);
+  const against = compare === "year" ? "vs. last year" : `vs. ${daysBetween(range.start, range.end)} days before`;
+  const why = data ? insights?.questions?.find((q) => q.id === "sales_change_reason" && q.answer) : undefined;
+
+  const head = (
+    <header className="page-head">
+      <p className="ov-crumb">
+        {campaign ? (data?.campaigns.results.find((r) => `${r.account}~${r.campaign_id}` === campaign)?.campaign as string) || "One campaign" : workspaceName}, {rangeLabel(range).replace(/^L/, "l")}
+      </p>
+      {bar}
+    </header>
   );
-
-  const noStore = store !== null && store.stores.length === 0;
-  const summary = !campaign && <IntelligenceSummary workspaceId={workspaceId} page="overview" range={range} account={account} platform={platform} insights={insights} profitShown={!!profit && !!store && store.stores.length > 0} />;
-  const fixes =
-    !campaign &&
-    (full ? (
-      <FixThisWeek workspaceId={workspaceId} account={account} platform={platform} />
-    ) : (
-      <ProNote title="Fix this week is part of Pro">A short list of what to fix first, ranked by the money at stake.</ProNote>
-    ));
+  const hero = (headline: ReactNode) => (
+    <OverviewHero
+      headline={headline}
+      ask={!campaign && <AskPanel key={workspaceId} workspaceId={workspaceId} page="overview" range={range} account={account} suggest={why ? why.question : undefined} autoFocus={false} hero />}
+      fixes={
+        !campaign &&
+        (full ? (
+          <FixThisWeek workspaceId={workspaceId} account={account} platform={platform} />
+        ) : (
+          <section className="fixes">
+            <div className="fixes-head">
+              <h2>Fix this week</h2>
+            </div>
+            <p className="small ink-2">A short list of what to fix first, ranked by the money at stake. It is part of Pro.</p>
+            <SeePro />
+          </section>
+        ))
+      }
+    />
+  );
+  const setCosts = () => setCostsVersion((v) => v + 1);
+  // Headline, figures and charts of the store; the ads' campaigns go between the charts when there are any.
+  const storeTop = (campaigns: ReactNode) =>
+    stores && (
+      <>
+        {hero(cur ? storeHeadline(cur) : `Your stores sell in ${stores.currencies.length} currencies`)}
+        {cur && <StoreFigures cur={cur} platform={platform} period={period} against={against} />}
+        {(!cur || cur.profit.status !== "ok") && <ProfitPanel workspaceId={workspaceId} data={stores} error={null} canEdit={canEditGoals} onCostsSaved={setCosts} />}
+        {cur && <StoreCharts workspaceId={workspaceId} data={stores} cur={cur} range={range} g={g} canEdit={canEditGoals} campaigns={campaigns} />}
+      </>
+    );
+  const storeNote = storeError && !campaign && !account && (
+    <Note tone="bad" icon={<IconAlert />} title="Couldn't load your sales and profit">
+      {storeError}
+    </Note>
+  );
 
   // ---------- states ----------
   if (!data && error) {
     return (
       <>
         {head}
-        {profit && <div style={{ marginBottom: 16 }}>{profit}</div>}
-        <ErrorState title="Could not load the overview" message={error} onRetry={() => setRetry((n) => n + 1)} />
+        <div className="stack">
+          {stores ? storeTop(null) : <h1>Overview</h1>}
+          {storeNote}
+          <ErrorState title={stores ? "Could not load your ads" : "Could not load the overview"} message={error} onRetry={() => setRetry((n) => n + 1)} />
+        </div>
       </>
     );
   }
-  if (!data) {
+  if (!data || (!store && !storeError)) {
     return (
       <>
         {head}
+        <h1 className="sr-only">Overview</h1>
         <LoadingState variant="page" label="Loading the overview" />
       </>
     );
@@ -255,13 +278,14 @@ export function Dashboard({
         {head}
         <div className="stack">
           {notes}
-          {profit}
+          {storeNote}
+          {storeTop(null) || hero("No ad activity in this period")}
           <section className="card">
             <div className="empty">
               <span className="icon-sq lg">
                 <IconCalendar size={20} />
               </span>
-              <h2>No ad activity in this period</h2>
+              <h2>{stores ? "No ad activity in this period" : "Nothing to show for these days"}</h2>
               <p>
                 {s.last_activity
                   ? `The latest day with spend or impressions is ${fmtDay(s.last_activity, true)}. Campaigns may be paused.`
@@ -292,7 +316,8 @@ export function Dashboard({
         {head}
         <div className="stack">
           {notes}
-          {profit}
+          {storeNote}
+          {storeTop(null) || hero("Your ads in each currency")}
           <Note tone="neutral" icon={<IconInfo />} title="These accounts use different currencies">
             Amounts can&apos;t be added together. Pick one account to see its overview.
           </Note>
@@ -343,66 +368,109 @@ export function Dashboard({
 
   const t = totals!;
   const compareLabel = COMPARE_LABEL[compare];
-  const label = bucketLabel(g);
-  const tip = bucketTooltip(g);
-
-  // Campaign colours follow the campaign (ordered by spend over the period), not the filter.
   const camps = data.campaigns.results;
-  const colors = colorMap(camps.map(campaignKey));
-  const filtered = campaign ? camps.filter((r) => `${r.account}~${r.campaign_id}` === campaign) : camps;
   const advHref = (r: MetricRow) => workspaceHref(workspaceId, "campaigns", `&campaign=${encodeURIComponent(`${r.account}~${r.campaign_id}`)}`);
-  const spendSlices: Slice[] = (() => {
-    const head = camps.slice(0, 5).map((r) => ({
-      key: campaignKey(r),
-      label: String(r.campaign ?? r.campaign_id),
-      value: toNum(r.cost) ?? 0,
-      display: METRICS.cost.fmt(r.cost, r.currency),
-      color: colors.get(campaignKey(r))!,
-    }));
-    const rest = camps.slice(5);
-    if (rest.length) {
-      const v = rest.reduce((a, r) => a + (toNum(r.cost) ?? 0), 0);
-      head.push({ key: "other", label: `${rest.length} other campaigns`, value: v, display: METRICS.cost.fmt(v, currency), color: OTHER });
-    }
-    return head;
-  })();
-  const totalSpend = camps.reduce((a, r) => a + (toNum(r.cost) ?? 0), 0);
-
-  // Per-campaign spend sparklines from one split trend.
-  const splitRows = data.split.results as Record<string, unknown>[];
-  const sparkFor = (r: MetricRow) => seriesOf(splitRows, range.start, range.end, g, "cost", (x) => x.account === r.account && String(x.campaign_id) === String(r.campaign_id)).values;
-
-  // Breakdowns follow the selected metric; shares only for additive metrics.
-  const brKey: MetricKey = def.additive ? metric : "conversions";
-  const brDef = METRICS[brKey];
-  const weekdays = groupSums(data.weekdays.results as Record<string, unknown>[], (r) => String(r.segment));
-  const hours = groupSums(data.hours.results as Record<string, unknown>[], (r) => String(r.segment));
-  const devices = [...groupSums(data.devices.results as Record<string, unknown>[], (r) => String(r.segment)).entries()]
-    .map(([seg, sums]) => ({ seg, sums }))
-    .sort((a, b) => (metricOf(b.sums, "cost") ?? 0) - (metricOf(a.sums, "cost") ?? 0));
-  const deviceColors = colorMap(["MOBILE", "DESKTOP", "TABLET", "CONNECTED_TV", "OTHER"]);
-  // Facebook / Instagram / ... (Meta accounts only): the device card can show this split instead.
-  const placementRows = (data.placements?.results ?? []) as Record<string, unknown>[];
-  const placementNames = new Map(placementRows.map((r) => [String(r.segment), String(r.placement ?? r.segment)]));
-  const placements = [...groupSums(placementRows, (r) => String(r.segment)).entries()]
-    .map(([seg, sums]) => ({ seg, sums }))
-    .sort((a, b) => (metricOf(b.sums, "cost") ?? 0) - (metricOf(a.sums, "cost") ?? 0));
-  const placementColors = colorMap(["facebook", "instagram", "messenger", "audience_network", "threads", "whatsapp"]);
-  const hasPlacements = placements.length > 0;
-  const byPlacement = hasPlacements && splitView === "placement";
-  const slices = byPlacement ? placements : devices;
-  const sliceLabel = (seg: string) => (byPlacement ? (placementNames.get(seg) ?? seg) : titleCase(seg));
-  const sliceColor = (seg: string) => (byPlacement ? placementColors.get(seg) : deviceColors.get(seg)) ?? OTHER;
-  const devTotal = slices.reduce((a, d) => a + (metricOf(d.sums, brKey) ?? 0), 0);
-  const timeLabels = timeView === "day" ? DAYS : Array.from({ length: 24 }, (_, h) => String(h));
-  const timeValues = timeLabels.map((d) => {
-    const m = timeView === "day" ? weekdays.get(d) : hours.get(d);
-    return m ? metricOf(m, brKey) : null;
-  });
-
+  const TOP = 6;
+  const restSpend = camps.slice(TOP).reduce((a, r) => a + (toNum(r.cost) ?? 0), 0);
   const trendColor = METRIC_COLOR[metric];
-  const cur = t[metric];
-  const filterName = campaign ? String(filtered[0]?.campaign ?? "this campaign") : null;
+  const now = t[metric];
+
+  const campaignCard = !campaign && camps.length > 0 && (
+    <div className="ov-tint">
+      <ChartCard title="Ad spend by campaign" subtitle={platform ? `${PLATFORM_LABEL[platform as AdPlatform]}, ${period.replace(/^L/, "l")}` : period} csv={() => ({ headers: ["Campaign", "Spend"], rows: camps.map((r) => [String(r.campaign ?? r.campaign_id), toNum(r.cost)]) })}>
+        {() => (
+          <CampaignBars
+            items={camps.slice(0, TOP).map((r) => ({ key: campaignKey(r), label: String(r.campaign ?? r.campaign_id), value: toNum(r.cost) ?? 0, display: METRICS.cost.fmt(r.cost, r.currency) }))}
+            rest={camps.length > TOP ? `${camps.length - TOP} more: ${METRICS.cost.fmt(restSpend, currency)}` : undefined}
+            onPick={(k) => {
+              const r = camps.find((c) => campaignKey(c) === k);
+              if (r) router.push(advHref(r));
+            }}
+          />
+        )}
+      </ChartCard>
+    </div>
+  );
+  const trendCard = (
+    <ChartCard
+      title="Performance trend"
+      subtitle={`${fmtDay(range.start, true)} – ${fmtDay(range.end, true)} by ${g}`}
+      extra={<Segmented label="Metric" value={metric} options={TREND_METRICS.map((k) => ({ value: k, label: METRICS[k].label }))} onChange={setMetric} />}
+      csv={() => ({
+        headers: ["Period", `${def.label} (${fmtDay(range.start)} – ${fmtDay(range.end)})`, "Comparison period", `${def.label} (comparison)`],
+        rows: series.labels.map((l, i) => [l, series.values[i], prevSeries.labels[i] ?? null, prevSeries.values[i] ?? null]),
+      })}
+      filename={`trend-${metric}`}
+    >
+      {(big) => (
+        <>
+          <div className="chart-head-value">
+            <strong>{def.fmt(now?.current, currency)}</strong>
+            <DeltaPill change={now ?? null} def={def} currency={currency} />
+            <span className="small muted">{compareLabel}</span>
+            <span className="grow" />
+            <Legend
+              items={[
+                { key: "cur", label: `${fmtDay(range.start)} – ${fmtDay(range.end)}`, color: trendColor },
+                ...(full ? [{ key: "prev", label: compare === "year" ? "Previous year" : "Previous period", color: "var(--muted)", dashed: true }] : []),
+              ]}
+              hidden={hiddenTrend}
+              onToggle={toggleTrend}
+            />
+          </div>
+          <LineChart
+            labels={series.labels}
+            series={[
+              { key: "cur", label: def.label, color: trendColor, values: series.values },
+              ...(full ? [{ key: "prev", label: compare === "year" ? "Previous year" : "Previous period", color: "var(--muted)", values: prevSeries.values, labels: prevSeries.labels, dashed: true }] : []),
+            ]}
+            hidden={hiddenTrend}
+            format={(v) => def.fmt(v, currency)}
+            axisFormat={(v) => def.axis(v, currency)}
+            labelFormat={bucketLabel(g)}
+            tooltipLabel={bucketTooltip(g)}
+            height={big ? 460 : 250}
+            onPick={() => router.push(workspaceHref(workspaceId, "campaigns", campaign ? `&campaign=${encodeURIComponent(campaign)}` : ""))}
+          />
+        </>
+      )}
+    </ChartCard>
+  );
+  // Spend is already in the store's cards.
+  const adKeys: MetricKey[] = stores ? ["conversions_value", "conversions", "roas", "cost_per_conversion"] : ["cost", "conversions_value", "conversions", "roas", "cost_per_conversion"];
+  const adCards = (
+    <div className={`stat-grid ${stores ? "" : "five"}`}>
+      {adKeys.map((k) => (
+        <StatCard
+          key={k}
+          label={k === "cost" ? "Ad spend" : k === "conversions_value" ? "Conversion value" : k === "cost_per_conversion" ? "Cost per conversion" : METRICS[k].label}
+          tone={k === "cost" ? "spend" : undefined}
+          period={stores ? undefined : period}
+          value={METRICS[k].fmt(t[k]?.current, currency)}
+          exact={METRICS[k].fmt(t[k]?.current, currency)}
+          change={t[k]}
+          def={METRICS[k]}
+          currency={currency}
+          color={METRIC_COLOR[k]}
+          compareLabel={against}
+          tip={METRICS[k].tip}
+          onClick={() => setMetric(k)}
+          active={metric === k}
+        />
+      ))}
+    </div>
+  );
+  const roas = toNum(t.roas?.current);
+  const adHeadline =
+    roas && toNum(t.conversions_value?.current) ? (
+      <>
+        Your ads returned <em>{METRICS.roas.fmt(roas, currency)}</em> on {METRICS.cost.fmt(t.cost?.current, currency)} of spend
+      </>
+    ) : (
+      <>
+        Your ads brought <em>{METRICS.conversions.fmt(t.conversions?.current, currency)}</em> conversions for {METRICS.cost.fmt(t.cost?.current, currency)}
+      </>
+    );
 
   return (
     <>
@@ -410,272 +478,37 @@ export function Dashboard({
       <div className={`stack ${loading ? "stale" : ""}`}>
         {notes}
         {campaign && (
-          <Note tone="neutral" icon={<IconInfo />} title={`Showing ${filterName} only`} action={<button className="btn btn-secondary btn-sm" onClick={() => setCampaign("")}>Show all campaigns</button>}>
+          <Note tone="neutral" icon={<IconInfo />} title="Showing one campaign only" action={<button className="btn btn-secondary btn-sm" onClick={() => setCampaign("")}>Show all campaigns</button>}>
             Every card and chart on this page is filtered to one campaign.
           </Note>
         )}
 
-        {profit}
-
-        {noStore ? summary : fixes}
-
-        {noStore ? fixes : summary}
-
-        {!campaign && !account && <StoreStrip workspaceId={workspaceId} data={store} platform={platform} />}
-
-        <div className="stat-grid">
-          {(["cost", "conversions_value", "conversions", "roas"] as MetricKey[]).map((k) => (
-            <StatCard
-              key={k}
-              label={k === "cost" ? "Ad spend" : k === "conversions_value" ? "Conversion value" : METRICS[k].label}
-              value={METRICS[k].fmt(t[k]?.current, currency)}
-              exact={METRICS[k].fmt(t[k]?.current, currency)}
-              change={t[k]}
-              def={METRICS[k]}
-              currency={currency}
-              color={METRIC_COLOR[k]}
-              spark={sparks[k]}
-              compareLabel={compareLabel}
-              tip={METRICS[k].tip}
-              onClick={() => setMetric(k)}
-              active={metric === k}
-            />
-          ))}
-        </div>
-
-        <div className="grid-12">
-          <div className="span-8">
-            <ChartCard
-              title="Performance trend"
-              subtitle={`${fmtDay(range.start, true)} – ${fmtDay(range.end, true)} by ${g}`}
-              extra={<Segmented label="Metric" value={metric} options={TREND_METRICS.map((k) => ({ value: k, label: METRICS[k].label }))} onChange={setMetric} />}
-              csv={() => ({
-                headers: ["Period", `${def.label} (${fmtDay(range.start)} – ${fmtDay(range.end)})`, "Comparison period", `${def.label} (comparison)`],
-                rows: series.labels.map((l, i) => [l, series.values[i], prevSeries.labels[i] ?? null, prevSeries.values[i] ?? null]),
-              })}
-              filename={`trend-${metric}`}
-            >
-              {(big) => (
-                <>
-                  <div className="chart-head-value">
-                    <strong>{def.fmt(cur?.current, currency)}</strong>
-                    <DeltaPill change={cur ?? null} def={def} currency={currency} />
-                    <span className="small muted">{compareLabel}</span>
-                    <span className="grow" />
-                    <Legend
-                      items={[
-                        { key: "cur", label: `${fmtDay(range.start)} – ${fmtDay(range.end)}`, color: trendColor },
-                        ...(full ? [{ key: "prev", label: compare === "year" ? "Previous year" : "Previous period", color: "var(--muted)", dashed: true }] : []),
-                      ]}
-                      hidden={hiddenTrend}
-                      onToggle={toggleTrend}
-                    />
-                  </div>
-                  <LineChart
-                    labels={series.labels}
-                    series={[
-                      { key: "cur", label: def.label, color: trendColor, values: series.values },
-                      ...(full ? [{ key: "prev", label: compare === "year" ? "Previous year" : "Previous period", color: "var(--muted)", values: prevSeries.values, labels: prevSeries.labels, dashed: true }] : []),
-                    ]}
-                    hidden={hiddenTrend}
-                    format={(v) => def.fmt(v, currency)}
-                    axisFormat={(v) => def.axis(v, currency)}
-                    labelFormat={label}
-                    tooltipLabel={tip}
-                    height={big ? 460 : 250}
-                    onPick={() => router.push(workspaceHref(workspaceId, "campaigns", campaign ? `&campaign=${encodeURIComponent(campaign)}` : ""))}
-                  />
-                </>
-              )}
-            </ChartCard>
-          </div>
-          <div className="span-4">
-            <ChartCard
-              title="Spend by campaign"
-              subtitle="Click a campaign to open it"
-              csv={() => ({ headers: ["Campaign", "Spend", "Share"], rows: camps.map((r) => [String(r.campaign ?? r.campaign_id), toNum(r.cost), totalSpend ? `${(((toNum(r.cost) ?? 0) / totalSpend) * 100).toFixed(1)}%` : null]) })}
-            >
-              {(big) =>
-                camps.length ? (
-                  <Donut
-                    items={spendSlices}
-                    center={METRICS.cost.short(totalSpend, currency)}
-                    centerLabel="Total spend"
-                    size={big ? 300 : 160}
-                    onPick={(k) => {
-                      const r = camps.find((c) => campaignKey(c) === k);
-                      if (r) router.push(advHref(r));
-                    }}
-                    pickLabel="Open in Advertising"
-                  />
-                ) : (
-                  <p className="small muted">No campaign spend in this period.</p>
-                )
-              }
-            </ChartCard>
-          </div>
-
-          <div className="span-6">
-            <ChartCard
-              title={`${brDef.label} by ${timeView === "day" ? "day of week" : "hour"}`}
-              subtitle={timeView === "hour" ? "Account time zone" : undefined}
-              extra={<Segmented label="Time" value={timeView} options={[{ value: "day", label: "Day" }, { value: "hour", label: "Hour" }]} onChange={setTimeView} />}
-              csv={() => ({ headers: [timeView === "day" ? "Day" : "Hour", brDef.label], rows: timeLabels.map((l, i) => [l, timeValues[i]]) })}
-            >
-              {(big) => (
-                <ColumnChart
-                  labels={timeLabels}
-                  values={timeValues}
-                  color={METRIC_COLOR[brKey]}
-                  format={(v) => brDef.fmt(v, currency)}
-                  labelFormat={timeView === "day" ? (d) => d.slice(0, 3) : (h) => (Number(h) % 6 === 0 ? h.padStart(2, "0") : "")}
-                  tooltipLabel={timeView === "day" ? (d) => d : (h) => `${h.padStart(2, "0")}:00 – ${h.padStart(2, "0")}:59`}
-                  share={timeView === "day"}
-                  height={big ? 420 : 190}
-                />
-              )}
-            </ChartCard>
-          </div>
-          <div className="span-6">
-            <ChartCard
-              title={`${brDef.label} by ${byPlacement ? "Meta placement" : "device"}`}
-              subtitle={byPlacement ? "Meta Ads accounts only" : undefined}
-              extra={
-                hasPlacements ? (
-                  <Segmented
-                    label="Split"
-                    value={splitView}
-                    options={[
-                      { value: "device", label: "Device" },
-                      { value: "placement", label: "FB / IG" },
-                    ]}
-                    onChange={setSplitView}
-                  />
-                ) : undefined
-              }
-              csv={() => ({
-                headers: [byPlacement ? "Placement" : "Device", brDef.label, "Spend", "ROAS"],
-                rows: slices.map((d) => [sliceLabel(d.seg), metricOf(d.sums, brKey), metricOf(d.sums, "cost"), metricOf(d.sums, "roas")]),
-              })}
-            >
-              {(big) =>
-                slices.length ? (
-                  <Donut
-                    items={slices.map((d) => ({
-                      key: d.seg,
-                      label: sliceLabel(d.seg),
-                      value: metricOf(d.sums, brKey) ?? 0,
-                      display: brDef.fmt(metricOf(d.sums, brKey), currency),
-                      color: sliceColor(d.seg),
-                    }))}
-                    center={brDef.short(devTotal, currency)}
-                    centerLabel={brDef.label}
-                    size={big ? 280 : 150}
-                  />
-                ) : (
-                  <p className="small muted">No device data for this period yet.</p>
-                )
-              }
-            </ChartCard>
-          </div>
-
-          <div className="span-12">
-            <section className="card">
-              <div className="card-head">
-                <h2>Campaign performance</h2>
-                <div className="row">
-                  <select className="select" aria-label="Filter the overview by campaign" value={campaign} onChange={(e) => setCampaign(e.target.value)}>
-                    <option value="">All campaigns</option>
-                    {camps.map((r) => (
-                      <option key={campaignKey(r)} value={`${r.account}~${r.campaign_id}`}>
-                        {String(r.campaign ?? r.campaign_id)}
-                      </option>
-                    ))}
-                  </select>
-                  <Link className="small" href={workspaceHref(workspaceId, "campaigns")}>
-                    View details <IconArrowRight size={14} style={{ verticalAlign: -2 }} />
-                  </Link>
-                </div>
-              </div>
-              <div className="card-body" style={{ paddingLeft: 8, paddingRight: 8 }}>
-                <div className="table-wrap">
-                  <table className="data">
-                    <thead>
-                      <tr>
-                        <th>Campaign</th>
-                        <th className="hide-sm">Status</th>
-                        <th className="num">Spend</th>
-                        <th className="num hide-sm">Clicks</th>
-                        <th className="num hide-sm">CTR</th>
-                        <th className="num hide-sm">Conv.</th>
-                        <th className="num hide-sm">Cost / conv.</th>
-                        <th className="num">Conv. value</th>
-                        <th className="num">ROAS</th>
-                        <th className="hide-sm" aria-label="Spend trend" />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filtered.slice(0, 10).map((r) => (
-                        <tr key={campaignKey(r)} style={{ cursor: "pointer" }} onClick={() => router.push(advHref(r))} title="Open in Advertising">
-                          <td className="name">
-                            <span className="row" style={{ gap: 10 }}>
-                              <span className="dot-key" style={{ background: colors.get(campaignKey(r)) }} />
-                              <span className="grow">
-                                <span className="truncate" style={{ display: "block", maxWidth: 260 }}>
-                                  {String(r.campaign ?? r.campaign_id)}
-                                </span>
-                                <span className="cell-sub">{r.channel ? titleCase(String(r.channel)) : "—"}</span>
-                              </span>
-                            </span>
-                          </td>
-                          <td className="hide-sm">
-                            <StatusChip status={r.status} />
-                          </td>
-                          <td className="num">{METRICS.cost.fmt(r.cost, r.currency)}</td>
-                          <td className="num hide-sm">{METRICS.clicks.fmt(r.clicks, r.currency)}</td>
-                          <td className="num hide-sm">{METRICS.ctr.fmt(r.ctr, r.currency)}</td>
-                          <td className="num hide-sm">{METRICS.conversions.short(r.conversions, r.currency)}</td>
-                          <td className="num hide-sm">{METRICS.cost_per_conversion.fmt(r.cost_per_conversion, r.currency)}</td>
-                          <td className="num">{METRICS.conversions_value.fmt(r.conversions_value, r.currency)}</td>
-                          <td className="num">{METRICS.roas.fmt(r.roas, r.currency)}</td>
-                          <td className="hide-sm">
-                            <Spark values={sparkFor(r)} color={colors.get(campaignKey(r)) ?? OTHER} width={72} height={22} />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                {filtered.length > 10 && (
-                  <div className="xsmall muted" style={{ padding: "10px 12px 0" }}>
-                    Top 10 of {filtered.length} by spend. <Link href={workspaceHref(workspaceId, "campaigns")}>See all campaigns</Link>
-                  </div>
-                )}
-              </div>
-            </section>
-          </div>
-          <div className="span-12 card-pair">
-            <GoalProgressCard workspaceId={workspaceId} compact canEdit={canEditGoals} />
-            {s.results.length > 1 && !campaign && (
-              <section className="card">
-                <div className="card-head">
-                  <h2>Accounts</h2>
-                  <span className="xsmall muted">Spend</span>
-                </div>
-                <div className="card-body">
-                  <HBars
-                    color={METRIC_COLOR.cost}
-                    onPick={setAccount}
-                    items={s.results.map((r) => {
-                      const spend = (r.cost as Change | undefined)?.current;
-                      return { key: r.account, label: r.account_name ?? r.account, value: toNum(spend), display: METRICS.cost.fmt(spend, r.currency), title: "Show only this account" };
-                    })}
-                  />
-                </div>
-              </section>
-            )}
-          </div>
-        </div>
+        {storeNote}
+        {stores ? (
+          <>
+            {storeTop(campaignCard)}
+            <IntelligenceSummary workspaceId={workspaceId} page="overview" range={range} account={account} platform={platform} insights={insights} plain bodyOnly />
+            <div className="section-head">
+              <h2>
+                Advertising <span>{platform ? PLATFORM_LABEL[platform as AdPlatform] : [...new Set((data.campaigns.accounts ?? []).map((a) => PLATFORM_LABEL[a.platform ?? "google_ads"]))].join(" and ")}</span>
+              </h2>
+              <Link href={workspaceHref(workspaceId, "campaigns")}>Open Advertising</Link>
+            </div>
+            {adCards}
+            {trendCard}
+          </>
+        ) : (
+          <>
+            {hero(adHeadline)}
+            {adCards}
+            <div className={`ov-charts ads ${campaignCard ? "" : "one"}`}>
+              {campaignCard}
+              {trendCard}
+            </div>
+            {!campaign && <IntelligenceSummary workspaceId={workspaceId} page="overview" range={range} account={account} platform={platform} insights={insights} plain />}
+          </>
+        )}
+        <GoalProgressCard workspaceId={workspaceId} compact canEdit={canEditGoals} />
         {!campaign && !account && <WebsiteStrip workspaceId={workspaceId} range={range} />}
         <p className="xsmall muted">
           <IconCursor size={12} style={{ verticalAlign: -2 }} /> {platform === "meta_ads" ? "Meta" : platform === "google_ads" ? "Google" : "Platform"}-reported figures for {fmtDay(range.start, true)} – {fmtDay(range.end, true)}, compared with{" "}

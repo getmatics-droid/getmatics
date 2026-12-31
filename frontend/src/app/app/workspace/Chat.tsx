@@ -12,6 +12,7 @@ import { api, AskAnswer, Credits } from "@/lib/api";
 import { Chat as SavedChat, chatKey, loadChats, saveChats } from "@/lib/chats";
 import { ago, fmtDay } from "@/lib/format";
 import { handleError } from "@/lib/session";
+import { publishCredits } from "@/lib/credits";
 import { usePlan } from "@/lib/plan";
 import { workspaceHref } from "@/components/AppShell";
 import { IconClose, IconPlus, IconSend, IconSpark } from "@/components/icons";
@@ -138,6 +139,7 @@ export function Chat({
         setAi(s.ai);
         setLeft(s.remaining_today);
         setCredits(s.credits ?? null);
+      publishCredits(workspaceId, s.credits ?? null);
       })
       .catch(() => undefined);
     // Not on touch screens: the keyboard would cover the page.
@@ -176,6 +178,7 @@ export function Chat({
       });
       setLeft(answer.remaining_today);
       setCredits(answer.credits ?? null);
+      publishCredits(workspaceId, answer.credits ?? null);
       const turn = { question, answer, account: accountName };
       update((list) => {
         const now = Date.now();

@@ -67,6 +67,36 @@ function linePath(xs: number[], ys: (number | null)[]): string {
   return d;
 }
 
+/** The same line with soft bends. Monotone: it passes through every point and never overshoots one. */
+function smoothPath(xs: number[], ys: (number | null)[]): string {
+  let d = "";
+  const run = (from: number, to: number) => {
+    const n = to - from;
+    d += `M${xs[from].toFixed(1)},${ys[from]!.toFixed(1)}`;
+    if (n === 0) return;
+    const slope = Array.from({ length: n }, (_, i) => (ys[from + i + 1]! - ys[from + i]!) / (xs[from + i + 1] - xs[from + i]));
+    const m = Array.from({ length: n + 1 }, (_, i) => {
+      if (i === 0) return slope[0];
+      if (i === n) return slope[n - 1];
+      const [a, b] = [slope[i - 1], slope[i]];
+      return a * b <= 0 ? 0 : (2 * a * b) / (a + b);
+    });
+    for (let i = 0; i < n; i++) {
+      const [x0, x1, y0, y1] = [xs[from + i], xs[from + i + 1], ys[from + i]!, ys[from + i + 1]!];
+      const h = (x1 - x0) / 3;
+      d += `C${(x0 + h).toFixed(1)},${(y0 + m[i] * h).toFixed(1)} ${(x1 - h).toFixed(1)},${(y1 - m[i + 1] * h).toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`;
+    }
+  };
+  for (let i = 0; i < ys.length; i++) {
+    if (ys[i] === null) continue;
+    let end = i;
+    while (end + 1 < ys.length && ys[end + 1] !== null) end++;
+    run(i, end);
+    i = end;
+  }
+  return d;
+}
+
 /** "▲ 12.4%" share of a value against a previous one, or null when not comparable. */
 export function pctChange(cur: number | null, prev: number | null): number | null {
   if (cur === null || prev === null || prev === 0) return null;
@@ -364,6 +394,7 @@ export function LineChart({
   height: minHeight = 240,
   area = true,
   openEnd = false,
+  smooth = false,
   onPick,
 }: {
   labels: string[];
@@ -377,6 +408,8 @@ export function LineChart({
   area?: boolean;
   /** The last point is today, still counting: drawn dashed, so it never reads as a drop. */
   openEnd?: boolean;
+  /** Soft bends and a stronger fill (the Overview). */
+  smooth?: boolean;
   onPick?: (index: number) => void;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
@@ -399,6 +432,7 @@ export function LineChart({
     return { ticks, x, y, innerW, innerH };
   }, [shown, width, height, n]);
   if (n === 0) return null;
+  const path = smooth ? smoothPath : linePath;
   const xs = labels.map((_, i) => geo.x(i));
   const labelEvery = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(geo.innerW / 80))));
   const main = shown.find((s) => !s.dashed);
@@ -419,7 +453,7 @@ export function LineChart({
           <defs>
             {shown.map((s) => (
               <linearGradient key={s.key} id={`fill-${s.key}`} x1="0" x2="0" y1="0" y2="1">
-                <stop offset="0%" stopColor={s.color} stopOpacity={0.12} />
+                <stop offset="0%" stopColor={s.color} stopOpacity={smooth ? 0.2 : 0.12} />
                 <stop offset="100%" stopColor={s.color} stopOpacity={0} />
               </linearGradient>
             ))}
@@ -446,9 +480,9 @@ export function LineChart({
             const full = area && !s.dashed && n > 1 && ys.every((y) => y !== null);
             return (
               <g key={s.key}>
-                {full && <path d={`${linePath(xs, ys.slice(0, end + 1))}L${xs[end].toFixed(1)},${padT + geo.innerH}L${xs[0].toFixed(1)},${padT + geo.innerH}Z`} fill={`url(#fill-${s.key})`} />}
+                {full && <path d={`${path(xs, ys.slice(0, end + 1))}L${xs[end].toFixed(1)},${padT + geo.innerH}L${xs[0].toFixed(1)},${padT + geo.innerH}Z`} fill={`url(#fill-${s.key})`} />}
                 <path
-                  d={linePath(xs, ys.slice(0, end + 1))}
+                  d={path(xs, ys.slice(0, end + 1))}
                   fill="none"
                   stroke={s.dashed ? "var(--muted)" : s.color}
                   strokeOpacity={s.dashed ? 0.6 : 1}
@@ -773,6 +807,8 @@ export function StatCard({
   tip,
   onClick,
   active,
+  tone,
+  period,
 }: {
   label: string;
   value: string;
@@ -788,17 +824,22 @@ export function StatCard({
   tip?: string;
   onClick?: () => void;
   active?: boolean;
+  /** Profit is navy, ad spend peach, growth green; everything else stays quiet. */
+  tone?: "profit" | "spend" | "good";
+  /** A second line under the label, for example "Last 30 days". */
+  period?: string;
 }) {
   const Tag = onClick ? "button" : "div";
   return (
     <Tag
-      className={`stat-card ${active ? "active" : ""}`}
+      className={`stat-card ${tone ?? ""} ${active ? "active" : ""}`}
       style={{ ["--tint" as string]: color }}
       onClick={onClick}
       aria-pressed={onClick ? !!active : undefined}
       title={[tip, exact ? `Exact: ${exact}` : null].filter(Boolean).join("\n") || undefined}
     >
       <span className="stat-card-label">{label}</span>
+      {period && <span className="stat-card-period">{period}</span>}
       <span className="stat-card-row">
         <span className="stat-card-value">{value}</span>
         {spark && spark.length > 1 && (

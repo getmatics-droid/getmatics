@@ -78,7 +78,8 @@ function Head({ children }: { children?: ReactNode }) {
   );
 }
 
-function Worked({ workspaceId, data, cur, canEdit }: { workspaceId: string; data: StoreSales; cur: StoreSalesCurrency; canEdit: boolean }) {
+/** Net sales, less each cost, down to profit. */
+export function ProfitHow({ workspaceId, cur, canEdit }: { workspaceId: string; cur: StoreSalesCurrency; canEdit: boolean }) {
   const p = cur.profit;
   const c = cur.currency;
   const profit = p.estimated_profit!;
@@ -87,9 +88,6 @@ function Worked({ workspaceId, data, cur, canEdit }: { workspaceId: string; data
   const fixed = p.lines.find((l) => l.key === "fixed_costs");
   const off = (["shipping", "payment_fees", "fixed_costs"] as const).filter((k) => p.included[k]?.status === "no");
   const partial = (["shipping", "payment_fees", "fixed_costs"] as const).filter((k) => p.included[k]?.status === "partial");
-  const shares = p.product_cost_shares;
-  const uncovered = shares ? 1 - shares.shopify - shares.average_margin : 0;
-  const netSales = p.lines.find((l) => l.key === "net_sales")?.amount ?? 0;
   // Each line starts where the one before it ended, so the bars walk from sales down to profit.
   const spans = new Map<ProfitLineKey, [number, number]>();
   let at = 0;
@@ -113,34 +111,7 @@ function Worked({ workspaceId, data, cur, canEdit }: { workspaceId: string; data
     </div>
   );
   return (
-    <div className="profit-grid worked">
-      <div className="profit-main">
-        <Head>{p.rough && <Chip tone="warn">Rough estimate</Chip>}</Head>
-        <span className="small muted">
-          {fmtRange(data.period.start, data.period.end)}
-          {data.currencies.length > 1 && ` · stores in ${c}`}
-        </span>
-        <strong className={`profit-value tabular ${profit < 0 ? "loss" : ""}`}>{money(profit, c)}</strong>
-        <div className="row wrap small muted" style={{ gap: 8 }}>
-          {p.not_comparable ? (
-            <span>No comparison: {p.not_comparable.charAt(0).toLowerCase() + p.not_comparable.slice(1)}</span>
-          ) : (
-            <>
-              <DeltaPill change={countChange(profit, p.previous_estimated_profit)} def={PROFIT_DEF} currency={c} />
-              <span>vs {fmtRange(data.previous_period.start, data.previous_period.end)}</span>
-            </>
-          )}
-        </div>
-        {netSales > 0 && <p className="small muted">{pct(profit / netSales, 0)} of net sales</p>}
-        {p.rough && shares && (
-          <p className="small muted">
-            {pct(shares.average_margin, 0)} of product sales have no cost in Shopify, so your average margin is used for them.
-          </p>
-        )}
-        {uncovered >= 0.005 && <p className="small muted">{pct(uncovered, 0)} of product sales have no cost yet, so profit is a little too high.</p>}
-      </div>
-      <div className="profit-how">
-        <h3>How we got there</h3>
+    <div className="profit-how worked">
         <dl>
           {before.map(row)}
           {hasFixed && (
@@ -184,7 +155,34 @@ function Worked({ workspaceId, data, cur, canEdit }: { workspaceId: string; data
             )}
           </li>
         </ul>
+    </div>
+  );
+}
+
+/** One store currency of several: its profit and how it was worked out. */
+function Worked({ workspaceId, data, cur, canEdit }: { workspaceId: string; data: StoreSales; cur: StoreSalesCurrency; canEdit: boolean }) {
+  const p = cur.profit;
+  const profit = p.estimated_profit!;
+  return (
+    <div className="profit-grid worked">
+      <div className="profit-main">
+        <Head>{p.rough && <Chip tone="warn">Rough estimate</Chip>}</Head>
+        <span className="small muted">
+          {fmtRange(data.period.start, data.period.end)} · stores in {cur.currency}
+        </span>
+        <strong className={`profit-value tabular ${profit < 0 ? "loss" : ""}`}>{money(profit, cur.currency)}</strong>
+        <div className="row wrap small muted" style={{ gap: 8 }}>
+          {p.not_comparable ? (
+            <span>No comparison: {p.not_comparable.charAt(0).toLowerCase() + p.not_comparable.slice(1)}</span>
+          ) : (
+            <>
+              <DeltaPill change={countChange(profit, p.previous_estimated_profit)} def={PROFIT_DEF} currency={cur.currency} />
+              <span>vs {fmtRange(data.previous_period.start, data.previous_period.end)}</span>
+            </>
+          )}
+        </div>
       </div>
+      <ProfitHow workspaceId={workspaceId} cur={cur} canEdit={canEdit} />
     </div>
   );
 }

@@ -29,6 +29,7 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { Popover } from "@/components/Popover";
 import { workspaceHref } from "@/components/AppShell";
 import { IntelligenceSummary } from "./Summary";
+import { AdBreakdowns } from "./AdBreakdowns";
 import { campaignKey, StatusChip } from "./Dashboard";
 
 type Env = Envelope<MetricRow, Record<string, Value>>;
@@ -124,6 +125,7 @@ export function Advertising({
   range,
   setRange,
   account,
+  setAccount,
   compare,
   level,
   available,
@@ -139,6 +141,7 @@ export function Advertising({
   range: Range;
   setRange: (r: Range) => void;
   account: string;
+  setAccount: (id: string) => void;
   compare: Compare;
   level: AdvLevel;
   available: AdvLevel[];
@@ -283,6 +286,7 @@ export function Advertising({
   const money = (k: MetricKey, i: number, labelText?: string) => (
     <StatCard
       key={`${k}${i}`}
+      tone={k === "cost" ? "spend" : undefined}
       label={labelText ?? (k === "cost" ? "Ad spend" : k === "conversions_value" ? "Conversion value" : METRICS[k].label)}
       value={METRICS[k].fmt(T[k], currency)}
       change={chg(T[k], P[k])}
@@ -477,7 +481,7 @@ export function Advertising({
             {w}
           </Note>
         ))}
-        {!campaign && <IntelligenceSummary workspaceId={workspaceId} page="advertising" range={range} account={account} platform={platform} />}
+        {!campaign && <IntelligenceSummary workspaceId={workspaceId} page="advertising" range={range} account={account} platform={platform} hero />}
         <div className="stat-grid">{cards}</div>
         <div className="grid-12">
           <div className="span-7">{charts[0]}</div>
@@ -681,6 +685,7 @@ export function Advertising({
             </div>
           )}
         </section>
+        {level === "campaigns" && <AdBreakdowns workspaceId={workspaceId} range={range} account={account} setAccount={setAccount} campaign={campaign} platform={platform} />}
         {multiCurrency && <span className="xsmall muted">Each row is in its account&apos;s currency; totals are not added together.</span>}
         <p className="xsmall muted">
           {platform === "meta_ads" ? "Meta" : platform === "google_ads" ? "Google" : "Platform"}-reported figures for {fmtDay(range.start, true)} – {fmtDay(range.end, true)}{full && `, compared with ${fmtDay(prevRange.start, true)} – ${fmtDay(prevRange.end, true)}`}. Conversion value is what the ad platform assigns to conversions, not verified sales.

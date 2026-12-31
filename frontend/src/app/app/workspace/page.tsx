@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { AdConnection, api, GoogleAdsConnection, ShopifyConnection, SyncStatus, WebSources, Workspace } from "@/lib/api";
 import { ago } from "@/lib/format";
 import { handleError, useMe } from "@/lib/session";
+import { CreditsPill } from "@/components/CreditsPill";
 import { AppShell, FullPageLoading, PageHead, Tab, TABS, visibleTabs, workspaceHref } from "@/components/AppShell";
 import { GoogleAdsMark, IconAlert, MetaAdsMark } from "@/components/icons";
 import { presetRange, Preset, Range, RangePicker } from "@/components/RangePicker";
@@ -333,9 +334,8 @@ function WorkspacePage() {
       )}
     </>
   ) : null;
-  const advLevel = ADV_LEVELS.find((l) => l.id === level)!;
   const sh = tab === "settings" ? settingsHead : null;
-  const title = sh ? sh.title : tab === "campaigns" ? (platform === "meta_ads" && level === "ad_groups" ? "Ad sets" : advLevel.label) : TABS.find((t) => t.id === tab)!.label;
+  const title = sh ? sh.title : TABS.find((t) => t.id === tab)!.label;
   // The pages with figures have a one-line header: their controls say what they show.
   const SUBTITLE: Partial<Record<Tab, string>> = {
     data: "Connect the platforms this workspace uses. Access is read-only: getmatics never changes your ads, store or website.",
@@ -368,6 +368,7 @@ function WorkspacePage() {
       )}
     </Link>
   );
+  const credits = <CreditsPill key="credits" workspaceId={workspace.id} />;
   const head = (
     <PageHead
       title={
@@ -383,6 +384,7 @@ function WorkspacePage() {
     >
       {freshness}
       {toolbar}
+      {credits}
     </PageHead>
   );
 
@@ -509,7 +511,14 @@ function WorkspacePage() {
           compare={compare}
           campaign={campaign}
           setCampaign={setCampaign}
-          head={head}
+          bar={
+            <div className="toolbar">
+              {freshness}
+              {toolbar}
+              {credits}
+            </div>
+          }
+          workspaceName={workspace.name}
           importing={importing}
           canEditGoals={workspace.capabilities.includes("manage")}
           platform={platform}
@@ -526,6 +535,7 @@ function WorkspacePage() {
           range={range}
           setRange={setRange}
           account={account}
+          setAccount={setAccount}
           compare={compare}
           level={level}
           available={available}

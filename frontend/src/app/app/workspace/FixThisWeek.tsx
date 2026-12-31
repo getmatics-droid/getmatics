@@ -15,7 +15,7 @@ import type { AdvLevel } from "@/lib/modules";
 import { fmtDay, money } from "@/lib/format";
 import { handleError } from "@/lib/session";
 import { workspaceHref } from "@/components/AppShell";
-import { IconCheck, IconCheckCircle, IconInfo } from "@/components/icons";
+import { IconCheck, IconCheckCircle, IconChevronDown, IconInfo } from "@/components/icons";
 import { Chip, Tone } from "@/components/ui";
 
 const STATE: Record<FixState, { label: string; tone: Tone }> = {
@@ -36,6 +36,9 @@ function tally(results: FixResult[]): string {
     .join(", ");
 }
 
+/** Red: money spent for nothing. Amber: worth a look. Green: a chance to grow. */
+const urgency = (f: Fix) => (f.amount === null && f.kind === "raise_budget" ? "grow" : f.kind === "campaign_zero" || f.kind === "tracking" ? "high" : "mid");
+
 const LEVEL: Partial<Record<Fix["kind"], AdvLevel>> = { search_terms: "search_terms", keywords: "keywords", products: "products" };
 
 function detailsHref(workspaceId: string, f: Fix, window: FixList["window"]) {
@@ -51,6 +54,7 @@ export function FixThisWeek({ workspaceId, account = "", platform = "" }: { work
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState("");
   const [reload, setReload] = useState(0);
+  const [openKey, setOpenKey] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const key = `${workspaceId}|${account}|${platform}`;
   const current = useRef(key);
@@ -112,18 +116,18 @@ export function FixThisWeek({ workspaceId, account = "", platform = "" }: { work
   );
 
   return (
-    <section className="card fixes" aria-labelledby="fixes-title" aria-busy={busy || (!list && !error)}>
-      <div className="card-head">
+    <section className="fixes" aria-labelledby="fixes-title" aria-busy={busy || (!list && !error)}>
+      <div className="fixes-head">
         <h2 id="fixes-title" ref={heading} tabIndex={-1} style={{ outline: "none" }}>
           Fix this week
         </h2>
         {list && (
           <span className="xsmall muted">
-            Ranked by money at stake, {fmtDay(list.window.start)} – {fmtDay(list.window.end)}
+            By money at stake, {fmtDay(list.window.start)} – {fmtDay(list.window.end)}
           </span>
         )}
       </div>
-      <div className="card-body">
+      <div>
         <span className="sr-only" role="status">
           {said}
         </span>
@@ -150,71 +154,60 @@ export function FixThisWeek({ workspaceId, account = "", platform = "" }: { work
           </div>
         ) : (
           <ol className="fix-list">
-            {list.fixes.map((f, i) => (
-              <li key={f.key} className="fix">
-                <span className="fix-n" aria-hidden="true">
-                  {i + 1}
-                </span>
-                <div className="fix-body">
-                  <span className="fix-title">{f.title}</span>
-                  {f.account_name && <span className="xsmall muted">{f.account_name}</span>}
-                  <p className="fix-text">
-                    {f.detail}{" "}
-                    <Link className="nowrap" href={detailsHref(workspaceId, f, list.window)} aria-label={`See the numbers: ${f.title}`}>
-                      See the numbers
-                    </Link>
-                  </p>
-                  <p className="fix-text">{f.action}</p>
-                  {f.confidence === "low" && <p className="fix-text muted">There is little data behind this one, so look closer before you act.</p>}
-                  {f.items.length > 0 && (
-                    <details className="fix-items">
-                      <summary>Show all {f.items.length}</summary>
-                      <ul>
-                        {f.items.map((x) => (
-                          <li key={x.label}>
-                            <span>{x.label}</span>
-                            <span className="tabular">{x.value}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </details>
+            {list.fixes.map((f) => {
+              const open = openKey === f.key;
+              return (
+                <li key={f.key} className={`fix ${open ? "open" : ""}`}>
+                  <button type="button" className="fix-row" aria-expanded={open} onClick={() => setOpenKey(open ? null : f.key)}>
+                    <i className={`fix-dot ${urgency(f)}`} aria-hidden="true" />
+                    <span className="fix-title">{f.title}</span>
+                    <strong className={`tabular ${f.amount === null ? "good-text" : ""}`}>{f.amount === null ? "Room to grow" : money(f.amount, f.currency)}</strong>
+                    <IconChevronDown size={14} />
+                  </button>
+                  {open && (
+                    <div className="fix-body">
+                      <p className="fix-text muted">{[f.amount !== null && f.amount_note.charAt(0).toUpperCase() + f.amount_note.slice(1), f.account_name].filter(Boolean).join(" · ")}</p>
+                      <p className="fix-text">
+                        {f.detail}{" "}
+                        <Link className="nowrap" href={detailsHref(workspaceId, f, list.window)} aria-label={`See the numbers: ${f.title}`}>
+                          See the numbers
+                        </Link>
+                      </p>
+                      <p className="fix-text">{f.action}</p>
+                      {f.confidence === "low" && <p className="fix-text muted">There is little data behind this one, so look closer before you act.</p>}
+                      {f.items.length > 0 && (
+                        <details className="fix-items">
+                          <summary>Show all {f.items.length}</summary>
+                          <ul>
+                            {f.items.map((x) => (
+                              <li key={x.label}>
+                                <span>{x.label}</span>
+                                <span className="tabular">{x.value}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      )}
+                      {list.can_edit && (
+                        <div className="fix-actions">
+                          <button className="btn btn-secondary btn-sm" disabled={busy} aria-label={`Done: ${f.title}`} onClick={() => change(api.actOnFix(workspaceId, filter, f.key, "done"), `${f.title} is marked done.`)}>
+                            <IconCheck size={14} /> Done
+                          </button>
+                          <button className="btn btn-ghost btn-sm" disabled={busy} aria-label={`Dismiss: ${f.title}`} onClick={() => change(api.actOnFix(workspaceId, filter, f.key, "dismissed"), `${f.title} is dismissed.`)}>
+                            Dismiss
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   )}
-                </div>
-                <div className="fix-side">
-                  <div className="fix-money">
-                  <strong className="tabular">{f.amount === null ? "Room to grow" : money(f.amount, f.currency)}</strong>
-                  {f.amount !== null && <span>{f.amount_note}</span>}
-                  </div>
-                  <div className="fix-actions">
-                    {list.can_edit && (
-                      <>
-                        <button
-                          className="btn btn-secondary btn-sm"
-                          disabled={busy}
-                          aria-label={`Done: ${f.title}`}
-                          onClick={() => change(api.actOnFix(workspaceId, filter, f.key, "done"), `${f.title} is marked done.`)}
-                        >
-                          <IconCheck size={14} /> Done
-                        </button>
-                        <button
-                          className="btn btn-ghost btn-sm"
-                          disabled={busy}
-                          aria-label={`Dismiss: ${f.title}`}
-                          onClick={() => change(api.actOnFix(workspaceId, filter, f.key, "dismissed"), `${f.title} is dismissed.`)}
-                        >
-                          Dismiss
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ol>
         )}
         {list && list.more > 0 && (
           <p className="xsmall muted">
-            {list.more} more {list.more === 1 ? "is" : "are"} waiting. The next one appears when you finish or dismiss one of these.
+            {list.more} more waiting. Finish or dismiss one to see the next.
           </p>
         )}
 
