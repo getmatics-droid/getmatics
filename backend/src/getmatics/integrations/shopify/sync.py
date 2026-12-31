@@ -26,7 +26,7 @@ from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 
 from getmatics.billing import plans
@@ -357,18 +357,26 @@ async def access_token(
     if not token.needs_refresh():
         return token.access_token
     keys = app_by_client_id(get_settings(), store.client_id)
-    if keys is None or not token.refresh_token:
-        raise ReconnectNeeded(
-            "The Shopify app this store connected through is no longer configured on the "
-            "server. Connect the store again."
-        )
-    fresh = await gateway.refresh(store.shop_domain, keys, token.refresh_token)
     async with system_session() as s:
+        # The app and the sync process both come here, and a refresh token works once:
+        # wait for the other one and use what it saved.
         await s.execute(
-            update(IntegrationCredential)
-            .where(IntegrationCredential.integration_id == store.integration_id)
-            .values(refresh_token_encrypted=crypto.encrypt(fresh.to_json()))
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
+            {"k": f"shopify-token:{store.id}"},
         )
+        row = await s.get(IntegrationCredential, store.integration_id)
+        if row is None:
+            raise ReconnectNeeded("The store was disconnected. Connect it again.")
+        token = Token.from_json(crypto.decrypt(row.refresh_token_encrypted))
+        if not token.needs_refresh():
+            return token.access_token
+        if keys is None or not token.refresh_token:
+            raise ReconnectNeeded(
+                "The Shopify app this store connected through is no longer configured on the "
+                "server. Connect the store again."
+            )
+        fresh = await gateway.refresh(store.shop_domain, keys, token.refresh_token)
+        row.refresh_token_encrypted = crypto.encrypt(fresh.to_json())
     return fresh.access_token
 
 

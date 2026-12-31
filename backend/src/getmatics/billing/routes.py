@@ -1,9 +1,11 @@
 """Billing in the portal, and Stripe's webhook.
 
   GET  /api/workspaces/{id}/billing             plan, prices and the subscription
-  POST /api/workspaces/{id}/billing/checkout    {interval} -> Stripe Checkout address
+  POST /api/workspaces/{id}/billing/checkout    {interval} -> the page to pay on: Stripe, or
+                                                Shopify when a store is connected
   POST /api/workspaces/{id}/billing/portal      {action} -> Stripe customer portal address
-  POST /api/workspaces/{id}/billing/refresh     back from Stripe: read the current state
+  POST /api/workspaces/{id}/billing/cancel      a plan paid through Shopify
+  POST /api/workspaces/{id}/billing/refresh     back from paying: read the current state
   POST /billing/stripe/webhook                  Stripe events (signed)
   GET  /r/{code}                                somebody's referral link: go and sign up
 
@@ -25,10 +27,13 @@ from pydantic import BaseModel, Field
 from getmatics import audit
 from getmatics.auth.routes import REFERRAL_COOKIE, current_user_id
 from getmatics.billing import credits, plans, service
+from getmatics.billing import shopify as shopify_billing
 from getmatics.billing.stripe import CURRENCY, PRICES, StripeError, StripeGateway, verify_signature
 from getmatics.config import get_settings
 from getmatics.db import tenant_session
 from getmatics.integrations import service as integrations
+from getmatics.integrations.shopify.gateway import ShopifyError, ShopifyGateway
+from getmatics.integrations.shopify.routes import get_gateway as get_shopify
 from getmatics.tenancy import permissions
 from getmatics.tenancy.models import Organization, User, Workspace
 
@@ -44,6 +49,7 @@ def get_gateway(request: Request) -> StripeGateway:
 
 
 Gateway = Annotated[StripeGateway, Depends(get_gateway)]
+Shopify = Annotated[ShopifyGateway, Depends(get_shopify)]
 
 
 async def _billing(user_id: uuid.UUID, workspace_id: uuid.UUID) -> dict[str, Any]:
@@ -58,14 +64,25 @@ async def _billing(user_id: uuid.UUID, workspace_id: uuid.UUID) -> dict[str, Any
     sub = await service.current(workspace_id) if plan.name != "off" else None
     settings = get_settings()
     on = plan.name != "off"
+    offer = None
+    if on and (sub is None or sub["provider"] == "shopify"):
+        offer = await shopify_billing.offer(workspace_id, sub and sub["shop_domain"])
+    # Where this workspace pays, or would pay if it bought Pro now.
+    shopify = offer is not None or bool(sub and sub["provider"] == "shopify")
+    if shopify:
+        ready, test = bool(offer and offer.ready), bool(offer and offer.test)
+    else:
+        ready, test = settings.stripe_configured, on and not settings.stripe_livemode
     return {
         "credits": await credits.balance(workspace_id) if on else None,
         # Earned credits go to the person's own account, so only they see the link here.
         "referral": await credits.referral(user_id) if on and org.created_by == user_id else None,
         "plan": plan.out(),
         "can_manage": manage,
-        "can_pay": settings.stripe_configured and plan.name not in ("off", "included"),
-        "test_mode": plan.name != "off" and not settings.stripe_livemode,
+        "provider": "shopify" if shopify else "stripe",
+        "store": offer and (offer.store.name or offer.store.shop_domain),
+        "can_pay": ready and plan.name not in ("off", "included"),
+        "test_mode": test,
         "currency": CURRENCY.upper(),
         "prices": {k: v / 100 for k, v in PRICES.items()},
         "subscription": sub
@@ -96,9 +113,14 @@ async def _payer(
             raise HTTPException(403, "Only owners and admins can manage billing")
         org = await s.get(Organization, ws.organization_id)
         user = await s.get(User, user_id)
-    if plan.name in ("off", "included") or not get_settings().stripe_configured:
+    if plan.name in ("off", "included"):
         raise HTTPException(409, "There is nothing to pay for this workspace")
     return ws, org, user
+
+
+def _need_stripe() -> None:
+    if not get_settings().stripe_configured:
+        raise HTTPException(409, "There is nothing to pay for this workspace")
 
 
 class CheckoutIn(BaseModel):
@@ -107,19 +129,35 @@ class CheckoutIn(BaseModel):
 
 @router.post("/checkout")
 async def checkout(
-    workspace_id: uuid.UUID, body: CheckoutIn, user_id: UserId, stripe: Gateway
+    workspace_id: uuid.UUID,
+    body: CheckoutIn,
+    user_id: UserId,
+    stripe: Gateway,
+    shopify: Shopify,
 ) -> dict[str, str]:
     ws, org, user = await _payer(user_id, workspace_id)
     if ws.archived_at is not None:
         raise HTTPException(409, "Restore this workspace first")
-    if await service.current(workspace_id):
+    current = await service.current(workspace_id)
+    if current and current["provider"] == "stripe":
         raise HTTPException(409, "This workspace already has a Pro plan")
+    through_shopify = current is not None or await shopify_billing.offer(workspace_id) is not None
+    if not through_shopify:
+        _need_stripe()
     try:
-        customer_id = await service.customer(stripe, org.id, org.name, user.email)
-        url = await service.checkout_url(stripe, ws, body.interval, customer_id)
+        if through_shopify:
+            old = await service.existing_customer(org.id)
+            if old and get_settings().stripe_configured:
+                await service.close_checkouts(stripe, ws.id, old)
+            url = await shopify_billing.checkout_url(shopify, ws, body.interval)
+        else:
+            customer_id = await service.customer(stripe, org.id, org.name, user.email)
+            url = await service.checkout_url(stripe, ws, body.interval, customer_id)
     except service.AlreadySubscribed as exc:
         raise HTTPException(409, "This workspace already has a Pro plan. Reload the page.") from exc
-    except StripeError as exc:
+    except shopify_billing.NotPossible as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except (StripeError, ShopifyError) as exc:
         raise HTTPException(502, str(exc)) from exc
     async with tenant_session(user_id) as s:
         await audit.record(
@@ -127,7 +165,10 @@ async def checkout(
             "billing.checkout_started",
             actor=user_id,
             workspace_id=workspace_id,
-            details={"interval": body.interval},
+            details={
+                "interval": body.interval,
+                "provider": "shopify" if through_shopify else "stripe",
+            },
         )
     return {"url": url}
 
@@ -142,16 +183,28 @@ async def portal(
     workspace_id: uuid.UUID, body: PortalIn, user_id: UserId, stripe: Gateway
 ) -> dict[str, str]:
     ws, org, _ = await _payer(user_id, workspace_id)
+    _need_stripe()
     sub = await service.current(workspace_id)
-    if sub is None:
+    if sub is None or sub["provider"] != "stripe":
         raise HTTPException(409, "This workspace has no Pro plan")
     try:
-        url = await service.portal_url(
-            stripe, ws.id, org.id, sub["stripe_subscription_id"], body.action
-        )
+        url = await service.portal_url(stripe, ws.id, org.id, sub["subscription_id"], body.action)
     except StripeError as exc:
         raise HTTPException(502, str(exc)) from exc
     return {"url": url}
+
+
+@router.post("/cancel")
+async def cancel(workspace_id: uuid.UUID, user_id: UserId, shopify: Shopify) -> dict[str, Any]:
+    await _payer(user_id, workspace_id)
+    sub = await service.current(workspace_id)
+    if sub is None or sub["provider"] != "shopify":
+        raise HTTPException(409, "This workspace has no plan paid through Shopify")
+    try:
+        await shopify_billing.cancel(shopify, sub["subscription_id"])
+    except ShopifyError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    return await _billing(user_id, workspace_id)
 
 
 class RefreshIn(BaseModel):
@@ -160,15 +213,23 @@ class RefreshIn(BaseModel):
 
 @router.post("/refresh")
 async def refresh(
-    workspace_id: uuid.UUID, body: RefreshIn, user_id: UserId, stripe: Gateway
+    workspace_id: uuid.UUID,
+    body: RefreshIn,
+    user_id: UserId,
+    stripe: Gateway,
+    shopify: Shopify,
 ) -> dict[str, Any]:
     await _payer(user_id, workspace_id)
     try:
+        await shopify_billing.refresh_workspace(shopify, workspace_id)
+        sub = await service.current(workspace_id)
         if body.checkout:
+            _need_stripe()
             await service.confirm_checkout(stripe, workspace_id, body.checkout)
-        elif sub := await service.current(workspace_id):
-            await service.refresh(stripe, sub["stripe_subscription_id"])
-    except StripeError as exc:
+        elif sub and sub["provider"] == "stripe":
+            _need_stripe()
+            await service.refresh(stripe, sub["subscription_id"])
+    except (StripeError, ShopifyError) as exc:
         raise HTTPException(502, str(exc)) from exc
     return await _billing(user_id, workspace_id)
 

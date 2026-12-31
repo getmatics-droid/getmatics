@@ -74,6 +74,10 @@ export interface Billing {
   referral: { link: string; credits_each: number; joined: number; paid: number } | null;
   can_manage: boolean;
   can_pay: boolean;
+  /** Where this workspace pays. Shopify: it connected a store before paying. */
+  provider: "stripe" | "shopify";
+  /** The store whose Shopify bill the plan goes on. */
+  store: string | null;
   test_mode: boolean;
   currency: string;
   prices: Record<BillingInterval, number>;
@@ -925,6 +929,8 @@ export const api = {
     request<Billing>(billingUrl(workspaceId, "/refresh"), { method: "POST", body: JSON.stringify({ checkout }) }),
   billingCheckout: (workspaceId: string, interval: BillingInterval) =>
     request<{ url: string }>(billingUrl(workspaceId, "/checkout"), { method: "POST", body: JSON.stringify({ interval }) }),
+  /** Only for plans paid through Shopify; Stripe has its own page. */
+  billingCancel: (workspaceId: string) => request<Billing>(billingUrl(workspaceId, "/cancel"), { method: "POST" }),
   billingPortal: (workspaceId: string, action: "manage" | "cancel" | "card" | BillingInterval) =>
     request<{ url: string }>(billingUrl(workspaceId, "/portal"), { method: "POST", body: JSON.stringify({ action }) }),
   fixes: (workspaceId: string, filter: FixFilter) => request<FixList>(fixesUrl(workspaceId, filter)),

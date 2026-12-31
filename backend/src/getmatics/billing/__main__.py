@@ -1,5 +1,10 @@
-"""One-time Stripe setup: python -m getmatics.billing setup
+"""python -m getmatics.billing setup      one-time Stripe setup
+python -m getmatics.billing list       every paying workspace, and where it pays
+python -m getmatics.billing end-shopify STORE
+    after refunding a store in the Shopify Partner Dashboard: cancel its plan and end Pro
+    today. STORE is its myshopify.com address.
 
+Setup:
 With STRIPE_SECRET_KEY set, creates in that Stripe account (test or live, whichever the
 key belongs to) what the app needs: the Pro product with its monthly and annual price, the
 customer portal and the webhook. Safe to run again: it updates what exists. Prices come
@@ -14,6 +19,11 @@ import asyncio
 import sys
 from typing import Any
 
+from sqlalchemy import select
+
+from getmatics.billing import plans
+from getmatics.billing import shopify as shopify_billing
+from getmatics.billing.models import subscriptions
 from getmatics.billing.stripe import (
     APP,
     CURRENCY,
@@ -23,7 +33,10 @@ from getmatics.billing.stripe import (
     StripeGateway,
 )
 from getmatics.config import get_settings
+from getmatics.db import system_session
+from getmatics.integrations.shopify.gateway import ShopifyError, ShopifyRest, normalize_shop
 from getmatics.logging_setup import configure_logging
+from getmatics.tenancy.models import Organization, User, Workspace
 
 PRODUCT = "getmatics_pro"
 # "Software as a service (SaaS) - business use". Stripe's Managed Payments, on by default
@@ -133,12 +146,56 @@ async def setup(stripe: StripeGateway, say=print) -> None:
     say(f"STRIPE_WEBHOOK_SECRET={hook['secret']}")
 
 
+async def paying(say=print) -> None:
+    c = subscriptions.c
+    async with system_session() as s:
+        rows = await s.execute(
+            select(Workspace.name, User.email, subscriptions)
+            .join(Workspace, Workspace.id == c.workspace_id)
+            .join(Organization, Organization.id == Workspace.organization_id)
+            .join(User, User.id == Organization.created_by)
+            .where(plans.counts(), c.status.in_((*plans.PAID_STATUSES, "unpaid")))
+            .order_by(c.provider, Workspace.name)
+        )
+        found = rows.mappings().all()
+    for r in found:
+        date = r["ends_at"] or r["period_end"]
+        say(
+            " | ".join(
+                [
+                    r["provider"].capitalize() + ("" if r["livemode"] else " (test)"),
+                    r["name"],
+                    r["email"],
+                    {"month": "monthly", "year": "yearly"}.get(r["billing_interval"], "?"),
+                    r["status"],
+                    f"{'ends' if r['ends_at'] else 'renews'} {date:%Y-%m-%d}" if date else "",
+                    r["shop_domain"] or "",
+                ]
+            )
+        )
+    say(f"{len(found)} paid plans.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m getmatics.billing")
-    parser.add_argument("command", choices=["setup"])
-    parser.parse_args()
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("setup")
+    commands.add_parser("list")
+    commands.add_parser("end-shopify").add_argument("store")
+    args = parser.parse_args()
     configure_logging()
     settings = get_settings()
+    if args.command == "list":
+        asyncio.run(paying())
+        return
+    if args.command == "end-shopify":
+        shop = normalize_shop(args.store) or sys.exit("Use the store's myshopify.com address.")
+        try:
+            n = asyncio.run(shopify_billing.end_now(ShopifyRest(settings), shop))
+        except ShopifyError as exc:
+            sys.exit(str(exc))
+        print(f"Ended {n} plan(s) of {shop}.")
+        return
     if not settings.stripe_secret_key.get_secret_value().strip():
         sys.exit("Set STRIPE_SECRET_KEY first.")
     print("Stripe " + ("LIVE mode (real payments)" if settings.stripe_livemode else "test mode"))

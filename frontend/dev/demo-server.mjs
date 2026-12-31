@@ -15,6 +15,7 @@
 //   DEMO=ready DEMO_SHOPIFY=1 DEMO_COSTS=1 ...           # ... with "Your costs" filled in
 //   (DEMO_COSTS=missing: most products have no cost per item in Shopify)
 //   DEMO=ready DEMO_PLAN=free node dev/demo-server.mjs   # ... on the Free plan, or DEMO_PLAN=pro
+//   DEMO_PAY=shopify with DEMO_PLAN: the workspace has a store, so Pro is paid through Shopify
 //   (DEMO_ROLE and DEMO=agency work with it: other workspaces then need Pro)
 //   open http://localhost:4000
 //
@@ -279,6 +280,8 @@ function billingOut(id) {
     referral: DEMO_PLAN && DEMO_ROLE === "owner" ? { link: "https://app.getmatics.com/r/k3Vq8LmZx2A", credits_each: 25, joined: 3, paid: 1 } : null,
     can_manage: admin,
     can_pay: Boolean(DEMO_PLAN),
+    provider: process.env.DEMO_PAY === "shopify" ? "shopify" : "stripe",
+    store: process.env.DEMO_PAY === "shopify" ? "Harbor Outfitters" : null,
     test_mode: Boolean(DEMO_PLAN) && !process.env.DEMO_LIVE,
     currency: "USD",
     prices: { month: 19.99, year: 179.88 },
@@ -1496,7 +1499,13 @@ async function api(req, res, url) {
   if (rest === "/billing/checkout") {
     // Stripe's own page is skipped: straight back as if the test card had been paid.
     bought[ws] = (await body(req)).interval;
+    delete cancelled[ws];
+    if (process.env.DEMO_PAY === "shopify") return json(res, { url: `/app/workspace/?id=${ws}&tab=settings&section=billing&billing=shopify&charge_id=1` });
     return json(res, { url: `/app/workspace/?id=${ws}&tab=settings&section=billing&checkout=cs_test_demo` });
+  }
+  if (rest === "/billing/cancel") {
+    cancelled[ws] = true;
+    return json(res, billingOut(ws));
   }
   if (rest === "/billing/portal") {
     const { action } = await body(req);

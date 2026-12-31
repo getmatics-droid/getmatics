@@ -30,6 +30,8 @@ from pydantic import BaseModel, Field
 from getmatics import audit
 from getmatics.auth import tokens
 from getmatics.auth.routes import current_user_id
+from getmatics.billing import service as billing
+from getmatics.billing import shopify as shopify_billing
 from getmatics.config import get_settings
 from getmatics.db import tenant_session
 from getmatics.integrations import crypto
@@ -356,6 +358,15 @@ async def disconnect(
     workspace_id: uuid.UUID, store_id: uuid.UUID, user_id: UserId, delete_data: bool = False
 ):
     async def fn(session):
+        store = await service.get_store(session, workspace_id, store_id)
+        plan = await billing.current(workspace_id)
+        if plan and plan["shop_domain"] == store.shop_domain and plan["ends_at"] is None:
+            # Without the connection the plan could not be cancelled any more.
+            raise HTTPException(
+                409,
+                "getmatics Pro is paid through this store. Cancel the plan under Settings > "
+                "Billing & Plan first, then disconnect.",
+            )
         store = await service.disconnect(session, workspace_id, store_id, delete_data)
         await audit.record(
             session,
@@ -377,10 +388,10 @@ webhook_router = APIRouter(prefix="/integrations/shopify", tags=["shopify"])
 
 
 @webhook_router.post("/webhooks")
-async def webhooks(request: Request):
-    """Uninstall and mandatory privacy compliance webhooks (customers/data_request,
-    customers/redact, shop/redact). Shopify signs the raw body with the app's client
-    secret; a missing or wrong signature gets 401, as Shopify requires."""
+async def webhooks(request: Request, gateway: Gateway):
+    """Uninstall, plans paid through Shopify, and mandatory privacy compliance webhooks
+    (customers/data_request, customers/redact, shop/redact). Shopify signs the raw body
+    with the app's client secret; a missing or wrong signature gets 401, as it requires."""
     import base64
     import hashlib
     import hmac as _hmac
@@ -416,5 +427,10 @@ async def webhooks(request: Request):
     except ValueError:
         payload = {}
     if domain:
-        await service.handle_webhook(topic, domain, payload if isinstance(payload, dict) else {})
+        payload = payload if isinstance(payload, dict) else {}
+        try:
+            await shopify_billing.handle_webhook(gateway, topic, domain, payload)
+        except ShopifyError as exc:  # Shopify sends the webhook again
+            raise HTTPException(503, "Could not read the plan, try again") from exc
+        await service.handle_webhook(topic, domain, payload)
     return {"ok": True}
