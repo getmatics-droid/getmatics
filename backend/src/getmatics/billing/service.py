@@ -136,11 +136,12 @@ async def _customer_id(s: AsyncSession, organization_id: uuid.UUID) -> str | Non
 
 
 async def customer(stripe: StripeGateway, organization_id: uuid.UUID, name: str, email: str) -> str:
-    """The organization's Stripe customer, created on first use."""
+    """The organization's Stripe customer, created on first use, and again if it was deleted
+    in Stripe (the Dashboard, or a data deletion request to Stripe's Managed Payments)."""
     async with system_session() as s:
         await _lock(s, f"billing-customer:{organization_id}")
         found = await _customer_id(s, organization_id)
-        if found:
+        if found and not (await stripe.get(f"customers/{found}")).get("deleted"):
             return found
         created = await stripe.post(
             "customers",
@@ -148,11 +149,17 @@ async def customer(stripe: StripeGateway, organization_id: uuid.UUID, name: str,
             email=email,
             metadata={**APP, "organization_id": organization_id},
         )
+        c = billing_customers.c
         await s.execute(
-            insert(billing_customers).values(
+            insert(billing_customers)
+            .values(
                 organization_id=organization_id,
                 livemode=get_settings().stripe_livemode,
                 stripe_customer_id=created["id"],
+            )
+            .on_conflict_do_update(
+                index_elements=[c.organization_id, c.livemode],
+                set_={"stripe_customer_id": created["id"]},
             )
         )
         return created["id"]
@@ -182,6 +189,9 @@ async def checkout_url(
         if (old.get("metadata") or {}).get("workspace_id") == ws:
             await stripe.post(f"checkout/sessions/{old['id']}/expire")
     meta = {**APP, "workspace_id": ws}
+    # Works with Stripe's Managed Payments on or off; the account's own setting decides.
+    # On, Stripe refuses parameters it controls: tax, payment methods, customer_update,
+    # invoice settings. https://docs.stripe.com/payments/managed-payments/update-checkout
     session = await stripe.post(
         "checkout/sessions",
         mode="subscription",

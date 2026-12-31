@@ -50,7 +50,36 @@ Nothing changes for anyone else while you do this.
 5. Run `docker compose -f deploy/prod/compose.yml up -d` again. Open Settings > Billing &
    Plan and pay with card 4242 4242 4242 4242, any future date and any CVC.
 
+A restricted key (`rk_...`) works too. It needs write access to Products, Prices, Customers,
+Checkout Sessions, Customer portal and Webhook Endpoints, and read access to Subscriptions.
+If one is missing, the app log says which (`stripe refused a request`).
+
 To stop, empty `BILLING_ACCESS` and restart: everyone has everything again.
+
+## Managed Payments
+
+Stripe can be the seller of record: it works out, collects and files sales tax and VAT in
+most countries, and handles disputes and payment support. Some accounts have this on by
+default. The switch is in the Stripe Dashboard under
+[Settings > Managed Payments](https://dashboard.stripe.com/settings/managed-payments). The
+code never sets it, so it works either way and changing it only affects new subscriptions.
+
+The setup gives the product the tax code Stripe requires (Software as a service, business
+use) unless you chose one in the Dashboard, and marks prices as excluding tax. If checkout
+fails with "the product tax code is missing", run the setup again.
+
+With it on:
+
+- Customers see "Sold through Link" at checkout, on receipts and as `LINK.COM*` on their
+  card statement. Link is Stripe's own service. They may see prices in their own currency.
+- They can also cancel or change the plan at link.com. The app follows through the webhook.
+- Stripe can refund a payment within 60 days, and by default approves eligible requests
+  without asking you. Support questions go to the support email in your Stripe settings:
+  answer within 48 hours, or Stripe may refund.
+- In countries Stripe doesn't cover, tax stays yours. See
+  [the list](https://docs.stripe.com/payments/managed-payments/tax-compliance).
+
+With it off, no tax is added and sales tax is yours to handle.
 
 ## Before charging customers
 
@@ -63,8 +92,8 @@ To stop, empty `BILLING_ACCESS` and restart: everyone has everything again.
       Claude and Shopify reviewers. Without it they lose ChatGPT and Claude access.
 - [ ] Your own email is in `BILLING_EXEMPT` too, if you don't want to pay for your workspaces.
 - [ ] Terms, privacy page and marketing site mention the plans, Stripe as payment
-      processor, the referral cookie, refunds, and that prices exclude tax if they do.
-      Stripe Tax is not switched on by this code.
+      processor, the referral cookie, refunds, and that prices exclude tax. With Managed
+      Payments, say that Stripe (Link) is the seller, and match its refund rules.
 - [ ] Customers know the date. `BILLING_STARTS_ON` can be set ahead of time.
 - [ ] `STRIPE_SECRET_KEY` is the live key, the setup was run again with it, and the new
       `STRIPE_WEBHOOK_SECRET` is in `.env`. Test subscriptions are ignored from then on.

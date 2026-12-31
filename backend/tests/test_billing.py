@@ -417,6 +417,8 @@ class FakeStripe:
         data = dict(parse_qsl(request.content.decode())) or dict(request.url.params)
         self.calls.append((request.method, path, data))
         if path in self.objects:
+            if request.method == "POST":
+                self.objects[path].update(data)
             return httpx.Response(200, json=self.objects[path])
         if request.method == "GET":
             if path.count("/") and path.split("/")[0] == "subscriptions":
@@ -491,7 +493,14 @@ async def test_pay_change_and_cancel(fake):
         sessions = [v for k, v in fake.objects.items() if k.startswith("checkout/")]
         assert [s["status"] for s in sessions] == ["expired", "open"]
         assert len(fake.sent("POST", "customers")) == 1
+        # A customer deleted in Stripe is replaced.
+        fake.objects[f"customers/{sent['customer']}"]["deleted"] = True
+        assert (await c.post(f"{url}/checkout", json={"interval": "year"})).status_code == 200
+        assert len(fake.sent("POST", "customers")) == 2
+        sent = fake.sent("POST", "checkout/sessions")[-1]
         customer = sent["customer"]
+        # Stripe's Managed Payments refuses these.
+        assert not [k for k in sent if k.startswith(("automatic_tax", "customer_update"))]
 
         # Paid. The person comes back before the webhook arrives.
         sub = fake.subscription(ws, interval="year", customer=customer)
@@ -600,4 +609,30 @@ async def test_setup_creates_what_the_app_needs_once(cfg, monkeypatch):
     await setup(StripeGateway(get_settings(), client), said.append)
     amounts = {d["lookup_key"]: d["unit_amount"] for d in fake.sent("POST", "prices")}
     assert amounts == {"getmatics_pro_monthly": "1999", "getmatics_pro_annual": "17988"}
+    assert {d["tax_behavior"] for d in fake.sent("POST", "prices")} == {"exclusive"}
+    assert fake.sent("POST", "products")[0]["tax_code"] == "txcd_10103001"
     assert said[-1] == "STRIPE_WEBHOOK_SECRET=whsec_new"
+
+
+async def test_setup_again_adds_what_managed_payments_needs(cfg):
+    fake = FakeStripe()
+    client = httpx.AsyncClient(transport=httpx.MockTransport(fake.handle))
+    product = fake.add("products", "getmatics_pro", tax_code=None)
+    for interval, key in stripe_module.LOOKUP_KEYS.items():
+        fake.add(
+            "prices",
+            f"price_{interval}",
+            lookup_key=key,
+            unit_amount=stripe_module.PRICES[interval],
+            currency="usd",
+            tax_behavior="unspecified",
+        )
+    await setup(StripeGateway(get_settings(), client), lambda _: None)
+    assert product["tax_code"] == "txcd_10103001"
+    assert fake.objects["prices/price_year"]["tax_behavior"] == "exclusive"
+    assert not fake.sent("POST", "prices")
+    # A code chosen in the Dashboard stays, and nothing is sent twice.
+    product["tax_code"] = "txcd_10000000"
+    await setup(StripeGateway(get_settings(), client), lambda _: None)
+    assert len(fake.sent("POST", "products/getmatics_pro")) == 1
+    assert len(fake.sent("POST", "prices/price_year")) == 1
