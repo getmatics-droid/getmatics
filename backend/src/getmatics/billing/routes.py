@@ -175,7 +175,7 @@ async def refresh(
 
 @referral_router.get("/r/{code}", include_in_schema=False)
 async def referral_link(code: str) -> RedirectResponse:
-    response = RedirectResponse("/auth/login", status_code=302)
+    response = RedirectResponse("/signup/", status_code=302)
     if get_settings().billing_active and credits.CODE_RE.match(code):
         response.set_cookie(
             REFERRAL_COOKIE,

@@ -216,7 +216,10 @@ export default function Docs() {
           Access tokens last one hour. Refresh tokens rotate on every use and expire after 60 days without use.
           Tokens are stored only as one-way hashes.
         </li>
-        <li>Sign-in to getmatics itself is handled by WorkOS; getmatics never sees your password.</li>
+        <li>
+          Sign-in to getmatics uses WorkOS, which checks and stores passwords. getmatics passes your password on over an
+          encrypted connection and never stores or logs it.
+        </li>
       </ul>
 
       <h2>Data handling and security</h2>

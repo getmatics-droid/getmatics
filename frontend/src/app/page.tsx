@@ -102,10 +102,10 @@ export default function Home() {
                 <p>Create an account or sign in. Setup takes about two minutes.</p>
               </div>
               <div className="stack" style={{ gap: 10 }}>
-                <a className="btn btn-primary btn-lg btn-block" href="/auth/login">
+                <a className="btn btn-primary btn-lg btn-block" href="/signup/">
                   Create account <IconArrowRight />
                 </a>
-                <a className="btn btn-secondary btn-lg btn-block" href="/auth/login">
+                <a className="btn btn-secondary btn-lg btn-block" href="/login/">
                   Sign in
                 </a>
               </div>

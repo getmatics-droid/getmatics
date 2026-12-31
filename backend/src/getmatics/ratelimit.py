@@ -32,6 +32,7 @@ APP_LIMITS = [
     Limit("/oauth/token", 60),
     Limit("/oauth/authorize", 30, methods=frozenset({"GET", "POST"})),
     Limit("/oauth/revoke", 30),
+    Limit("/auth/password/", 20),
 ]
 MCP_LIMITS = [
     Limit("/mcp", 120, by="token", methods=frozenset({"GET", "POST", "DELETE"})),
@@ -98,3 +99,31 @@ class RateLimitMiddleware:
                 await send({"type": "http.response.body", "body": body})
                 return
         await self.app(scope, receive, send)
+
+
+class Attempts:
+    """Counts tries per key (an email address, say) over a sliding window, for what the
+    per-IP limit cannot see: many addresses guessing one account. In memory, per instance."""
+
+    def __init__(self, seconds: float, clock: Callable[[], float] = time.monotonic) -> None:
+        self.seconds = seconds
+        self.clock = clock
+        self._tries: dict[str, list[float]] = {}
+
+    def count(self, key: str) -> int:
+        since = self.clock() - self.seconds
+        recent = [t for t in self._tries.get(key, ()) if t > since]
+        if recent:
+            self._tries[key] = recent
+        else:
+            self._tries.pop(key, None)
+        return len(recent)
+
+    def add(self, key: str) -> None:
+        if len(self._tries) >= 10_000:
+            for old in list(self._tries):
+                self.count(old)  # drops the keys with nothing recent
+        self._tries.setdefault(key, []).append(self.clock())
+
+    def clear(self, key: str) -> None:
+        self._tries.pop(key, None)

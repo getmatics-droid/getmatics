@@ -14,6 +14,8 @@ from sqlalchemy import text
 from getmatics import __version__
 from getmatics.app_service.api import router as api_router
 from getmatics.ask import router as ask_router
+from getmatics.auth.password import SignInLimits
+from getmatics.auth.password import router as password_router
 from getmatics.auth.routes import router as auth_router
 from getmatics.auth.workos import IdentityProvider, WorkOSAuthKit
 from getmatics.billing import routes as billing_routes
@@ -76,6 +78,7 @@ def create_app(
         redoc_url=None,
     )
     app.state.identity_provider = identity_provider or WorkOSAuthKit(settings)
+    app.state.sign_in_limits = SignInLimits()
     app.state.google_ads = google_ads or GoogleAdsRest(settings)
     app.state.shopify = shopify or ShopifyRest(settings)
     app.state.stripe = StripeGateway(settings)
@@ -150,6 +153,7 @@ def create_app(
         return challenge_response()
 
     app.include_router(auth_router)
+    app.include_router(password_router)
     app.include_router(api_router)
     app.include_router(google_ads_oauth_router)
     app.include_router(google_ads_api_router)
@@ -187,7 +191,7 @@ def create_app(
                 "<h1>getmatics</h1><p>The portal has not been built. "
                 "Run <code>npm run build</code> in <code>frontend/</code>, or set "
                 f"PORTAL_DIR (currently <code>{escape(str(portal))}</code>).</p>"
-                '<p><a href="/auth/login">Sign in</a> still works.</p>',
+                '<p><a href="/auth/google">Sign in with Google</a> still works.</p>',
                 status_code=503,
             )
 

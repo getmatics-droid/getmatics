@@ -186,6 +186,8 @@ async def test_authorize_asks_unsigned_user_to_sign_in_and_returns(portal):
     r = await portal.get("/oauth/authorize", params=params)
     assert r.status_code == 302 and r.headers["location"].startswith("/auth/login?next=")
     r = await portal.get(r.headers["location"])
+    assert r.headers["location"].startswith("/login/?next=%2Foauth%2Fauthorize")
+    r = await portal.get(r.headers["location"].replace("/login/", "/auth/google"))
     state = parse_qs(urlsplit(r.headers["location"]).query)["state"][0]
     portal.idp.codes["c1"] = IdentityProfile(
         workos_user_id=f"user_{uuid.uuid4().hex}", email="n@example.com"

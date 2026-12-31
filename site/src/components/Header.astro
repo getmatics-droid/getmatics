@@ -3,7 +3,7 @@
 // (scripts/site.ts opens and closes them; every link is also in the footer).
 import Icon from "./Icon.astro";
 import MenuItem from "./MenuItem.astro";
-import { APP, connect, product, resources, solutions } from "../data/nav";
+import { APP, SIGN_IN, connect, product, resources, solutions } from "../data/nav";
 
 const here = Astro.url.pathname;
 const on = (p: string) => here.startsWith(p);
@@ -74,9 +74,9 @@ const on = (p: string) => here.startsWith(p);
         </div></div>
       </div>
       <div class="menu__item"><a class={`menu__btn${on("/pricing") ? " is-here" : ""}`} href="/pricing/">Pricing</a></div>
-      <div class="menu__foot"><a class="btn btn--line" href={APP}>Sign in</a><a class="btn" href={APP}>Get started free</a></div>
+      <div class="menu__foot"><a class="btn btn--line" href={SIGN_IN}>Sign in</a><a class="btn" href={APP}>Get started free</a></div>
     </nav>
-    <div class="top__act"><a class="top__in" href={APP}>Sign in</a><a class="btn btn--sm" href={APP}>Get started free</a></div>
+    <div class="top__act"><a class="top__in" href={SIGN_IN}>Sign in</a><a class="btn btn--sm" href={APP}>Get started free</a></div>
     <button class="burger" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menu" data-burger><i></i><i></i></button>
   </div>
 </header>

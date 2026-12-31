@@ -1,7 +1,10 @@
-"""WorkOS AuthKit client for portal sign-in (hosted login page).
+"""WorkOS client for portal sign-in.
 
+Our own pages (/login/, /signup/ ...) collect the email and password; WorkOS stores and
+checks them, sends the verification and password reset emails, and runs Google sign-in.
 Uses the WorkOS User Management REST API directly:
-https://workos.com/docs/reference/user-management/authentication
+https://workos.com/docs/reference/authkit/authentication
+https://workos.com/docs/reference/authkit/authentication-errors
 """
 
 from __future__ import annotations
@@ -10,16 +13,47 @@ import base64
 import json
 from dataclasses import dataclass
 from typing import Protocol
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import httpx
 
 from getmatics.config import Settings
 from getmatics.tenancy.service import IdentityProfile
 
+GOOGLE = "GoogleOAuth"
+HOSTED = "authkit"  # WorkOS's own login page, for steps our pages do not have
+
 
 class AuthError(Exception):
-    pass
+    """WorkOS could not be reached or gave an answer we cannot use."""
+
+
+class AuthRefused(AuthError):
+    """WorkOS answered no, or asks for another step first. ``code`` says which."""
+
+    def __init__(self, status: int, data: dict):
+        # OAuth-style errors use "error", the others "code".
+        self.status = status
+        self.code = str(data.get("code") or data.get("error") or "")
+        self.reasons: list[dict] = [e for e in data.get("errors") or [] if isinstance(e, dict)]
+        self.data = data
+        # The body may echo request details (emails); keep only codes in the message.
+        super().__init__(f"WorkOS refused (HTTP {status}, {self.code or 'no code'})")
+
+    def has(self, code: str) -> bool:
+        return self.code == code or any(r.get("code") == code for r in self.reasons)
+
+
+@dataclass(frozen=True)
+class Client:
+    """The visitor's address and browser, passed on for WorkOS's own abuse checks."""
+
+    ip: str | None = None
+    user_agent: str | None = None
+
+    def fields(self) -> dict[str, str]:
+        pairs = {"ip_address": self.ip, "user_agent": self.user_agent}
+        return {k: v for k, v in pairs.items() if v}
 
 
 @dataclass(frozen=True)
@@ -29,11 +63,25 @@ class AuthResult:
 
 
 class IdentityProvider(Protocol):
-    def authorization_url(self, state: str) -> str: ...
+    def authorization_url(self, state: str, provider: str = GOOGLE) -> str: ...
 
     async def authenticate(self, code: str) -> AuthResult: ...
 
-    def logout_url(self, workos_session_id: str, return_to: str) -> str: ...
+    async def sign_in(self, email: str, password: str, client: Client) -> AuthResult: ...
+
+    async def sign_up(
+        self, email: str, password: str, first_name: str, last_name: str, client: Client
+    ) -> None: ...
+
+    async def verify_email(self, code: str, pending_token: str, client: Client) -> AuthResult: ...
+
+    async def resend_verification(self, verification_id: str) -> None: ...
+
+    async def send_password_reset(self, email: str) -> None: ...
+
+    async def reset_password(self, token: str, password: str) -> str: ...
+
+    async def end_session(self, workos_session_id: str) -> None: ...
 
 
 def _session_id_from_access_token(token: str | None) -> str | None:
@@ -58,38 +106,55 @@ class WorkOSAuthKit:
         self._redirect_uri = settings.auth_callback_url
         self._http = http
 
-    def authorization_url(self, state: str) -> str:
+    def authorization_url(self, state: str, provider: str = GOOGLE) -> str:
         query = urlencode(
             {
                 "client_id": self._client_id,
                 "redirect_uri": self._redirect_uri,
                 "response_type": "code",
-                "provider": "authkit",
+                "provider": provider,
                 "state": state,
             }
         )
         return f"{self._base}/user_management/authorize?{query}"
 
-    async def authenticate(self, code: str) -> AuthResult:
-        body = {
-            "client_id": self._client_id,
-            "client_secret": self._api_key,
-            "grant_type": "authorization_code",
-            "code": code,
-        }
-        url = f"{self._base}/user_management/authenticate"
+    async def _call(self, method: str, path: str, body: dict | None = None) -> dict:
+        """One API call. Raises AuthRefused for a 4xx answer and AuthError otherwise."""
+        url = f"{self._base}{path}"
+        kwargs: dict = {"headers": {"Authorization": f"Bearer {self._api_key}"}}
+        if body is not None:
+            kwargs["json"] = body
         try:
             if self._http is not None:
-                resp = await self._http.post(url, json=body)
+                resp = await self._http.request(method, url, **kwargs)
             else:
                 async with httpx.AsyncClient(timeout=15) as http:
-                    resp = await http.post(url, json=body)
+                    resp = await http.request(method, url, **kwargs)
         except httpx.HTTPError as exc:
             raise AuthError("Could not reach WorkOS") from exc
-        if resp.status_code != 200:
-            # The body may echo request details; log only the status.
-            raise AuthError(f"WorkOS rejected the sign-in (HTTP {resp.status_code})")
-        data = resp.json()
+        try:
+            data = resp.json()
+        except ValueError:
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        if 400 <= resp.status_code < 500:
+            raise AuthRefused(resp.status_code, data)
+        if resp.status_code >= 300:
+            raise AuthError(f"WorkOS failed (HTTP {resp.status_code})")
+        return data
+
+    async def _authenticate(self, grant_type: str, **fields: str) -> AuthResult:
+        data = await self._call(
+            "POST",
+            "/user_management/authenticate",
+            {
+                "client_id": self._client_id,
+                "client_secret": self._api_key,
+                "grant_type": grant_type,
+                **fields,
+            },
+        )
         user = data.get("user") or {}
         if not user.get("id") or not user.get("email"):
             raise AuthError("WorkOS response had no user")
@@ -104,9 +169,62 @@ class WorkOSAuthKit:
             workos_session_id=_session_id_from_access_token(data.get("access_token")),
         )
 
-    def logout_url(self, workos_session_id: str, return_to: str) -> str:
-        query = urlencode({"session_id": workos_session_id, "return_to": return_to})
-        return f"{self._base}/user_management/sessions/logout?{query}"
+    async def authenticate(self, code: str) -> AuthResult:
+        """Finish a sign-in that went through Google or WorkOS's own page."""
+        return await self._authenticate("authorization_code", code=code)
+
+    async def sign_in(self, email: str, password: str, client: Client) -> AuthResult:
+        return await self._authenticate(
+            "password", email=email, password=password, **client.fields()
+        )
+
+    async def sign_up(
+        self, email: str, password: str, first_name: str, last_name: str, client: Client
+    ) -> None:
+        names = {"first_name": first_name, "last_name": last_name}
+        await self._call(
+            "POST",
+            "/user_management/users",
+            {
+                "email": email,
+                "password": password,
+                **{k: v for k, v in names.items() if v},
+                **client.fields(),
+            },
+        )
+
+    async def verify_email(self, code: str, pending_token: str, client: Client) -> AuthResult:
+        return await self._authenticate(
+            "urn:workos:oauth:grant-type:email-verification:code",
+            code=code,
+            pending_authentication_token=pending_token,
+            **client.fields(),
+        )
+
+    async def resend_verification(self, verification_id: str) -> None:
+        path = f"/user_management/email_verification/{quote(verification_id, safe='')}"
+        user_id = (await self._call("GET", path)).get("user_id")
+        if not user_id:
+            raise AuthError("WorkOS email verification had no user")
+        await self._call("POST", f"/user_management/users/{user_id}/email_verification/send")
+
+    async def send_password_reset(self, email: str) -> None:
+        """WorkOS emails a link to the "Password reset URL" set in its dashboard."""
+        await self._call("POST", "/user_management/password_reset", {"email": email})
+
+    async def reset_password(self, token: str, password: str) -> str:
+        """Set the new password (WorkOS also ends its sessions). Returns the email."""
+        data = await self._call(
+            "POST",
+            "/user_management/password_reset/confirm",
+            {"token": token, "new_password": password},
+        )
+        return (data.get("user") or {}).get("email") or ""
+
+    async def end_session(self, workos_session_id: str) -> None:
+        await self._call(
+            "POST", "/user_management/sessions/revoke", {"session_id": workos_session_id}
+        )
 
     # --- invitation emails -----------------------------------------------------
     # https://workos.com/docs/reference/authkit/invitation/send

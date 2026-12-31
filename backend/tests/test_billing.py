@@ -319,7 +319,7 @@ async def test_referral_earns_credits_when_the_friend_pays(fake, monkeypatch):
         await sign_in(c, c.idp, f"user_{uuid.uuid4().hex}", "x@example.com")  # new: counts
         await c.get(path)
         r = await friend.get(path)
-        assert r.status_code == 302 and r.headers["location"] == "/auth/login"
+        assert r.status_code == 302 and r.headers["location"] == "/signup/"
         theirs = await seed_metrics(friend)  # signs up
         workos = f"user_{uuid.uuid4().hex}"
         assert "gm_ref" not in friend.cookies
