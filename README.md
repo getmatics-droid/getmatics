@@ -71,7 +71,7 @@ docker-compose.yml       local stack: Postgres, migrations, app, mcp
 
 ## Secrets
 
-This repository is public. **Never commit secrets.** Copy `.env.example` to `.env`
+**Never commit secrets.** Copy `.env.example` to `.env`
 (git-ignored) and fill in real values there. In production, store
 `DATABASE_URL`, `WORKOS_API_KEY`, `SESSION_SECRET`, `GOOGLE_OAUTH_CLIENT_SECRET` and
 `CREDENTIALS_ENCRYPTION_KEY` in Google Secret Manager and
@@ -320,6 +320,13 @@ cd backend
 TEST_DATABASE_URL=postgresql://getmatics:getmatics@localhost:5432/getmatics_test uv run pytest
 uv run ruff check . && uv run ruff format --check .
 ```
+
+`uv run pytest -n 2 --dist loadfile` is faster; it needs the databases
+`getmatics_test_gw0` and `getmatics_test_gw1`, with the same owner.
+
+Pull requests run only the checks for what they change (`paths` in each file of
+`.github/workflows/`). When a test starts to read files from another folder, add that
+folder there.
 
 ## Environments
 

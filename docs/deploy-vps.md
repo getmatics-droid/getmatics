@@ -44,7 +44,7 @@ ssh root@SERVER 'bash -s' < deploy/prod/harden.sh
 
 Then, keeping that session open, check `ssh deploy@SERVER` works in a new terminal.
 From now on log in only as `deploy`. The script is safe to run again
-(`curl -fsSL .../main/deploy/prod/harden.sh | sudo bash`): it only adds SSH keys,
+(on the server: `sudo bash ~/getmatics/deploy/prod/harden.sh`): it only adds SSH keys,
 never removes one.
 
 Locked out? Use the provider's browser console (Hostinger: VPS > Browser terminal),
@@ -59,7 +59,7 @@ PowerShell shows it) as a new line in `/home/deploy/.ssh/authorized_keys`.
 | Open ports | ufw allows only 22, 80, 443. In Docker only Caddy publishes ports (80/443); app, mcp, sync and Postgres are on a private Docker network with no published ports. Also enable the provider's own firewall (Hostinger: VPS > Security > Firewall) with the same three ports |
 | Updates | unattended-upgrades installs Ubuntu security updates daily and reboots at 04:00 when needed; containers come back by themselves (`restart: unless-stopped`). Update the app and base images with the Updates steps below, about monthly |
 | HTTPS | Caddy: Let's Encrypt certificates, renewed automatically, HTTP redirected to HTTPS, HSTS, nosniff, referrer policy |
-| Secrets | Only in `deploy/prod/.env` on the server (`chmod 600`, git-ignored, never committed: the repository is public). Keep a copy in a password manager |
+| Secrets | Only in `deploy/prod/.env` on the server (`chmod 600`, git-ignored, never committed). Keep a copy in a password manager |
 | Database | Postgres is reachable only from the Docker network. The app uses a non-superuser role that cannot bypass Row Level Security; the superuser password is only for maintenance |
 | App | Production refuses to start without its secrets, uses secure cookies, hides the API docs, rate-limits sign-in, OAuth and MCP (docs/security-checklist.md) |
 | Containers | The app runs as a non-root user inside its container |
@@ -73,9 +73,23 @@ Caddy gets the HTTPS certificates by itself once DNS points at the server.
 
 ## First deploy
 
+The repository is private, so the server reads it with its own read-only key. As the
+`deploy` user:
 ```bash
-# as the deploy user
-git clone -b main https://github.com/getmatics-droid/getmatics.git && cd getmatics
+ssh-keygen -t ed25519 -N "" -f ~/.ssh/github_getmatics
+cat >> ~/.ssh/config <<'EOF'
+Host github.com
+  IdentityFile ~/.ssh/github_getmatics
+  IdentitiesOnly yes
+EOF
+chmod 600 ~/.ssh/config
+cat ~/.ssh/github_getmatics.pub
+```
+Add the printed line on GitHub: repository > Settings > Deploy keys > Add deploy key,
+with "Allow write access" off. `ssh -T git@github.com` then greets the repository. Then:
+
+```bash
+git clone -b main git@github.com:getmatics-droid/getmatics.git && cd getmatics
 cp deploy/prod/env.example deploy/prod/.env && chmod 600 deploy/prod/.env
 # fill in every value (secrets: see the comments in the file)
 docker compose -f deploy/prod/compose.yml up -d --build
@@ -177,8 +191,8 @@ docker compose -f deploy/prod/compose.yml exec -T db \
   --single-transaction < deploy/prod/backups/getmatics-YYYYMMDD-HHMMSS.dump
 docker compose -f deploy/prod/compose.yml up -d
 ```
-CI runs the backup, the off-server copy, this restore and the failure alerts on every
-change (`deploy/prod/test-backup.sh`).
+CI runs the backup, the off-server copy, this restore and the failure alerts when
+the backup files or the database migrations change (`deploy/prod/test-backup.sh`).
 
 ## Logs and checks
 

@@ -1,0 +1,27 @@
+# The image runs `npm ci` and `npm run build`, so there is no separate build job.
+name: Website
+
+on:
+  pull_request:
+    paths: &paths
+      - site/**
+      - .github/workflows/site.yml
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+# A newer version stops the check of the older one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t getmatics-site:ci site

@@ -37,7 +37,7 @@ In [developers.facebook.com/apps](https://developers.facebook.com/apps):
 
 ## 2. Server keys
 
-Add to `deploy/prod/.env` on the server only (never commit them; the repo is public):
+Add to `deploy/prod/.env` on the server only (never commit them):
 
 ```
 META_APP_ID=...          # App settings > Basic > App ID
