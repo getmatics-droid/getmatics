@@ -64,14 +64,29 @@ export default function Privacy() {
           getmatics AI page are kept only in your browser, until you delete them or sign out there.
         </li>
         <li>
+          <b>Payments and plans</b>: when you buy a paid plan, you enter your payment details, name and billing address on
+          Stripe&apos;s pages. Card details go to Stripe and never reach our servers. We give Stripe your
+          email address and the names of your organization and
+          workspace. We store the plan&apos;s status, how often it is paid, its renewal or end date, and Stripe&apos;s
+          numbers for the customer and subscription. In our Stripe account we can see your name, email, billing address,
+          payments, and the type and last four digits of a card.
+        </li>
+        <li>
+          <b>Credits and referrals</b>: how many questions you asked in a week, and, if you signed up with someone&apos;s
+          referral link, whose link it was and whether you bought a plan. The person who shared the link
+          sees only how many people signed up and how many
+          bought a plan, not who.
+        </li>
+        <li>
           <b>Security records</b>: an audit log of connections, disconnections, AI access granted or revoked, and
           exports, and server logs (request path, time, IP address) used to keep the service running and secure.
         </li>
       </ul>
       <p>
-        We do not collect payment card data, government identifiers, health data or passwords (sign-in is handled by
+        We do not collect full card numbers, government identifiers, health data or passwords (sign-in is handled by
         our sign-in provider). We do not use tracking cookies or advertising trackers. The only cookies are the ones
-        that keep you signed in and protect sign-in flows.
+        that keep you signed in and protect sign-in flows, and, if you open someone&apos;s referral link, one that
+        remembers the link until you sign up, for up to 30 days.
       </p>
 
       <h2>How we use it</h2>
@@ -85,6 +100,7 @@ export default function Privacy() {
           To answer questions you ask inside getmatics with getmatics AI insights: see &quot;getmatics AI insights&quot;
           below.
         </li>
+        <li>To provide the plan you chose, take payments, give refunds and credit referrals.</li>
         <li>To keep the service secure, fix problems and contact you about your account.</li>
       </ul>
       <p>
@@ -174,6 +190,13 @@ export default function Privacy() {
           &quot;getmatics AI insights&quot;. Meta Ads, Google Analytics and Search Console data is never sent to Gemini.
         </li>
         <li>
+          Stripe, which takes payments for paid plans and, when it acts as the seller (&quot;Sold through
+          Link&quot;), also
+          handles tax, receipts, refunds and payment support. Stripe uses payment data under its own{" "}
+          <a href="https://stripe.com/privacy">privacy policy</a>. It never receives your advertising, store
+          or website data.
+        </li>
+        <li>
           AI assistants you connect yourself, such as ChatGPT (OpenAI) or Claude (Anthropic). Their use of the answers is covered by their
           own privacy policies.
         </li>
@@ -203,7 +226,11 @@ export default function Privacy() {
         </li>
         <li>AI connection tokens expire within 60 days of last use, and end at once when you disconnect them.</li>
         <li>Server logs: 30 days. Audit log: while your organization exists.</li>
-        <li>When you ask us to delete your account, we delete your data within 30 days.</li>
+        <li>
+          Plan details: while the workspace exists. Payment records and invoices in Stripe are kept for as long as tax and
+          accounting law requires, also after you delete your account.
+        </li>
+        <li>When you ask us to delete your account, we delete your data within 30 days, except those payment records.</li>
       </ul>
 
       <h2>Your choices</h2>

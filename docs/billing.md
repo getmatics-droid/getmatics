@@ -83,18 +83,15 @@ With it off, no tax is added and sales tax is yours to handle.
 
 ## Before charging customers
 
-- [ ] The Shopify review is finished, and Shopify has confirmed in writing that merchants
-      who come through its app may pay for getmatics with Stripe. Its App Store
-      requirement 1.2.1 says app charges must use Shopify's own billing. The plan here:
-      the Shopify app and connection are free on every plan, and a workspace with a store
-      has the same Free and Pro plans, paid with Stripe, as any other.
 - [ ] `BILLING_EXEMPT` has the sign-in emails of the sample accounts used by the ChatGPT,
       Claude and Shopify reviewers. Without it they lose ChatGPT and Claude access.
 - [ ] Your own email is in `BILLING_EXEMPT` too, if you don't want to pay for your workspaces.
-- [ ] Terms, privacy page and marketing site mention the plans, Stripe as payment
-      processor, the referral cookie, refunds, and that prices exclude tax. With Managed
-      Payments, say that Stripe (Link) is the seller, and match its refund rules.
-- [ ] Customers know the date. `BILLING_STARTS_ON` can be set ahead of time.
+- [ ] The Terms and Privacy Policy with the paid plans are deployed (`frontend/src/app/terms`
+      and `privacy`). They promise a full refund within 14 days of a yearly payment: refund
+      it in Stripe and cancel the subscription there.
+- [ ] People who already use getmatics were told by email that the Free plan's limits will
+      apply to them, and from when. The Terms promise this. `BILLING_STARTS_ON` can be set
+      ahead of time.
 - [ ] `STRIPE_SECRET_KEY` is the live key, the setup was run again with it, and the new
       `STRIPE_WEBHOOK_SECRET` is in `.env`. Test subscriptions are ignored from then on.
 - [ ] `BILLING_ACCESS=all`. It has no effect with a test key, so customers never see a
@@ -102,6 +99,8 @@ With it off, no tax is added and sales tax is yours to handle.
 
 ## Good to know
 
+- The Shopify app and connection are free on every plan. A workspace with a store has the
+  same plans as any other.
 - One Stripe customer per organization and one subscription, so one invoice, per
   workspace.
 - A failed payment keeps Pro while Stripe retries. When it gives up, the workspace is

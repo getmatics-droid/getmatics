@@ -262,7 +262,9 @@ export function BillingSection({ workspace, onPlan }: { workspace: Workspace; on
                 )}
               </div>
             </div>
-            <p className="xsmall muted">Paid securely with Stripe. Prices are without tax, which is added at checkout where it applies. Cancel any time: Pro keeps working until the end of the time you paid for.</p>
+            <p className="xsmall muted">
+              Paid securely with Stripe. Prices are without tax, which is added at checkout where it applies. Pro renews automatically until you cancel. Cancel any time: it keeps working until the end of the time you paid for. See the <a href="/terms/#refunds">refund terms</a>.
+            </p>
           </div>
         </section>
       )}
