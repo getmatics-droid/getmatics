@@ -11,7 +11,7 @@
 
 import Link from "next/link";
 import { ReactNode, useEffect, useState } from "react";
-import { AdPlatform, PLATFORM_LABEL, api, Change, StoreSales, StoreSalesCurrency, StoreTotals } from "@/lib/api";
+import { api, Change, StoreSales, StoreSalesCurrency, StoreTotals } from "@/lib/api";
 import { fmtDay, money, moneyAxis, num, pct } from "@/lib/format";
 import { handleError } from "@/lib/session";
 import { barWidth, ChartCard, countChange, Donut, Legend, LineChart, StatCard, useToggleSet } from "@/components/viz";
@@ -138,8 +138,8 @@ function Customers({ t }: { t: StoreTotals }) {
         {total ? (
           <Donut
             items={[
-              { key: "new", label: "New", value: t.new_customers, display: num(t.new_customers), color: REVENUE },
-              { key: "returning", label: "Returning", value: t.returning_customers, display: num(t.returning_customers), color: "var(--c-conv)" },
+              { key: "new", label: "New", value: t.new_customers, display: num(t.new_customers), color: "var(--c-growth)" },
+              { key: "returning", label: "Returning", value: t.returning_customers, display: num(t.returning_customers), color: "var(--c-rest)" },
             ]}
             center={pct(t.returning_order_share ?? 0, 0)}
             centerLabel="returning orders"
@@ -240,7 +240,7 @@ function Channels({ c, cur }: { c: string; cur: StoreSalesCurrency }) {
   );
 }
 
-export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreSalesCurrency; compareLabel: string; compact?: boolean }) {
+export function SalesCards({ cur, compareLabel }: { cur: StoreSalesCurrency; compareLabel: string }) {
   const t = cur.totals;
   const p = cur.previous;
   const b = cur.blended;
@@ -284,8 +284,9 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
       compareLabel={compareLabel}
       tip="Store net sales divided by ad spend. Counts every sale, whatever brought it."
     />,
-    compact ? null : <StatCard
+    <StatCard
       key="profit"
+      tone="profit"
       def={cardDef("money", "up")}
       currency={c}
       label="Estimated profit"
@@ -303,7 +304,7 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
       tip={cur.profit.basis ? `Net sales ${cur.profit.basis}.` : "Net sales minus product cost, ad spend and the costs you entered."}
     />,
   ];
-  // On the Overview, profit has its own card above.
+  cards.unshift(cards.pop());
   cards.push(
       <StatCard
         key="aov"
@@ -317,10 +318,10 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
         tip="(Gross sales − discounts) / orders."
       />,
   );
-  if (!compact) {
-    cards.push(
+  cards.push(
       <StatCard
         key="new"
+        tone="good"
       def={cardDef("count", "up")}
       currency={c}
         label="New customers"
@@ -343,6 +344,7 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
       />,
       <StatCard
         key="spend"
+        tone="spend"
       def={cardDef("money", "neutral")}
       currency={c}
         label="Ad spend"
@@ -352,8 +354,7 @@ export function SalesCards({ cur, compareLabel, compact = false }: { cur: StoreS
         color={SPEND}
         compareLabel={compareLabel}
       />,
-    );
-  }
+  );
   return <div className="stat-grid">{cards}</div>;
 }
 
@@ -400,7 +401,7 @@ export function SalesView({
     <>
       {head}
       <div className="stack">
-        <IntelligenceSummary workspaceId={workspaceId} page="sales" range={shown} />
+        <IntelligenceSummary workspaceId={workspaceId} page="sales" range={shown} hero />
         {data.warnings.map((w) => {
           const cut = w.search(/[,;] /);
           const title = cut < 0 ? w : w.slice(0, cut);
@@ -432,9 +433,6 @@ export function SalesView({
                     {(big) => (
                       <>
                         <div className="chart-head-value">
-                          <strong>{money(cur.totals.net_sales, c)}</strong>
-                          <span className="small muted">net sales</span>
-                          <span className="grow" />
                           <Legend
                             items={[
                               { key: "sales", label: "Net sales", color: REVENUE },
@@ -484,28 +482,5 @@ export function SalesView({
         </p>
       </div>
     </>
-  );
-}
-
-/** Compact store strip for Overview (only when a store is connected). */
-export function StoreStrip({ workspaceId, data, platform = "" }: { workspaceId: string; data: StoreSales | null; platform?: string }) {
-  if (!data || data.stores.length === 0 || data.currencies.length !== 1) return null;
-  const cur = data.currencies[0];
-  const compareLabel = `vs ${fmtDay(data.previous_period.start)} – ${fmtDay(data.previous_period.end)}`;
-  return (
-    <section className="stack" style={{ gap: 10 }}>
-      <div className="spread">
-        <h2 className="section-title" style={{ margin: 0 }}>
-          Store sales <span className="xsmall muted" style={{ fontWeight: 400 }}>· Shopify</span>
-        </h2>
-        <a className="btn btn-ghost btn-sm" href={workspaceHref(workspaceId, "sales")}>
-          Open Sales
-        </a>
-      </div>
-      <SalesCards cur={cur} compareLabel={compareLabel} compact />
-      <h2 className="section-title" style={{ margin: "10px 0 0" }}>
-        Advertising <span className="xsmall muted" style={{ fontWeight: 400 }}>· {platform ? PLATFORM_LABEL[platform as AdPlatform] : "Google Ads and Meta Ads"}</span>
-      </h2>
-    </section>
   );
 }

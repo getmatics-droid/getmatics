@@ -25,7 +25,7 @@ import {
   LogoMark,
 } from "./icons";
 import { Popover } from "./Popover";
-import { ADV_LEVELS, AdvLevel, GROUP_LABEL, ModuleGroup, MODULES, SettingsSection, settingsSections, Tab, visibleModules } from "@/lib/modules";
+import { AdvLevel, GROUP_LABEL, ModuleGroup, MODULES, SettingsSection, settingsSections, Tab, visibleModules } from "@/lib/modules";
 import { IconCart, IconGlobe, IconSpark } from "./icons";
 import { initials } from "./ui";
 import { clearChats } from "@/lib/chats";
@@ -59,7 +59,7 @@ export interface SubNav {
   section?: SettingsSection;
 }
 
-/** A nav item with pages of its own (Advertising, Settings). Starts collapsed, and opens on those pages. */
+/** A nav item with pages of its own (Settings; Advertising has tabs on its page). Starts collapsed, and opens on those pages. */
 function NavParent({ link, name, items, active, onPick }: { link: ReactNode; name: string; items: { id: string; label: string; href: string; current: boolean }[]; active: boolean; onPick?: () => void }) {
   const [open, setOpen] = useState(active);
   const id = useId();
@@ -92,21 +92,14 @@ function NavLinks({ me, workspace, tab, attention, onPick, collapsed, sub, badge
   const tabs = visibleTabs(workspace);
   const groups = (Object.keys(GROUP_LABEL) as ModuleGroup[]).filter((g) => tabs.some((t) => t.group === g));
   const pages = (t: Tab) =>
-    t === "campaigns"
-      ? ADV_LEVELS.filter((l) => !l.conditional || sub?.available.includes(l.id)).map((l) => ({
-          id: l.id,
-          label: l.label,
-          href: workspaceHref(workspace.id, t, l.id === "campaigns" ? "" : `&level=${l.id}`),
-          current: tab === t && (sub?.level ?? "campaigns") === l.id,
-        }))
-      : t === "settings"
-        ? settingsSections(me, workspace).map((x) => ({
+    t === "settings"
+      ? settingsSections(me, workspace).map((x) => ({
             id: x.id,
             label: x.label,
             href: workspaceHref(workspace.id, t, x.id === "workspace" ? "" : `&section=${x.id}`),
             current: tab === t && (sub?.section ?? "workspace") === x.id,
           }))
-        : null;
+      : null;
   return (
     <>
       {groups.map((g) => (
@@ -267,6 +260,7 @@ export function AppShell({
     return () => document.removeEventListener("keydown", onKey);
   }, [menu]);
 
+  const many = me.organizations.reduce((n, o) => n + o.workspaces.length, 0) > 1;
   // Collapsed: an icon rail. Remembered per browser; narrow laptop screens start collapsed.
   const [collapsed, setCollapsed] = useState(false);
   useEffect(() => {
@@ -292,7 +286,7 @@ export function AppShell({
           </button>
         </div>
         {collapsed ? (
-          workspace && (
+          workspace && many && (
             <button className="avatar rail-avatar" onClick={toggle} title={`${workspace.name}: open the sidebar to switch`} aria-label={`${workspace.name}. Expand sidebar to switch workspace`}>
               {initials(workspace.name)}
             </button>

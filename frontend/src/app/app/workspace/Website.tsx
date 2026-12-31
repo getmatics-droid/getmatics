@@ -14,6 +14,7 @@ import { ReactNode, useEffect, useState } from "react";
 import { api, Change, GaProperty, GscSite, WebsiteSummary } from "@/lib/api";
 import { countAxis, fmtDay, money, num, pct } from "@/lib/format";
 import { handleError } from "@/lib/session";
+import { OTHER, SERIES } from "@/lib/palette";
 import { barWidth, ChartCard, countChange, Donut, HBars, Legend, LineChart, StatCard, useToggleSet } from "@/components/viz";
 import { IconGlobe, IconInfo, IconSearch } from "@/components/icons";
 import { Range } from "@/components/RangePicker";
@@ -26,8 +27,8 @@ import { IntelligenceSummary } from "./Summary";
 const TRAFFIC = "var(--c-traffic)";
 const ENGAGED = "var(--c-growth)";
 const NEW = "var(--c-conv)";
-const SEARCH = "var(--c-revenue)";
-const CHANNEL_COLORS = ["var(--c-traffic)", "var(--c-growth)", "var(--c-conv)", "var(--c-revenue)", "var(--c-spend)", "var(--c-attention)", "var(--line-strong)"];
+const SEARCH = "var(--c-traffic)";
+const CHANNEL_COLORS = [...SERIES, OTHER];
 
 function cardDef(kind: "count" | "pct" | "money" | "position", direction: MetricDef["direction"], currency: string | null = null): MetricDef {
   const fmt = (v: unknown) =>
@@ -99,7 +100,7 @@ function Picker<T extends { name: string }>({ items, value, onChange, label }: {
   );
 }
 
-function GaCards({ p, compareLabel, compact = false }: { p: GaProperty; compareLabel: string; compact?: boolean }) {
+function GaCards({ p, compareLabel }: { p: GaProperty; compareLabel: string }) {
   const t = p.totals;
   const v = p.previous;
   const daily = p.daily ?? [];
@@ -148,8 +149,7 @@ function GaCards({ p, compareLabel, compact = false }: { p: GaProperty; compareL
       tip="Events marked as key events in Google Analytics (formerly 'conversions'). What they mean depends on the property's set-up."
     />,
   ];
-  if (!compact) {
-    cards.push(
+  cards.push(
       <StatCard
         key="views"
         def={cardDef("count", "up")}
@@ -190,8 +190,7 @@ function GaCards({ p, compareLabel, compact = false }: { p: GaProperty; compareL
         compareLabel={compareLabel}
         tip="Purchase revenue as Google Analytics records it, not verified sales."
       />,
-    );
-  }
+  );
   return <div className="stat-grid">{cards}</div>;
 }
 
@@ -217,9 +216,6 @@ function GaSection({ p, compareLabel, range }: { p: GaProperty; compareLabel: st
             {(big) => (
               <>
                 <div className="chart-head-value">
-                  <strong>{num(p.totals.sessions)}</strong>
-                  <span className="small muted">sessions</span>
-                  <span className="grow" />
                   <Legend
                     items={[
                       { key: "sessions", label: "Sessions", color: TRAFFIC },
@@ -524,7 +520,7 @@ export function WebsiteView({ workspaceId, range, head, canManage }: { workspace
     <>
       {head}
       <div className="stack">
-        <IntelligenceSummary workspaceId={workspaceId} page="website" range={range} />
+        <IntelligenceSummary workspaceId={workspaceId} page="website" range={range} hero />
         {data.warnings.map((w) => (
           <Note key={w} tone="neutral" icon={<IconInfo />} title={w.split(": ")[0]}>
             {w.includes(": ") ? w.slice(w.indexOf(": ") + 2).replace(/^./, (c) => c.toUpperCase()) : null}
@@ -576,16 +572,11 @@ export function WebsiteStrip({ workspaceId, range }: { workspaceId: string; rang
   }
   return (
     <section className="stack" style={{ gap: 10 }}>
-      <div className="spread">
-        <h2 className="section-title" style={{ margin: 0 }}>
-          Website and search{" "}
-          <span className="xsmall muted" style={{ fontWeight: 400 }}>
-            · {[p && "Google Analytics", s && "Search Console"].filter(Boolean).join(" and ")}
-          </span>
+      <div className="section-head">
+        <h2>
+          Website and search <span>{[p && "Google Analytics", s && "Search Console"].filter(Boolean).join(" and ")}</span>
         </h2>
-        <a className="btn btn-ghost btn-sm" href={workspaceHref(workspaceId, "website")}>
-          Open Website
-        </a>
+        <a href={workspaceHref(workspaceId, "website")}>Open Website</a>
       </div>
       <div className="stat-grid">{cards}</div>
     </section>

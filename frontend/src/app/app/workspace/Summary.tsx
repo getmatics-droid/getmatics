@@ -19,11 +19,12 @@ import { FormEvent, useEffect, useId, useRef, useState } from "react";
 import { AdPlatform, api, AskAnswer, Credits, Insights, PLATFORM_LABEL, SummaryPage } from "@/lib/api";
 import { fmtDay } from "@/lib/format";
 import { handleError } from "@/lib/session";
-import { IconArrowRight, IconClose, IconExternal, IconInfo, IconSend, IconSpark } from "@/components/icons";
+import { IconArrowRight, IconArrowUp, IconClose, IconExternal, IconInfo, IconPlus, IconSend, IconSpark } from "@/components/icons";
 import { Range, rangeLabel } from "@/components/RangePicker";
 import { workspaceHref } from "@/components/AppShell";
 import type { Tab } from "@/lib/modules";
 import { useInsights } from "./Insights";
+import { publishCredits } from "@/lib/credits";
 import { usePlan } from "@/lib/plan";
 
 const EXAMPLES: Record<SummaryPage, string[]> = {
@@ -41,7 +42,9 @@ export function IntelligenceSummary({
   account = "",
   platform = "",
   insights,
-  profitShown = false,
+  plain = false,
+  bodyOnly = false,
+  hero = false,
 }: {
   workspaceId: string;
   page: SummaryPage;
@@ -50,23 +53,31 @@ export function IntelligenceSummary({
   /** "" all ad platforms, or "google_ads" / "meta_ads". */
   platform?: string;
   insights?: Insights | null;
-  /** The page already shows profit right above: do not repeat it. */
-  profitShown?: boolean;
+  /** Words only: the page has its own question box and shows the figures in its cards. */
+  plain?: boolean;
+  /** The page already says the headline's figures. */
+  bodyOnly?: boolean;
+  /** The top of a page: the headline with the question box, without a card around it. */
+  hero?: boolean;
 }) {
   const own = useInsights(workspaceId, range, account, 0, insights !== undefined, platform);
   const data = insights !== undefined ? insights : own.data;
   // While another platform's figures load, never show the last ones under its name.
   const s = (data && (data.platform ?? "") === platform && data.summaries?.[page]) || null;
   // Only a problem figure is coloured: a healthy profit is not a warning because sales dipped.
-  const highlight = s?.highlight && !(profitShown && s.highlight.label === "Estimated profit") ? s.highlight : null;
+  // Said once: only advertising has figures here that its cards do not show.
+  const highlight = !plain && s?.highlight && (!hero || page === "advertising") ? s.highlight : null;
+  const rows = plain || (hero && page !== "advertising") ? [] : (s?.rows ?? []);
   const highlightTone = !highlight ? "neutral" : highlight.label === "Spend at issue" ? (highlight.tone ?? s?.tone) : /^[-−]/.test(highlight.value) ? "bad" : "neutral";
   // Offered only when the store and Google Analytics can answer it.
   const why = page !== "advertising" && data?.questions?.find((q) => q.id === "sales_change_reason" && q.answer);
   const [asking, setAsking] = useState(false);
+  const side = Boolean(s && (highlight || rows.length > 0));
+  const askBox = <AskPanel workspaceId={workspaceId} page={page} range={range} account={account} suggest={why ? why.question : undefined} autoFocus={false} hero />;
 
   if (insights === undefined && own.error && !own.loading && !s) return null; // the page shows its own errors
   return (
-    <section className={`card intel ${s ? `tone-${s.tone}` : ""}`} aria-labelledby={`intel-${page}`}>
+    <section className={`${hero ? "intel-hero" : "card"} intel ${s ? `tone-${s.tone}` : ""}`} aria-labelledby={`intel-${page}`}>
       <div className="intel-grid">
         <div className="intel-main">
           <div className="intel-head">
@@ -84,7 +95,7 @@ export function IntelligenceSummary({
             </div>
           ) : (
             <>
-              <p className="intel-headline">{s.headline}</p>
+              {!(bodyOnly && s.body) && <p className="intel-headline">{s.headline}</p>}
               {s.body && <p className="intel-body">{s.body}</p>}
               {s.notes.length > 0 && (
                 <p className="intel-note xsmall muted">
@@ -98,8 +109,10 @@ export function IntelligenceSummary({
               )}
             </>
           )}
+          {hero && side && askBox}
         </div>
-        {s && (highlight || s.rows.length > 0) && (
+        {hero && !side && askBox}
+        {s && (highlight || rows.length > 0) && (
           <div className="intel-side">
             {highlight && (
               <div className={`intel-highlight tone-${highlightTone}`}>
@@ -108,9 +121,9 @@ export function IntelligenceSummary({
                 <span className="intel-highlight-note">{highlight.note}</span>
               </div>
             )}
-            {s.rows.length > 0 && (
+            {rows.length > 0 && (
               <ul className="intel-rows">
-                {s.rows.map((r) => (
+                {rows.map((r) => (
                   <li key={r.label}>
                     <Link href={workspaceHref(workspaceId, r.tab as Tab, platform && r.tab === "campaigns" ? `&platform=${platform}` : "")}>
                       <span className="truncate">{r.label}</span>
@@ -123,7 +136,7 @@ export function IntelligenceSummary({
           </div>
         )}
       </div>
-      {asking ? (
+      {hero || plain ? null : asking ? (
         <AskPanel workspaceId={workspaceId} page={page} range={range} account={account} suggest={why ? why.question : undefined} onClose={() => setAsking(false)} />
       ) : (
         <button type="button" className="intel-ask" onClick={() => setAsking(true)}>
@@ -144,6 +157,7 @@ export function AskPanel({
   suggest,
   onClose,
   autoFocus = true,
+  hero = false,
 }: {
   workspaceId: string;
   page: SummaryPage | "insights";
@@ -153,9 +167,13 @@ export function AskPanel({
   suggest?: string;
   onClose?: () => void;
   autoFocus?: boolean;
+  /** The large box at the top of the Overview: examples stay behind the plus button. */
+  hero?: boolean;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
+  const area = useRef<HTMLTextAreaElement>(null);
+  const [ideas, setIdeas] = useState(!hero);
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<(AskAnswer & { question: string }) | null>(null);
@@ -176,6 +194,7 @@ export function AskPanel({
         if (!live) return;
         setAi(st.ai);
         setCredits(st.credits ?? null);
+        publishCredits(workspaceId, st.credits ?? null);
       })
       .catch(() => undefined);
     return () => {
@@ -198,6 +217,7 @@ export function AskPanel({
       });
       setAnswer({ ...a, question });
       setCredits(a.credits ?? null);
+      publishCredits(workspaceId, a.credits ?? null);
     } catch (err) {
       setError(handleError(err, "Could not answer the question."));
     } finally {
@@ -215,7 +235,39 @@ export function AskPanel({
   const examples = [...(suggest ? [suggest] : []), ...(page === "insights" ? EXAMPLES.advertising : EXAMPLES[page])];
 
   return (
-    <div className="ask-panel">
+    <div className={`ask-panel ${hero ? "ask-hero" : ""}`}>
+      {hero ? (
+        <form className="ask-hero-box" onSubmit={submit}>
+          <label className="sr-only" htmlFor={id}>
+            Ask getmatics AI a question about your business
+          </label>
+          <textarea
+            id={id}
+            ref={area}
+            rows={2}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void send(q);
+              }
+            }}
+            placeholder={left === 0 ? "You have used your credits for this week" : "Ask about your sales, ads or profit"}
+            maxLength={500}
+            disabled={busy || left === 0}
+          />
+          <div className="ask-hero-foot">
+            <button type="button" className="ask-hero-plus" aria-expanded={ideas} aria-label="Example questions" title="Example questions" disabled={left === 0} onClick={() => setIdeas((v) => !v)}>
+              <IconPlus size={20} />
+            </button>
+            <span className="small muted">getmatics AI insights</span>
+            <button className="ask-hero-send" disabled={busy || left === 0 || q.trim().length < 2} aria-label="Ask" title="Ask">
+              <IconArrowUp size={18} />
+            </button>
+          </div>
+        </form>
+      ) : (
       <form className="ask-panel-form" onSubmit={submit}>
         <label className="sr-only" htmlFor={id}>
           Your business question
@@ -238,7 +290,8 @@ export function AskPanel({
           </button>
         )}
       </form>
-      {credits && (
+      )}
+      {credits && (!hero || left === 0) && (
         <p className="xsmall muted ask-credits">
           {left === 0
             ? `You have used your credits. ${credits.weekly} new ones on ${fmtDay(credits.resets_on)}. `
@@ -246,7 +299,7 @@ export function AskPanel({
           <Link href={billing}>{left === 0 ? "Get more" : "Plans and credits"}</Link>
         </p>
       )}
-      {!answer && !busy && !error && left !== 0 && (
+      {ideas && !answer && !busy && !error && left !== 0 && (
         <div className="ask-examples">
           {examples.map((e) => (
             <button
@@ -268,7 +321,7 @@ export function AskPanel({
         {error && <p className="small bad-text">{error}</p>}
         {answer && !busy && <AnswerView a={answer} onAsk={(t) => { setQ(t); void send(t); }} />}
       </div>
-      {ai && (
+      {ai && (!hero || ideas || q || answer) && (
         <p className="xsmall muted ask-privacy">
           getmatics AI insights answers from your question and this workspace&apos;s figures for the period (never Meta Ads,
           Google Analytics or Search Console data).{" "}
@@ -277,7 +330,7 @@ export function AskPanel({
           </a>
         </p>
       )}
-      {plan.full && <div className="ask-deeper xsmall muted">
+      {plan.full && (!hero || answer) && <div className="ask-deeper xsmall muted">
         <span>For deeper questions, ask Claude or ChatGPT with the getmatics connection.</span>
         <span className="row" style={{ gap: 8 }}>
           <Link href={workspaceHref(workspaceId, "ai")}>Connect Claude</Link>

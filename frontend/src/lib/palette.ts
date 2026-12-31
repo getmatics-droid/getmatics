@@ -3,8 +3,8 @@
  * metrics, progress and insights; surfaces stay white / light grey.
  *
  * Metric colours are semantic and fixed: spend is always orange, conversions purple,
- * clicks (traffic) blue, conversion value green. "Revenue" teal is kept for verified
- * sales (Shopify) and is never used for Google-reported conversion value.
+ * clicks and visits (traffic) teal, conversion value green. "Revenue" blue is kept for
+ * verified sales (Shopify), never for conversion value the platforms report. Profit is navy.
  *
  * SERIES is the categorical order for entities (campaigns, devices, match types),
  * validated with the dataviz skill's validator (light and dark, CVD-safe adjacent

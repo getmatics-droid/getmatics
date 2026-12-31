@@ -318,6 +318,7 @@ export interface EnvelopeAccount {
   name: string | null;
   currency: string | null;
   time_zone: string | null;
+  platform?: AdPlatform;
 }
 
 export interface Envelope<R, T = unknown> {

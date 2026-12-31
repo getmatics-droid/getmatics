@@ -217,6 +217,11 @@ export function Logo() {
   );
 }
 
+export const IconArrowUp = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 19V5M6 11l6-6 6 6" />
+  </Svg>
+);
 export const IconArrowRight = (p: P) => (
   <Svg {...p}>
     <path d="M5 12h14M13 6l6 6-6 6" />
