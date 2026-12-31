@@ -117,12 +117,13 @@ services:
       migrate: { condition: service_completed_successfully }
 
   # Marketing site (site/): static HTML served by nginx, built from the repo.
-  # Now on SITE_PREVIEW_DOMAIN; moves to getmatics.com later (docs/marketing-site.md).
+  # On SITE_DOMAIN, next to a few pages of the app (docs/marketing-site.md).
   site:
     build:
       context: ../../site
       args:
-        SITE_INDEXABLE: ${SITE_INDEXABLE:-false}
+        # Search engines may list it.
+        SITE_INDEXABLE: "true"
     image: getmatics-site:latest
     restart: unless-stopped
     logging: *logging

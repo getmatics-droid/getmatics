@@ -6,10 +6,15 @@ in `deploy/prod/compose.yml`: Docker builds it with Node and serves the result w
 nginx, behind Caddy. Nothing needs Node on your own computer.
 
 ```
-new.getmatics.com ─► Caddy ─► site (nginx, static HTML)     now: preview, noindex
-getmatics.com     ─► Caddy ─► app  (home, /privacy/, /terms/, /support/)   unchanged
-app. / mcp.       ─► Caddy ─► app / mcp                                     unchanged
+getmatics.com     ─► Caddy ─► site (nginx, static HTML)
+                          └─► app  only /docs/, /support/, /privacy/, /terms/, their files,
+                                   domain checks (/.well-known/) and /api/
+new.getmatics.com ─► sends visitors to getmatics.com (it was the preview)
+app. / mcp.       ─► Caddy ─► app / mcp
 ```
+
+Old links to app pages on getmatics.com (`/app/`, `/login/`, `/signup/`, invite and
+password links) are sent on to app.getmatics.com. The rules are in `deploy/prod/Caddyfile`.
 
 ## What is set up for search engines and AI assistants
 
@@ -20,20 +25,7 @@ app. / mcp.       ─► Caddy ─► app / mcp                                 
 | `robots.txt` allowing all crawlers, named: GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot, Claude-SearchBot, Claude-User, PerplexityBot, Perplexity-User, Google-Extended | `public/robots.txt` |
 | Sitemap, made on every build (`/sitemap-index.xml`) | `astro.config.mjs` |
 | `llms.txt`: a short plain-text map of the site for AI assistants | `public/llms.txt` |
-| noindex while on the preview host: `<meta name="robots">` (`SITE_INDEXABLE=false`) and an `X-Robots-Tag` header from Caddy | `src/site.ts`, `deploy/prod/Caddyfile` |
-
-robots.txt does not block the preview on purpose: a crawler must be able to read a page
-to see its noindex.
-
-## First start (once)
-
-1. Hostinger DNS: add an A record `new` pointing at the server IP.
-2. On the server:
-   ```bash
-   cd ~/getmatics && git pull
-   docker compose -f deploy/prod/compose.yml up -d --build site caddy
-   ```
-3. Open https://new.getmatics.com (the certificate can take a minute).
+| Listing in search results: on in production (`SITE_INDEXABLE: "true"`), off (`noindex`) in any other build | `deploy/prod/compose.yml`, `src/site.ts` |
 
 ## Updating the site
 
@@ -46,38 +38,34 @@ docker compose -f deploy/prod/compose.yml up -d --build site
 
 Only the `site` container is rebuilt; the app keeps running.
 
-## Later: moving the site to getmatics.com (not done yet)
+## The move to getmatics.com
 
-Wait until Google OAuth verification, the Shopify app review and the ChatGPT directory
-listing are approved: they point at `getmatics.com`, `/docs/`, `/privacy/`, `/terms/`, `/support/`
-and the domain-check file. Those addresses keep working after the switch, because the
-app still answers them; only everything else on getmatics.com goes to the new site.
+Merging the change does nothing by itself. It happens on the server with:
 
-1. In `deploy/prod/Caddyfile`, replace the `{$SITE_DOMAIN}` block with:
-   ```caddy
-   {$SITE_DOMAIN} {
-   	import common
-   	# Still from the app: docs and legal pages, their files, domain checks, API.
-   	@app path /docs /docs/* /privacy /privacy/* /terms /terms/* /support /support/* /_next/* /favicon* /.well-known/* /api/* /healthz /readyz
-   	handle @app {
-   		reverse_proxy app:8080
-   	}
-   	# Everything else: the marketing site.
-   	handle {
-   		reverse_proxy site:80
-   	}
-   }
-   ```
-   and make the `{$SITE_PREVIEW_DOMAIN}` block a redirect:
-   `redir https://{$SITE_DOMAIN}{uri} permanent` (or delete it and its DNS record).
-2. In `deploy/prod/.env` set `SITE_INDEXABLE=true`.
-3. On the server: `git pull`, then
-   `docker compose -f deploy/prod/compose.yml up -d --build site caddy`.
-4. Check: https://getmatics.com (new site, no `noindex` in the page source),
-   https://getmatics.com/docs/, `/privacy/`, `/terms/`, `/support/` (app pages), and
-   https://getmatics.com/.well-known/openai-apps-challenge.
+```bash
+cd ~/getmatics && git pull
+docker compose -f deploy/prod/compose.yml up -d --build site
+docker compose -f deploy/prod/compose.yml up -d --force-recreate caddy
+```
+
+`--force-recreate` is needed after every change to the Caddyfile: Caddy keeps reading
+the old file otherwise. HTTPS drops for a few seconds while it restarts.
+
+Google, Shopify, Meta and the ChatGPT directory have `getmatics.com`, `/docs/`, `/support/`,
+`/privacy/`, `/terms/` and the domain-check file on record. The app still answers all of
+them except the home page, which is now the website's.
+
+Check afterwards:
+
+1. https://getmatics.com shows the website, and its page source has no `noindex`.
+2. https://getmatics.com/docs/, `/support/`, `/privacy/` and `/terms/` open.
+3. https://getmatics.com/.well-known/openai-apps-challenge shows the ChatGPT token.
+4. https://getmatics.com/login/ ends on app.getmatics.com and sign-in works.
 5. Submit `https://getmatics.com/sitemap-index.xml` in Google Search Console.
 
+**Going back:** revert the pull request on GitHub and run the same three commands. The
+redirects are temporary ones, so browsers do not hold on to them.
+
 The site's own pages must not use the paths kept by the app (`/docs/`, `/privacy/`, `/terms/`,
-`/support/`, `/_next/`, `/favicon...`). The site's icon is `/icon.svg` for that reason.
-Moving the legal pages into the site too is possible later, once nothing is under review.
+`/support/`, `/api/`, `/_next/`, `/favicon...`) or the ones sent to it (`/app/`, `/auth/`,
+`/login/`, `/signup/`, `/r/`...). The site's icon is `/icon.svg` for that reason.
