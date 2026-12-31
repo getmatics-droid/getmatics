@@ -67,9 +67,12 @@ export function AuthLayout({ title, lead, children, foot }: { title: string; lea
   );
 }
 
+/** The website's "Add to Claude or ChatGPT" button leads here (app/app/page.tsx). */
+const AI_CONNECTIONS = "/app/?to=ai";
+
 /** What someone was doing when they were asked to sign in, if the page can say it. */
 export function purpose(next: string | null): string | null {
-  if (next?.startsWith("/oauth/authorize")) return "to connect your AI assistant";
+  if (next?.startsWith("/oauth/authorize") || next === AI_CONNECTIONS) return "to connect your AI assistant";
   if (next?.startsWith("/app/invite/")) return "to accept your invitation";
   if (next?.startsWith("/app/shopify/")) return "to connect your Shopify store";
   return null;

@@ -2,6 +2,8 @@
 // The app sends people who are already signed in straight on to their dashboard.
 export const APP = "https://app.getmatics.com/signup/";
 export const SIGN_IN = "https://app.getmatics.com/login/";
+// AI connections in the app: after signing in, or at once for someone already signed in.
+export const AI_CONNECT = "https://app.getmatics.com/login/?next=%2Fapp%2F%3Fto%3Dai";
 export const ext = {
   docs: "https://getmatics.com/docs/",
   support: "https://getmatics.com/support/",
