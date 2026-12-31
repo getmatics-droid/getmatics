@@ -26,3 +26,11 @@ def test_logs_never_carry_secrets():
     assert "s3cr3t" not in out and "t0k" not in out and "a=1" in out
     access = logging.getLogger("uvicorn.access")
     assert any(isinstance(f, RedactFilter) for f in access.filters)
+
+
+def test_access_log_lines_keep_their_arguments():
+    """uvicorn's formatter unpacks them; dropping them broke the line instead."""
+    args = ("1.2.3.4:5", "GET", "/reset-password/?token=s3cr3t", "1.1", 200)
+    record = logging.LogRecord("uvicorn.access", 20, "", 0, '%s - "%s %s HTTP/%s" %d', args, None)
+    RedactFilter().filter(record)
+    assert len(record.args) == 5 and "s3cr3t" not in record.getMessage()

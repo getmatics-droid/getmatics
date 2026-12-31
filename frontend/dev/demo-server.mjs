@@ -1690,7 +1690,21 @@ createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   try {
     const signedOut = /(?:^|; )demo_signed_out=1/.test(req.headers.cookie ?? "");
-    if (url.pathname === "/auth/login") {
+    if (url.pathname === "/auth/login") return redirect(res, `/login/${url.search}`);
+    if (url.pathname === "/auth/continue") return redirect(res, "/app/");
+    // Our sign-in pages: any email and password work; "wrong" as the password or code fails.
+    if (url.pathname.startsWith("/auth/password/")) {
+      const step = url.pathname.split("/").pop();
+      if (req.method === "GET") return json(res, { email: "maya@northwind.example" });
+      const b = await body(req);
+      if (b.password === "wrong") return json(res, { detail: "Wrong email or password.", code: "wrong" }, 400);
+      if (b.code === "wrong") return json(res, { detail: "That code is not right. Check the newest email.", code: "code" }, 400);
+      if (step === "signup") return json(res, { verify: true });
+      if (step === "forgot" || step === "resend") return json(res, { sent: true });
+      res.setHeader("Set-Cookie", "demo_signed_out=; Path=/; Max-Age=0");
+      return json(res, { redirect: "/app/" });
+    }
+    if (url.pathname === "/auth/google") {
       res.setHeader("Set-Cookie", "demo_signed_out=; Path=/; Max-Age=0");
       return redirect(res, "/app/");
     }

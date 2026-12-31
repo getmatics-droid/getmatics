@@ -168,7 +168,7 @@ export default function Privacy() {
 
       <h2>Who we share it with</h2>
       <ul>
-        <li>Service providers that run getmatics for us: server hosting, where our database also runs (Hostinger), and sign-in (WorkOS).</li>
+        <li>Service providers that run getmatics for us: server hosting, where our database also runs (Hostinger), and sign-in (WorkOS, which stores your password and sends the sign-in emails).</li>
         <li>
           Google (Gemini API), as our data processor for questions you ask getmatics AI insights, as described in
           &quot;getmatics AI insights&quot;. Meta Ads, Google Analytics and Search Console data is never sent to Gemini.

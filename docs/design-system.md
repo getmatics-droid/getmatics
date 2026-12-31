@@ -64,6 +64,12 @@ Rules:
 - On the Free plan, `CreditsPill` ends the header (top right) with the question credits left.
 - Page headers are sticky. Long tables use `.table-wrap.scroll` (sticky header, own scroll area).
 
+## Sign-in pages
+
+`/login/`, `/signup/`, `/verify-email/`, `/forgot-password/` and `/reset-password/` share
+`components/Auth.tsx`: the form on the left, one sample Overview headline on the right
+(hidden under 900 px). One action per page; an error says what to do next.
+
 ## Keeping it calm (Dec 2026 refresh)
 
 - Say a figure once per page. If the profit panel shows profit, the summary leaves it out.

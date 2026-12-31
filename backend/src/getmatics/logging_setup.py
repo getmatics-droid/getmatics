@@ -26,6 +26,9 @@ class RedactFilter(logging.Filter):
     """Removes secret query values from a record's message, whoever logged it."""
 
     def filter(self, record: logging.LogRecord) -> bool:
+        # Clean the arguments first: uvicorn's access log formats them itself.
+        if isinstance(record.args, tuple):
+            record.args = tuple(redact(a) if isinstance(a, str) else a for a in record.args)
         message = record.getMessage()
         cleaned = redact(message)
         if cleaned != message:

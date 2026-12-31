@@ -81,6 +81,8 @@ expose them to Cloud Run as environment variables.
 
 In the WorkOS dashboard (Staging), Redirects: add `http://localhost:8000/auth/callback`
 as a redirect URI. Each deployed app service needs its own `<APP_BASE_URL>/auth/callback`.
+The sign-in pages are our own; see [docs/sign-in.md](docs/sign-in.md) for the other WorkOS
+settings and for testing without a WorkOS account.
 
 ## Google Ads setup
 

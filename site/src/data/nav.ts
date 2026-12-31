@@ -1,5 +1,7 @@
 // Header menus and footer links. Docs, support and the legal pages are served by the app.
-export const APP = "https://app.getmatics.com/";
+// The app sends people who are already signed in straight on to their dashboard.
+export const APP = "https://app.getmatics.com/signup/";
+export const SIGN_IN = "https://app.getmatics.com/login/";
 export const ext = {
   docs: "https://getmatics.com/docs/",
   support: "https://getmatics.com/support/",
