@@ -142,7 +142,7 @@ async def _set_sub(ws, status="active", livemode=False, **kw) -> str:
     async with system_session() as s:
         await s.execute(
             subscriptions.insert().values(
-                stripe_subscription_id=sub, workspace_id=ws, livemode=livemode, status=status, **kw
+                subscription_id=sub, workspace_id=ws, livemode=livemode, status=status, **kw
             )
         )
     return sub
@@ -206,7 +206,7 @@ async def test_free_limits_and_pro(cfg):
             async with system_session() as s:
                 await s.execute(
                     update(subscriptions)
-                    .where(subscriptions.c.stripe_subscription_id == sub)
+                    .where(subscriptions.c.subscription_id == sub)
                     .values(status=value)
                 )
             return (await c.get(base)).json()["plan"]["name"]

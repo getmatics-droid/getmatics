@@ -23,7 +23,8 @@ redirect_urls = [
 api_version = "2026-10"
 
   [[webhooks.subscriptions]]
-  topics = [ "app/uninstalled" ]
+  # app_subscriptions/update: Pro plans paid through Shopify (docs/billing.md).
+  topics = [ "app/uninstalled", "app_subscriptions/update" ]
   uri = "https://app.getmatics.com/integrations/shopify/webhooks"
 
   # Mandatory privacy (GDPR) webhooks, required for the App Store / public review.

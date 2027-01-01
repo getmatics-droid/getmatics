@@ -1,4 +1,5 @@
-"""Our copy of Stripe's subscriptions, and the Stripe pages people are sent to.
+"""Our copy of the subscriptions, and the Stripe pages people are sent to. Plans paid
+through Shopify are in billing/shopify.py.
 
 One Stripe customer per organization, one subscription per workspace. A subscription
 belongs to us when its metadata has app=getmatics and a workspace_id. Every change is
@@ -18,12 +19,12 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from getmatics import audit
-from getmatics.billing import credits
+from getmatics.billing import credits, plans
 from getmatics.billing.models import billing_customers, subscriptions
 from getmatics.billing.stripe import APP, StripeGateway
 from getmatics.config import get_settings
 from getmatics.db import system_session
-from getmatics.tenancy.models import Workspace
+from getmatics.tenancy.models import Organization, User, Workspace
 
 log = logging.getLogger(__name__)
 
@@ -32,7 +33,7 @@ log = logging.getLogger(__name__)
 ENDED = ("canceled", "incomplete", "incomplete_expired")
 
 
-async def _lock(s: AsyncSession, key: str) -> None:
+async def lock(s: AsyncSession, key: str) -> None:
     await s.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": key})
 
 
@@ -46,12 +47,16 @@ async def current(workspace_id: uuid.UUID) -> dict[str, Any] | None:
     async with system_session() as s:
         row = await s.execute(
             select(subscriptions)
-            .where(
-                c.workspace_id == workspace_id,
-                c.livemode.is_(get_settings().stripe_livemode),
-                c.status.not_in(ENDED),
+            .join(Workspace, Workspace.id == c.workspace_id)
+            .join(Organization, Organization.id == Workspace.organization_id)
+            .join(User, User.id == Organization.created_by)
+            .where(c.workspace_id == workspace_id, plans.counts(), c.status.not_in(ENDED))
+            # One that renews first: a replaced Shopify plan is kept until its end date.
+            .order_by(
+                (c.status == "active").desc(),
+                c.ends_at.is_(None).desc(),
+                c.period_end.desc().nulls_last(),
             )
-            .order_by((c.status == "active").desc(), c.period_end.desc().nulls_last())
             .limit(1)
         )
         found = row.mappings().first()
@@ -68,10 +73,62 @@ def _workspace_of(sub: dict[str, Any]) -> uuid.UUID | None:
         return None
 
 
+async def save(
+    s: AsyncSession,
+    subscription_id: str,
+    workspace_id: uuid.UUID,
+    *,
+    livemode: bool,
+    provider: str = "stripe",
+    shop_domain: str | None = None,
+    **values: Any,
+) -> None:
+    """Store status, billing_interval, period_end and ends_at if they changed. Stripe's
+    status names are used for Shopify too, see billing/shopify.py."""
+    c = subscriptions.c
+    before = (
+        (await s.execute(select(subscriptions).where(c.subscription_id == subscription_id)))
+        .mappings()
+        .first()
+    )
+    if before is not None and all(before[k] == v for k, v in values.items()):
+        return
+    await s.execute(
+        insert(subscriptions)
+        .values(
+            subscription_id=subscription_id,
+            workspace_id=workspace_id,
+            livemode=livemode,
+            provider=provider,
+            shop_domain=shop_domain,
+            **values,
+        )
+        .on_conflict_do_update(
+            index_elements=[c.subscription_id], set_={**values, "updated_at": func.now()}
+        )
+    )
+    ends_at = values["ends_at"]
+    await audit.record(
+        s,
+        "billing.subscription_changed",
+        actor=None,
+        workspace_id=workspace_id,
+        details={
+            "provider": provider,
+            "status": values["status"],
+            "interval": values["billing_interval"],
+            "ends_at": ends_at.isoformat() if ends_at else None,
+        },
+    )
+    # A Shopify test charge is no purchase. Stripe's test mode is a whole test setup.
+    if values["status"] == "active" and (livemode or provider == "stripe"):
+        await credits.reward(s, workspace_id)
+
+
 async def refresh(stripe: StripeGateway, subscription_id: str) -> uuid.UUID | None:
     """Copy one subscription from Stripe. Returns its workspace, None if it isn't ours."""
     async with system_session() as s:
-        await _lock(s, subscription_id)  # a slower, older read must not win
+        await lock(s, subscription_id)  # a slower, older read must not win
         sub = await stripe.get(f"subscriptions/{subscription_id}")
         workspace_id = _workspace_of(sub)
         if workspace_id is None:
@@ -84,45 +141,16 @@ async def refresh(stripe: StripeGateway, subscription_id: str) -> uuid.UUID | No
         ends_at = _time(sub.get("cancel_at"))
         if ends_at is None and sub.get("cancel_at_period_end"):
             ends_at = period_end
-        values = {
-            "status": sub["status"],
-            "billing_interval": ((item.get("price") or {}).get("recurring") or {}).get("interval"),
-            "period_end": period_end,
-            "ends_at": ends_at,
-        }
-        c = subscriptions.c
-        before = (
-            (await s.execute(select(subscriptions).where(c.stripe_subscription_id == sub["id"])))
-            .mappings()
-            .first()
+        await save(
+            s,
+            sub["id"],
+            workspace_id,
+            livemode=sub["livemode"],
+            status=sub["status"],
+            billing_interval=((item.get("price") or {}).get("recurring") or {}).get("interval"),
+            period_end=period_end,
+            ends_at=ends_at,
         )
-        if before is None or any(before[k] != v for k, v in values.items()):
-            await s.execute(
-                insert(subscriptions)
-                .values(
-                    stripe_subscription_id=sub["id"],
-                    workspace_id=workspace_id,
-                    livemode=sub["livemode"],
-                    **values,
-                )
-                .on_conflict_do_update(
-                    index_elements=[c.stripe_subscription_id],
-                    set_={**values, "updated_at": func.now()},
-                )
-            )
-            await audit.record(
-                s,
-                "billing.subscription_changed",
-                actor=None,
-                workspace_id=workspace_id,
-                details={
-                    "status": values["status"],
-                    "interval": values["billing_interval"],
-                    "ends_at": ends_at.isoformat() if ends_at else None,
-                },
-            )
-            if values["status"] == "active":
-                await credits.reward(s, workspace_id)
     return workspace_id
 
 
@@ -139,7 +167,7 @@ async def customer(stripe: StripeGateway, organization_id: uuid.UUID, name: str,
     """The organization's Stripe customer, created on first use, and again if it was deleted
     in Stripe (the Dashboard, or a data deletion request to Stripe's Managed Payments)."""
     async with system_session() as s:
-        await _lock(s, f"billing-customer:{organization_id}")
+        await lock(s, f"billing-customer:{organization_id}")
         found = await _customer_id(s, organization_id)
         if found and not (await stripe.get(f"customers/{found}")).get("deleted"):
             return found
@@ -165,7 +193,7 @@ async def customer(stripe: StripeGateway, organization_id: uuid.UUID, name: str,
         return created["id"]
 
 
-def _billing_page(workspace_id: uuid.UUID, extra: str = "") -> str:
+def billing_page(workspace_id: uuid.UUID, extra: str = "") -> str:
     base = get_settings().app_base_url.rstrip("/")
     return f"{base}/app/workspace/?id={workspace_id}&tab=settings&section=billing{extra}"
 
@@ -174,20 +202,30 @@ class AlreadySubscribed(Exception):
     pass
 
 
+async def close_checkouts(stripe: StripeGateway, workspace_id: uuid.UUID, customer_id: str) -> None:
+    """Before offering a way to pay: finds a payment the app missed, and closes payment
+    pages that are still open, so a workspace is never paid for twice."""
+    # A payment may have gone through a moment ago in another tab, before its webhook.
+    for sub in await stripe.get_all("subscriptions", customer=customer_id):
+        if _workspace_of(sub) == workspace_id and sub["status"] not in ENDED:
+            await refresh(stripe, sub["id"])
+            raise AlreadySubscribed
+    for old in await stripe.get_all("checkout/sessions", customer=customer_id, status="open"):
+        if (old.get("metadata") or {}).get("workspace_id") == str(workspace_id):
+            await stripe.post(f"checkout/sessions/{old['id']}/expire")
+
+
+async def existing_customer(organization_id: uuid.UUID) -> str | None:
+    async with system_session() as s:
+        return await _customer_id(s, organization_id)
+
+
 async def checkout_url(
     stripe: StripeGateway, workspace: Workspace, interval: str, customer_id: str
 ) -> str:
     """A Stripe Checkout page for one workspace's Pro plan."""
     ws = str(workspace.id)
-    # A payment may have gone through a moment ago in another tab, before its webhook.
-    for sub in await stripe.get_all("subscriptions", customer=customer_id):
-        if _workspace_of(sub) == workspace.id and sub["status"] not in ENDED:
-            await refresh(stripe, sub["id"])
-            raise AlreadySubscribed
-    # Only one checkout page at a time can be paid for a workspace.
-    for old in await stripe.get_all("checkout/sessions", customer=customer_id, status="open"):
-        if (old.get("metadata") or {}).get("workspace_id") == ws:
-            await stripe.post(f"checkout/sessions/{old['id']}/expire")
+    await close_checkouts(stripe, workspace.id, customer_id)
     meta = {**APP, "workspace_id": ws}
     # Works with Stripe's Managed Payments on or off; the account's own setting decides.
     # On, Stripe refuses parameters it controls: tax, payment methods, customer_update,
@@ -204,8 +242,8 @@ async def checkout_url(
             # Shown on invoices and in Stripe's pages, so agencies can tell clients apart.
             "description": f"getmatics Pro: {workspace.name}"[:500],
         },
-        success_url=_billing_page(workspace.id, "&checkout={CHECKOUT_SESSION_ID}"),
-        cancel_url=_billing_page(workspace.id),
+        success_url=billing_page(workspace.id, "&checkout={CHECKOUT_SESSION_ID}"),
+        cancel_url=billing_page(workspace.id),
     )
     return session["url"]
 
@@ -229,7 +267,7 @@ async def portal_url(
     """A Stripe page to cancel, change how often to pay, or manage cards and invoices."""
     async with system_session() as s:
         customer_id = await _customer_id(s, organization_id)
-    back = _billing_page(workspace_id, "&billing=updated")
+    back = billing_page(workspace_id, "&billing=updated")
     flow: dict[str, Any] | None = None
     if action == "cancel":
         flow = {

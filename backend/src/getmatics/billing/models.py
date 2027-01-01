@@ -1,4 +1,4 @@
-"""Billing tables (system sessions only, see migration 0021)."""
+"""Billing tables (system sessions only, see migrations 0021 and 0022)."""
 
 from sqlalchemy import Boolean, Column, DateTime, ForeignKey, String, Table, Text, Uuid, func
 
@@ -16,9 +16,12 @@ billing_customers = Table(
 subscriptions = Table(
     "subscriptions",
     Base.metadata,
-    Column("stripe_subscription_id", Text, primary_key=True),
+    # Stripe's "sub_..." or Shopify's "gid://shopify/AppSubscription/...".
+    Column("subscription_id", Text, primary_key=True),
+    Column("provider", String(16), nullable=False, server_default="stripe"),  # or shopify
+    Column("shop_domain", Text),  # Shopify only: the store that is charged
     Column("workspace_id", Uuid, ForeignKey("workspaces.id"), nullable=False),
-    Column("livemode", Boolean, nullable=False),
+    Column("livemode", Boolean, nullable=False),  # False: a test payment
     Column("status", String(32), nullable=False),
     Column("billing_interval", String(8)),  # month | year
     Column("period_end", DateTime(timezone=True)),

@@ -63,11 +63,16 @@ export default function Terms() {
       <h2>Payment and renewal</h2>
       <ul>
         <li>
-          <b>Pro renews automatically</b> every month or every year, whichever you chose, and your payment method is
+          <b>Pro renews automatically</b> every month (every 30 days through Shopify) or every year, whichever you chose, and your payment method is
           charged the price of the plan each time, until you cancel.
         </li>
         <li>
-          Payments are handled by Stripe on its own pages. Stripe may act as the seller of your plan. Your checkout,
+          If the workspace had a Shopify store connected before you bought Pro, you approve the plan in Shopify and it is
+          charged on that store&apos;s Shopify bill, under Shopify&apos;s terms. Connecting a store is free and never
+          starts a charge by itself. Removing the getmatics app from the store ends the plan&apos;s renewal.
+        </li>
+        <li>
+          All other payments are handled by Stripe on its own pages. Stripe may act as the seller of your plan. Your checkout,
           receipts and card statement then say &quot;Sold through Link&quot; (Link is Stripe&apos;s service), and{" "}
           <a href="https://link.com/terms">Link&apos;s terms</a> apply to the payment as well as these terms. We provide
           getmatics to you in either case.
@@ -78,7 +83,7 @@ export default function Terms() {
         </li>
         <li>
           Changing from monthly to yearly takes effect right away, and what is left of the month you paid
-          for is taken off the price. Changing from
+          for is taken off the price or credited on your Shopify bill. Changing from
           yearly to monthly takes effect when the paid year ends.
         </li>
         <li>

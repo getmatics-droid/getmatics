@@ -69,7 +69,9 @@ export default function Privacy() {
           email address and the names of your organization and
           workspace. We store the plan&apos;s status, how often it is paid, its renewal or end date, and Stripe&apos;s
           numbers for the customer and subscription. In our Stripe account we can see your name, email, billing address,
-          payments, and the type and last four digits of a card.
+          payments, and the type and last four digits of a card. If the plan is on a store&apos;s Shopify bill, you approve it
+          in Shopify and Stripe gets nothing: we store the same plan details with Shopify&apos;s number for the
+          subscription and the store&apos;s address, and see the store and its charges in our Shopify Partner account.
         </li>
         <li>
           <b>Credits and referrals</b>: how many questions you asked in a week, and, if you signed up with someone&apos;s
@@ -197,6 +199,10 @@ export default function Privacy() {
           or website data.
         </li>
         <li>
+          Shopify, which charges paid plans of workspaces with a Shopify store on the store&apos;s Shopify bill, under its
+          own <a href="https://www.shopify.com/legal/privacy">privacy policy</a>. We give it the plan and its price.
+        </li>
+        <li>
           AI assistants you connect yourself, such as ChatGPT (OpenAI) or Claude (Anthropic). Their use of the answers is covered by their
           own privacy policies.
         </li>
@@ -227,7 +233,7 @@ export default function Privacy() {
         <li>AI connection tokens expire within 60 days of last use, and end at once when you disconnect them.</li>
         <li>Server logs: 30 days. Audit log: while your organization exists.</li>
         <li>
-          Plan details: while the workspace exists. Payment records and invoices in Stripe are kept for as long as tax and
+          Plan details: while the workspace exists. Payment records and invoices in Stripe and Shopify are kept for as long as tax and
           accounting law requires, also after you delete your account.
         </li>
         <li>When you ask us to delete your account, we delete your data within 30 days, except those payment records.</li>

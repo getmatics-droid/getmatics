@@ -27,6 +27,7 @@ import logging
 import time
 
 from getmatics import demo_data
+from getmatics.billing import shopify as shopify_billing
 from getmatics.config import get_settings
 from getmatics.db import get_engine
 from getmatics.integrations import health
@@ -70,6 +71,7 @@ async def _run(max_minutes: float) -> None:
     await _check_logins()
     await planner.plan_due()
     await shopify_sync.run_all(ShopifyRest(get_settings()))
+    await shopify_billing.refresh_due(ShopifyRest(get_settings()))
     await _web_steps(GoogleWebRest(get_settings()), max_minutes * 60 / 5)
     await Worker(GoogleAdsRest(get_settings()), MetaAdsRest(get_settings())).run(
         max_seconds=max_minutes * 60
@@ -93,6 +95,7 @@ async def _loop(poll_seconds: float) -> None:
             await planner.plan_due()
             # Shopify first: each store takes one short step (start or check an export).
             await shopify_sync.run_all(shopify)
+            await shopify_billing.refresh_due(shopify)
             # Google Analytics and Search Console: one step per source.
             await web_sync.run_all(web)
             await worker.run(max_seconds=600)

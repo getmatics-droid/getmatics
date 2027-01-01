@@ -188,6 +188,10 @@ class ShopifyGateway(Protocol):
 
     async def download(self, url: str) -> list[dict[str, Any]]: ...
 
+    async def graphql(
+        self, shop: str, token: str, query: str, variables: dict[str, Any] | None = None
+    ) -> dict[str, Any]: ...
+
 
 SHOP_QUERY = """
 { shop { name currencyCode ianaTimezone }

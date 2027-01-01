@@ -1,8 +1,8 @@
 # Shopify app configuration
 
 `shopify.app.toml` holds the production settings of the getmatics Shopify app: app
-URL, redirect URL, scopes, and the webhooks (`app/uninstalled` plus the three
-mandatory privacy topics), all on `https://app.getmatics.com`. The app itself runs in
+URL, redirect URL, scopes, and the webhooks (`app/uninstalled`,
+`app_subscriptions/update` and the three mandatory privacy topics), all on `https://app.getmatics.com`. The app itself runs in
 the backend; this folder only pushes its configuration to Shopify.
 
 On your computer (Windows PowerShell, Node.js 20+ installed):

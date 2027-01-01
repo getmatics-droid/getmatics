@@ -1,4 +1,4 @@
-# Paid plans (Stripe)
+# Paid plans (Stripe and Shopify)
 
 | | Free | Pro |
 | --- | --- | --- |
@@ -17,10 +17,42 @@ nothing shown, synced or answered). Referral: the referrer gets 25 credits once,
 somebody who signed up with their link first pays. Earned credits do not expire.
 
 Rules: `backend/src/getmatics/billing/plans.py` (decided on every request, nothing about
-plans is stored) and `credits.py`. Prices: `billing/stripe.py`. Cards, invoices and
+plans is stored) and `credits.py`. Prices: `billing/stripe.py`. Plans through Shopify:
+`billing/shopify.py`. Cards, invoices and
 cancelling are on Stripe's own pages; card details never reach getmatics.
 
-## Try it in test mode
+## Who pays where
+
+Shopify's App Store [requirement 1.2](https://shopify.dev/docs/apps/launch/shopify-app-store/app-store-requirements)
+asks that store owners pay through Shopify. Each workspace pays in one place:
+
+| | Pays through |
+| --- | --- |
+| No Shopify store | Stripe |
+| Already paying through Stripe, then connects a store | Stripe, nothing changes |
+| Connected a store first, then upgrades | Shopify, same price, on the store's Shopify bill |
+
+Connecting a store never asks for money; a charge exists only after someone presses **Get
+Pro**. Stores with their own app in `SHOPIFY_STORE_APPS` count as "no store" here.
+
+## Turn on Shopify billing
+
+Until `SHOPIFY_BILLING=true`, workspaces with a store have everything for free.
+
+1. **Pricing method.** [Partner Dashboard](https://partners.shopify.com) > App distribution >
+   getmatics > Distribution > Manage listing > Edit (English) > Pricing content > Manage >
+   Settings: it must say **Manual pricing**. With "Shopify App Pricing", Shopify refuses the
+   app's charges ("Managed Pricing Apps cannot use the Billing API" in the log).
+2. **Plans in the listing**, same place: Free ($0) and Pro ($19.99 every 30 days, $179.88 a
+   year). They are only shown; the amounts charged come from the code.
+3. **Webhook.** Run `npx shopify app deploy` in `shopify-app/` so Shopify reports changes to
+   plans. Without it they are noticed within a day.
+4. **Try it.** Put your sign-in email in `SHOPIFY_BILLING_TEST` (and in `BILLING_ACCESS`
+   unless that is `all`; not in `BILLING_EXEMPT`), restart, and upgrade a workspace with your
+   development store. Its charges are always test charges.
+5. **Everyone:** `SHOPIFY_BILLING=true`, restart.
+
+## Try Stripe in test mode
 
 Nothing changes for anyone else while you do this.
 
@@ -94,13 +126,21 @@ With it off, no tax is added and sales tax is yours to handle.
       ahead of time.
 - [ ] `STRIPE_SECRET_KEY` is the live key, the setup was run again with it, and the new
       `STRIPE_WEBHOOK_SECRET` is in `.env`. Test subscriptions are ignored from then on.
+- [ ] Shopify billing is on (above), or you accept that store owners pay nothing yet.
 - [ ] `BILLING_ACCESS=all`. It has no effect with a test key, so customers never see a
       test checkout.
 
 ## Good to know
 
-- The Shopify app and connection are free on every plan. A workspace with a store has the
-  same plans as any other.
+- Everyone who pays, and where: `docker compose -f deploy/prod/compose.yml exec app python -m
+  getmatics.billing list`.
+- Shopify plans are cancelled in getmatics, or by removing the app from the store. The time
+  already paid for stays Pro. Buying again before it ends starts with a free period of the
+  same length, so nobody pays twice; Shopify's page calls that a trial.
+- Refund a Shopify payment in the Partner Dashboard (search the store > the charge > Issue
+  refund), then run `... python -m getmatics.billing end-shopify STORE.myshopify.com`.
+- A store can't be disconnected while its plan renews, or nobody could cancel the plan. At
+  Shopify a store has one plan per app: it can't pay for two workspaces.
 - One Stripe customer per organization and one subscription, so one invoice, per
   workspace.
 - A failed payment keeps Pro while Stripe retries. When it gives up, the workspace is

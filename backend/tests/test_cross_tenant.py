@@ -240,6 +240,8 @@ async def test_worker_refuses_a_job_whose_account_belongs_to_another_workspace()
         ws_a = await seed_metrics(a)
         ws_b = await seed_metrics(b)
         async with system_session() as s:
+            # Jobs other tests left in the queue would be fetched here too.
+            await s.execute(delete(t.sync_jobs).where(t.sync_jobs.c.status == "queued"))
             acc_a = (
                 await s.scalars(select(AdAccount.id).where(AdAccount.workspace_id == ws_a))
             ).first()

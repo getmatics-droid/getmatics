@@ -142,6 +142,13 @@ class Settings(BaseSettings):
     stripe_webhook_secret: SecretStr = SecretStr("")
     stripe_api_base_url: str = "https://api.stripe.com"
 
+    # Workspaces that connected a Shopify store before paying buy Pro through Shopify
+    # (App Store requirement 1.2). SHOPIFY_BILLING=true: real charges, for everyone. Until
+    # then those workspaces have everything for free, except for the accounts (sign-in
+    # emails) in SHOPIFY_BILLING_TEST, whose charges are always Shopify test charges.
+    shopify_billing: bool = False
+    shopify_billing_test: str = ""
+
     # Fernet key(s) that encrypt Google refresh tokens at rest. Comma-separated: the
     # first one encrypts, all of them decrypt (for key rotation). Generate with:
     #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
@@ -155,6 +162,11 @@ class Settings(BaseSettings):
     # Folder with the built Next.js portal (static export), served at "/".
     # A relative path is taken from the backend/ folder. The Docker image sets its own.
     portal_dir: str = "../frontend/out"
+
+    @field_validator("shopify_billing", mode="before")
+    @classmethod
+    def _blank_flag(cls, value: object) -> object:
+        return False if value == "" else value
 
     @field_validator("billing_starts_on", mode="before")
     @classmethod
@@ -253,6 +265,13 @@ class Settings(BaseSettings):
         if self.billing_access.strip().lower() == "all":
             return self.stripe_livemode and self.stripe_configured
         return _listed(email, self.billing_access)
+
+    def shopify_billing_tests(self, email: str | None) -> bool:
+        return _listed(email, self.shopify_billing_test)
+
+    def shopify_billing_for(self, email: str | None) -> bool:
+        """Whether this account can pay through Shopify."""
+        return self.shopify_billing or self.shopify_billing_tests(email)
 
     def billing_exempt_for(self, email: str | None) -> bool:
         return _listed(email, self.billing_exempt)
