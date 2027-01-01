@@ -21,6 +21,7 @@ from getmatics.tenancy.models import (
     User,
     Workspace,
     WorkspaceMember,
+    WorkspaceRole,
 )
 
 # Fixed ids so tests and docs can refer to them.
@@ -76,7 +77,9 @@ async def seed() -> None:
                     )
                 )
                 await session.flush()
-                session.add(WorkspaceMember(workspace_id=ws_id, user_id=user.id, role=Role.OWNER))
+                session.add(
+                    WorkspaceMember(workspace_id=ws_id, user_id=user.id, role=WorkspaceRole.MANAGER)
+                )
             await session.flush()
     print("Seeded two test organizations.")
 

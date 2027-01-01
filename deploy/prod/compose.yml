@@ -1,0 +1,161 @@
+# Production on one always-on server (Hetzner, DigitalOcean, ...). Usage, from the
+# repository root on the server:
+#   cp deploy/prod/env.example deploy/prod/.env   # fill in every value
+#   docker compose -f deploy/prod/compose.yml up -d --build
+# See docs/deploy-vps.md. Only Caddy is reachable from the internet (ports 80/443);
+# app, mcp, sync and Postgres talk on a private Docker network.
+name: getmatics
+
+x-backend: &backend
+  build:
+    context: ../..
+  image: getmatics:latest
+  env_file: .env
+  restart: unless-stopped
+  environment: &backend-env
+    ENVIRONMENT: production
+    DATABASE_URL: postgresql://getmatics:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/getmatics
+    PORT: "8080"
+    # Only Caddy (fixed address below) may set X-Forwarded-For/-Proto/-Host.
+    FORWARDED_ALLOW_IPS: 172.28.0.10
+  logging: &logging
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+  networks: [internal]
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set POSTGRES_SUPERUSER_PASSWORD}
+      APP_DB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres-init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d getmatics"]
+      interval: 5s
+      retries: 30
+    shm_size: 256m
+    logging: *logging
+    networks: [internal]
+
+  # Nightly database backup at 02:30 server time, checked after writing, kept 14 days
+  # in ./backups; copied off the server and monitored when BACKUP_* is set in .env
+  # (docs/deploy-vps.md). "unhealthy" in `ps` means the last backup failed.
+  backup:
+    build:
+      context: .
+      dockerfile: backup.Dockerfile
+    image: getmatics-backup:latest
+    init: true
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGDATABASE: getmatics
+      # The superuser: Row Level Security makes dumps by the app's role fail.
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_SUPERUSER_PASSWORD}
+      BACKUP_PING_URL: ${BACKUP_PING_URL:-}
+      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+      BACKUP_S3_REGION: ${BACKUP_S3_REGION:-auto}
+      BACKUP_S3_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:-}
+      BACKUP_S3_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:-}
+    volumes:
+      - ./backups:/backups
+    healthcheck:
+      test: ["CMD", "sh", "/usr/local/bin/backup.sh", "check"]
+      interval: 5m
+      timeout: 10s
+      retries: 1
+      start_period: 5m
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    logging: *logging
+    networks: [internal]
+
+  migrate:
+    <<: *backend
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db: { condition: service_healthy }
+
+  app:
+    <<: *backend
+    environment:
+      <<: *backend-env
+      SERVICE: app
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/readyz')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  mcp:
+    <<: *backend
+    environment:
+      <<: *backend-env
+      SERVICE: mcp
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Imports Google Ads data and keeps sample-data accounts fresh.
+  sync:
+    <<: *backend
+    command: ["python", "-m", "getmatics.sync", "loop", "--poll-seconds", "30"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # Marketing site (site/): static HTML served by nginx, built from the repo.
+  # On SITE_DOMAIN, next to a few pages of the app (docs/marketing-site.md).
+  site:
+    build:
+      context: ../../site
+      args:
+        # Search engines may list it.
+        SITE_INDEXABLE: "true"
+    image: getmatics-site:latest
+    restart: unless-stopped
+    logging: *logging
+    networks: [internal]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:?set SITE_DOMAIN}
+      APP_DOMAIN: ${APP_DOMAIN:?set APP_DOMAIN}
+      MCP_DOMAIN: ${MCP_DOMAIN:?set MCP_DOMAIN}
+      SITE_PREVIEW_DOMAIN: ${SITE_PREVIEW_DOMAIN:-new.getmatics.com}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [app, mcp, site]
+    logging: *logging
+    networks:
+      internal:
+        ipv4_address: 172.28.0.10
+
+networks:
+  internal:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

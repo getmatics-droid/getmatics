@@ -1,0 +1,18 @@
+---
+import Base from "../layouts/Base.astro";
+import Icon from "../components/Icon.astro";
+import { ext } from "../data/nav";
+const beliefs = [["coins", "Profit before popularity", "Clicks and likes are easy to grow. We start from what is left in the till."], ["eye", "Show the working", "Every figure and every piece of advice can be opened to see where it came from."], ["scale", "Say when we don’t know", "Too little data, a missing cost, a figure that may still change: the app tells you."], ["lock", "Look, don’t touch", "Access is read-only. Decisions about your money stay with you."]];
+---
+<Base title="About getmatics" description="getmatics helps online stores and agencies see what they really made, and what to do next." crumbs={[["About", "/about/"]]}>
+  <section class="ph ph--mid"><div class="wrap ph__one"><h1 data-words>We think you should know what you made</h1><p class="ph__lead" data-hero-in>It sounds simple. For most online businesses it takes four logins and a calculator.</p></div></section>
+  <section class="sec"><div class="wrap prose" data-rise>
+    <h2>Why getmatics exists</h2>
+    <p>A store owner opens Shopify and sees sales. Google Ads says it brought most of them. Meta says the same. Neither knows what the products cost, and nobody says whether the month was any good.</p>
+    <p>getmatics puts those pieces on the same dates, takes the costs off, and answers in plain English. Then it points at the thing most worth fixing.</p>
+    <h2>Talk to us</h2>
+    <p>If you write to support, the people who build it read your message.</p>
+  </div></section>
+  <section class="sec sec--soft"><div class="wrap"><div class="head" data-rise><h2>What we hold ourselves to</h2></div><div class="cards">{beliefs.map(([i, t, x]) => <div class="card" data-rise><span class="card__i"><Icon name={i} size={24} /></span><h3>{t}</h3><p>{x}</p></div>)}</div>
+    <p class="after"><a class="more" href={ext.support}>Get in touch<Icon name="arrow" size={18} /></a></p></div></section>
+</Base>

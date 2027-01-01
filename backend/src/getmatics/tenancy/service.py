@@ -10,13 +10,17 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from getmatics.tenancy.models import (
+    ACCOUNT_TYPES,
     Organization,
     OrganizationMember,
-    Role,
+    OrgRole,
     User,
     Workspace,
     WorkspaceMember,
+    WorkspaceRole,
 )
+
+Role = OrgRole
 
 
 class NotFound(Exception):
@@ -35,6 +39,7 @@ class IdentityProfile:
     email: str
     first_name: str | None = None
     last_name: str | None = None
+    email_verified: bool = False
 
 
 async def upsert_user(session: AsyncSession, profile: IdentityProfile) -> User:
@@ -46,6 +51,7 @@ async def upsert_user(session: AsyncSession, profile: IdentityProfile) -> User:
     user.email = profile.email
     user.first_name = profile.first_name
     user.last_name = profile.last_name
+    user.email_verified = profile.email_verified
     user.last_login_at = now
     await session.flush()
     return user
@@ -55,21 +61,45 @@ async def get_user(session: AsyncSession, user_id: uuid.UUID) -> User | None:
     return await session.get(User, user_id)
 
 
+PROFILE_FIELDS = ("website", "industry", "business_model", "country", "currency", "time_zone")
+
+
 async def create_organization(
-    session: AsyncSession, user_id: uuid.UUID, name: str, first_workspace_name: str | None = None
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    name: str,
+    first_workspace_name: str | None = None,
+    account_type: str = "business",
+    profile: dict | None = None,
+    onboarded: bool = True,
 ) -> tuple[Organization, Workspace]:
-    """Create a business with the caller as owner, plus its first workspace."""
-    org = Organization(id=uuid.uuid4(), name=name, created_by=user_id)
+    """Create an organization with the caller as owner, plus its first workspace
+    (the business itself, or an agency's first client)."""
+    if account_type not in ACCOUNT_TYPES:
+        raise ValueError("account_type")
+    org = Organization(
+        id=uuid.uuid4(),
+        name=name,
+        created_by=user_id,
+        account_type=account_type,
+        onboarded_at=datetime.now(UTC) if onboarded else None,
+    )
     session.add(org)
     await session.flush()
     session.add(OrganizationMember(organization_id=org.id, user_id=user_id, role=Role.OWNER))
     await session.flush()
-    workspace = await create_workspace(session, user_id, org.id, first_workspace_name or name)
+    workspace = await create_workspace(
+        session, user_id, org.id, first_workspace_name or name, profile=profile
+    )
     return org, workspace
 
 
 async def create_workspace(
-    session: AsyncSession, user_id: uuid.UUID, organization_id: uuid.UUID, name: str
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    organization_id: uuid.UUID,
+    name: str,
+    profile: dict | None = None,
 ) -> Workspace:
     role = await session.scalar(
         select(OrganizationMember.role).where(
@@ -82,11 +112,17 @@ async def create_workspace(
     if role not in (Role.OWNER, Role.ADMIN):
         raise Forbidden("Only owners and admins can create workspaces")
     workspace = Workspace(
-        id=uuid.uuid4(), organization_id=organization_id, name=name, created_by=user_id
+        id=uuid.uuid4(),
+        organization_id=organization_id,
+        name=name,
+        created_by=user_id,
+        **{k: v for k, v in (profile or {}).items() if k in PROFILE_FIELDS},
     )
     session.add(workspace)
     await session.flush()
-    session.add(WorkspaceMember(workspace_id=workspace.id, user_id=user_id, role=role))
+    session.add(
+        WorkspaceMember(workspace_id=workspace.id, user_id=user_id, role=WorkspaceRole.MANAGER)
+    )
     await session.flush()
     return workspace
 
@@ -95,8 +131,12 @@ async def create_workspace(
 class OrganizationView:
     id: uuid.UUID
     name: str
-    role: Role
+    role: OrgRole
+    account_type: str
+    onboarded_at: datetime | None
     workspaces: list[Workspace]
+    # The caller's effective role per workspace (owner/admin or their workspace role).
+    workspace_roles: dict[uuid.UUID, str]
 
 
 async def list_organizations(session: AsyncSession, user_id: uuid.UUID) -> list[OrganizationView]:
@@ -114,13 +154,42 @@ async def list_organizations(session: AsyncSession, user_id: uuid.UUID) -> list[
         )
     ).all()
     workspaces = (
-        await session.scalars(select(Workspace).order_by(Workspace.created_at, Workspace.name))
+        await session.scalars(
+            select(Workspace)
+            .where(Workspace.archived_at.is_(None))
+            .order_by(Workspace.created_at, Workspace.name)
+        )
     ).all()
+    own = dict(
+        (
+            await session.execute(
+                select(WorkspaceMember.workspace_id, WorkspaceMember.role).where(
+                    WorkspaceMember.user_id == user_id
+                )
+            )
+        ).all()
+    )
+    org_role = {org.id: role for org, role in rows}
     by_org: dict[uuid.UUID, list[Workspace]] = {}
+    roles: dict[uuid.UUID, dict[uuid.UUID, str]] = {}
     for ws in workspaces:
         by_org.setdefault(ws.organization_id, []).append(ws)
+        r = org_role.get(ws.organization_id)
+        effective = r.value if r in (OrgRole.OWNER, OrgRole.ADMIN) else own.get(ws.id)
+        if effective is not None:
+            roles.setdefault(ws.organization_id, {})[ws.id] = str(
+                getattr(effective, "value", effective)
+            )
     return [
-        OrganizationView(id=org.id, name=org.name, role=role, workspaces=by_org.get(org.id, []))
+        OrganizationView(
+            id=org.id,
+            name=org.name,
+            role=role,
+            account_type=org.account_type,
+            onboarded_at=org.onboarded_at,
+            workspaces=by_org.get(org.id, []),
+            workspace_roles=roles.get(org.id, {}),
+        )
         for org, role in rows
     ]
 
@@ -130,3 +199,47 @@ async def get_workspace(session: AsyncSession, workspace_id: uuid.UUID) -> Works
     if workspace is None:
         raise NotFound("workspace")
     return workspace
+
+
+async def _org_admin_role(session: AsyncSession, user_id: uuid.UUID, organization_id) -> OrgRole:
+    role = await session.scalar(
+        select(OrganizationMember.role).where(
+            OrganizationMember.organization_id == organization_id,
+            OrganizationMember.user_id == user_id,
+        )
+    )
+    if role is None:
+        raise NotFound("organization")
+    if role not in (OrgRole.OWNER, OrgRole.ADMIN):
+        raise Forbidden("Only owners and admins can archive or restore workspaces")
+    return role
+
+
+async def set_archived(
+    session: AsyncSession, user_id: uuid.UUID, workspace_id: uuid.UUID, archived: bool
+) -> Workspace:
+    """Archive (or restore) a workspace. Its data, members and history are kept;
+    archived workspaces drop out of lists, stop syncing and refuse AI access."""
+    workspace = await get_workspace(session, workspace_id)
+    await _org_admin_role(session, user_id, workspace.organization_id)
+    workspace.archived_at = datetime.now(UTC) if archived else None
+    await session.flush()
+    return workspace
+
+
+async def archived_workspaces(
+    session: AsyncSession, user_id: uuid.UUID, organization_id: uuid.UUID
+) -> list[Workspace]:
+    await _org_admin_role(session, user_id, organization_id)
+    return list(
+        (
+            await session.scalars(
+                select(Workspace)
+                .where(
+                    Workspace.organization_id == organization_id,
+                    Workspace.archived_at.is_not(None),
+                )
+                .order_by(Workspace.archived_at.desc())
+            )
+        ).all()
+    )

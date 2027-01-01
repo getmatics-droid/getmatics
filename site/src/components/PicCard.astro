@@ -1,0 +1,10 @@
+---
+// A linked card with a picture of the product on top.
+import Icon from "./Icon.astro";
+import Mock from "./Mock.astro";
+const { href, title, text, mock, class: cls = "", tag: H = "h3" } = Astro.props;
+---
+<a class={`pc ${cls}`} href={href} data-rise>
+  <div class="pc__v"><Mock name={mock} /></div>
+  <div class="pc__t"><H>{title}</H><span class="pc__go"><Icon name="upright" /></span><p>{text}</p></div>
+</a>

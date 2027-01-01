@@ -1,0 +1,194 @@
+---
+// Small pieces of the product, drawn in HTML with one sample workspace (Northwind Outdoor).
+// The figures must agree everywhere: last 30 days = sales 48,293, product cost 18,400, ads 11,709
+// (Google 8,609 + Meta 3,100: Display 3,473, PMax 2,040, Shopping 2,016, Brand 1,080, Advantage+ 1,860,
+// other Meta 1,240), 412 platform conversions (331 + 81), profit 18,184 (37.7%), 612 orders, 318 new customers.
+import Icon from "./Icon.astro";
+const { name, label } = Astro.props;
+
+const labels: Record<string, string> = {
+  profit: "Estimated profit worked out step by step: 48,293 dollars of net sales, less 18,400 of product cost and 11,709 of ad spend, leaves 18,184.",
+  fixes: "The Fix this week list: pause a display campaign that spent 3,473 dollars with no conversions, check two products, raise the Brand search budget.",
+  outcome: "Results of finished fixes, comparing the days after a fix with the days before.",
+  ask: "getmatics AI is asked which campaigns waste money and answers with a table of two campaigns.",
+  assistants: "ChatGPT and Claude answering questions with getmatics data.",
+  overview: "The getmatics Overview: profit, sales, ad spend and orders with a sales trend.",
+  goals: "Goal progress for the month: net sales on track, ad budget at risk, ROAS on track.",
+  clients: "An agency’s client list with connection, spend and which clients need attention.",
+  report: "A monthly client report with the agency’s own logo and color.",
+  campaigns: "A table of campaigns with spend, conversions and ROAS.",
+  terms: "Search terms that spent money without a conversion.",
+  queries: "Top unpaid Google searches with clicks and position.",
+  channels: "Website visits by channel.",
+  products: "Best-selling products with sales and margin.",
+  connect: "Connected accounts with their last update.",
+  costs: "The Your costs form: payment fee, courier cost and fixed monthly costs.",
+  branding: "Report branding settings: agency name, logo, color and contact.",
+  roles: "Team members with their roles in a workspace.",
+  platforms: "Google Ads and Meta Ads compared side by side.",
+  leads: "Conversion actions matched to what they mean, and the cost per lead that follows.",
+  consent: "Choosing which workspace Claude may read, with read-only access.",
+  history: "Importing history in the background while recent days are ready.",
+  capped: "Brand search reaching its daily budget at 2 pm.",
+};
+const camp = [["Display, prospecting", "$3,473", "0", "0.00×"], ["PMax, all products", "$2,040", "175", "4.55×"], ["Shopping, tents", "$2,016", "6", "0.22×"], ["Advantage+, best sellers", "$1,860", "52", "2.10×"], ["Search, brand", "$1,080", "150", "9.96×"]];
+const trend = "M0 62 L22 55 L44 59 L66 48 L88 51 L110 42 L132 46 L154 37 L176 40 L198 31 L220 35 L242 26 L264 29 L286 20 L300 16";
+const goals = [
+  { n: "Net sales", v: "$36,400", g: "$50,000 goal", w: 73, s: "On track", k: "ok", p: "Heading for $51,300" },
+  { n: "Ad budget", v: "$9,820", g: "$12,000 budget", w: 82, s: "At risk", k: "warn", p: "Heading for $13,800" },
+  { n: "ROAS", v: "2.32×", g: "2.00× target", w: 100, s: "On track", k: "ok", p: "Reported by the ad platforms" },
+];
+---
+<div class={`mk mk--${name}`} role="img" aria-label={`${label ?? labels[name]} Sample data.`}><div class="mk__in" aria-hidden="true">
+  {name === "profit" && (
+    <div class="pn">
+      <p class="pn__h">Where your sales went<small>Last 30 days</small></p>
+      <div class="wf">
+        {[["Net sales", "$48,293", 0, 100, "a"], ["Product cost", "−$18,400", 61.9, 38.1, "b"], ["Ad spend", "−$11,709", 37.7, 24.2, "c"], ["Estimated profit", "$18,184", 0, 37.7, "d"]].map(([n, v, x, w, k]) => (
+          <div class={`wf__r wf__r--${k}`}><span>{n}</span><div><i data-grow style={`left:${x}%;width:${w}%`}></i></div><b>{v}</b></div>
+        ))}
+      </div>
+      <p class="pn__f">You kept 37.7% of net sales after product cost and ads.</p>
+    </div>
+  )}
+  {name === "fixes" && (
+    <div class="pn">
+      <p class="pn__h"><Icon name="target" size={17} />Fix this week<small>Ranked by money at stake</small></p>
+      <ol class="fx" data-list>
+        <li><i>1</i><span><b>Fix or pause “Display, prospecting”</b><small>30% of ad spend, and no conversions</small></span><em>$3,473<small>spent</small></em></li>
+        <li><i>2</i><span><b>Check price and stock on 2 products</b><small>642 clicks, but no conversions</small></span><em>$769<small>spent</small></em></li>
+        <li><i>3</i><span><b>Raise the Brand search budget</b><small>Beats its target, but the budget caps it</small></span><em class="ok">Room<small>to grow</small></em></li>
+      </ol>
+      <div class="pn__b"><span class="mb mb--on"><Icon name="check" size={14} />Done</span><span class="mb">Dismiss</span></div>
+    </div>
+  )}
+  {name === "outcome" && (
+    <div class="pn">
+      <p class="pn__h">Did it work?<small>After your fixes</small></p>
+      <div class="oc"><span class="tag tag--ok">It worked</span><b>Blocked the search “cheap tents”</b><div class="oc__v"><span>14 days before<b>$420</b><small>0 conversions</small></span><Icon name="arrow" size={18} /><span>14 days after<b>$0</b><small>spent on it</small></span></div></div>
+      <div class="oc"><span class="tag">Measuring</span><b>Raised the Brand search budget</b><div class="oc__p"><i data-grow style="width:57%"></i></div><small>Day 8 of 14. The first result comes once there’s enough data.</small></div>
+    </div>
+  )}
+  {name === "ask" && (
+    <div class="pn ch">
+      <div class="ch__q">Which campaigns are wasting money?</div>
+      <div class="ch__a"><span class="gl"><Icon name="spark" size={16} /></span><div>
+        <p><b>Two campaigns took $5,489 and gave little back.</b> Start with the display campaign.</p>
+        <table><tbody><tr><td>Display, prospecting</td><td>$3,473</td><td>0 conversions</td></tr><tr><td>Shopping, tents</td><td>$2,016</td><td>0.22× ROAS</td></tr></tbody></table>
+        <div class="ch__s"><span>Why is Shopping so low?</span><span>Where should the money go?</span></div>
+      </div></div>
+      <div class="ch__in"><span>Ask about your ads, sales or goals</span><i><Icon name="send" size={15} /></i></div>
+    </div>
+  )}
+  {name === "assistants" && (
+    <div class="as">
+      <div class="pn ch"><p class="pn__h"><img src="/icons/openai.svg" alt="" width="17" height="17" />ChatGPT<small>with getmatics</small></p>
+        <div class="ch__q">Where am I wasting ad spend?</div><p class="ch__t"><img src="/icon.svg" alt="" width="16" height="16" />Read Google Ads, last 14 days</p>
+        <p>Three searches spent <b>$670 with no purchases</b>. Start with “cheap tents”.</p></div>
+      <div class="pn ch"><p class="pn__h"><img src="/icons/claude.svg" alt="" width="17" height="17" />Claude<small>with getmatics</small></p>
+        <div class="ch__q">Am I really making money?</div><p class="ch__t"><img src="/icon.svg" alt="" width="16" height="16" />Read Shopify and ads, last 30 days</p>
+        <p>Yes. You kept an estimated <b>$18,184</b>, 37.7% of net sales, after product cost and ads.</p></div>
+    </div>
+  )}
+  {name === "overview" && (
+    <div class="pn ovw">
+      <p class="pn__h">Overview<small>Last 30 days</small></p>
+      <div class="kp">
+        <div class="kp--p"><span>Estimated profit</span><b>$18,184</b><small class="up">58.5%</small></div>
+        <div><span>Net sales</span><b>$48,293</b><small class="up">24.8%</small></div>
+        <div><span>Ad spend</span><b>$11,709</b><small class="down">6.2%</small></div>
+        <div><span>Orders</span><b>612</b><small class="up">18.2%</small></div>
+      </div>
+      <div class="tr"><p>Net sales by day</p><svg viewBox="0 0 300 80" preserveAspectRatio="none"><path class="tr__g" d="M0 20H300M0 45H300M0 70H300" /><path class="tr__a" d={`${trend} L300 80 L0 80Z`} /><path class="tr__l" pathLength="1" d={trend} /></svg></div>
+    </div>
+  )}
+  {name === "goals" && (
+    <div class="pn">
+      <p class="pn__h">December goals<small>Day 22 of 31</small></p>
+      <div class="go">{goals.map((g) => <div><p><b>{g.n}</b><span class={`tag tag--${g.k}`}>{g.s}</span></p><p class="go__v"><b>{g.v}</b><small>{g.g}</small></p><div class={`go__b go__b--${g.k}`}><i data-grow style={`width:${g.w}%`}></i></div><small>{g.p}</small></div>)}</div>
+    </div>
+  )}
+  {name === "clients" && (
+    <div class="pn">
+      <p class="pn__h">Clients<small>5 workspaces</small></p>
+      <div class="cl" data-list>
+        {[["B", "Bloom & Co. Florist", "Conversions down 34%", "Needs attention", "bad", "$4,210", "#c03a44"], ["H", "Harbor Dental", "Heading over budget", "At risk", "warn", "$6,830", "#c77a12"], ["N", "Northwind Outdoor", "2 of 3 goals on track", "On track", "ok", "$11,709", "#075cf3"], ["P", "Peak Coffee Roasters", "2 of 2 goals on track", "On track", "ok", "$2,940", "#1a8f6b"], ["L", "Lumen Skincare", "2 of 3 goals on track", "On track", "ok", "$3,120", "#6d4fd8"]].map(([a, n, w, s, k, v, c]) => (
+          <div><i style={`background:${c}`}>{a}</i><span><b>{n}</b><small>{w}</small></span><span class={`tag tag--${k}`}>{s}</span><em>{v}</em></div>
+        ))}
+      </div>
+    </div>
+  )}
+  {name === "report" && (
+    <div class="rp">
+      <div class="rp__top"><span class="rp__logo"><i></i>Bright Ads Studio</span><small>Monthly report</small></div>
+      <p class="rp__t">Northwind Outdoor<small>November 2026</small></p>
+      <div class="rp__k"><div>Net sales<b>$48,293</b></div><div>Orders<b>612</b></div><div>Ad spend<b>$11,709</b></div></div>
+      <div class="rp__b">{[46, 58, 55, 49, 52, 60, 57, 44, 62, 66, 54, 50, 47, 45, 48, 68, 60, 61, 64, 70, 72, 58, 56, 66].map((h) => <i data-up style={`height:${h}%`}></i>)}</div>
+      <ul><li>Net sales rose 24.8% on October.</li><li>The Trail 2P tent was the best seller.</li><li>Next month: move the display budget into search.</li></ul>
+    </div>
+  )}
+  {name === "campaigns" && (
+    <div class="pn"><p class="pn__h">Campaigns<small>By spend</small></p>
+      <table class="tb"><thead><tr><th>Campaign</th><th>Spend</th><th>Conv.</th><th>ROAS</th></tr></thead><tbody>{camp.map((r) => <tr>{r.map((c) => <td>{c}</td>)}</tr>)}</tbody></table></div>
+  )}
+  {name === "terms" && (
+    <div class="pn"><p class="pn__h">Searches with no sales<small>Last 14 days</small></p>
+      <div class="br br--bad">{[["cheap tents", "$420", 100], ["tent repair kit", "$186", 44], ["free camping", "$64", 15]].map(([n, v, w]) => <div><span>“{n}”</span><b>{v}</b><i><u data-grow style={`width:${w}%`}></u></i></div>)}</div>
+      <p class="pn__f"><b>$670</b> spent on searches that never became a purchase.</p></div>
+  )}
+  {name === "queries" && (
+    <div class="pn"><p class="pn__h"><img src="/icons/google-search-console.svg" alt="" width="16" height="16" />Top searches<small>Unpaid clicks</small></p>
+      <table class="tb"><thead><tr><th>Search</th><th>Clicks</th><th>Position</th></tr></thead><tbody>{[["2 person tent", "2,140", "3.2"], ["lightweight tent", "1,610", "6.4"], ["down vest men", "1,180", "8.1"], ["camp mug", "640", "4.7"]].map((r) => <tr>{r.map((c) => <td>{c}</td>)}</tr>)}</tbody></table></div>
+  )}
+  {name === "channels" && (
+    <div class="pn"><p class="pn__h"><img src="/icons/google-analytics.svg" alt="" width="16" height="16" />Where visits come from<small>9,870 visits</small></p>
+      <div class="br">{[["Organic search", "3,356", 100], ["Paid search", "2,665", 79], ["Direct", "1,678", 50], ["Paid social", "1,283", 38], ["Email", "888", 26]].map(([n, v, w]) => <div><span>{n}</span><b>{v}</b><i><u data-grow style={`width:${w}%`}></u></i></div>)}</div></div>
+  )}
+  {name === "products" && (
+    <div class="pn"><p class="pn__h"><img src="/icons/shopify.svg" alt="" width="16" height="16" />Best sellers<small>Sales and margin</small></p>
+      <table class="tb"><thead><tr><th>Product</th><th>Units</th><th>Sales</th><th>Margin</th></tr></thead><tbody>{[["Trail 2P tent", "38", "$9,420", "58%"], ["Down vest", "52", "$6,180", "64%"], ["Hiking boots", "41", "$5,710", "49%"], ["Camp mug, 2 pack", "148", "$2,960", "71%"]].map((r) => <tr>{r.map((c) => <td>{c}</td>)}</tr>)}</tbody></table></div>
+  )}
+  {name === "connect" && (
+    <div class="pn"><p class="pn__h">Connected<small>5 of 5</small></p>
+      <div class="cn" data-list>{[["google-ads", "Google Ads", "2 accounts", "2 h ago"], ["meta", "Meta Ads", "1 account", "2 h ago"], ["shopify", "Shopify", "northwind-outdoor", "12 min ago"], ["google-analytics", "Google Analytics 4", "1 property", "3 h ago"], ["google-search-console", "Search Console", "1 site", "3 h ago"]].map(([i, n, s, t]) => <div><img src={`/icons/${i}.svg`} alt="" width="22" height="22" /><span><b>{n}</b><small>{s}</small></span><em>{t}</em></div>)}</div></div>
+  )}
+  {name === "costs" && (
+    <div class="pn"><p class="pn__h">Your costs<small>Every field is optional</small></p>
+      <div class="fm"><p><span>Payment fee</span><b>2.9% + $0.30</b></p><p><span>Courier, average per order</span><b>$5.40</b></p><p><span>Fixed costs each month</span><b>$2,100</b></p><p><span>Average margin, if a product has no cost</span><b class="em">Not included</b></p></div>
+      <p class="pn__f">A cost you leave blank is never counted as zero.</p></div>
+  )}
+  {name === "branding" && (
+    <div class="pn"><p class="pn__h">Report branding</p>
+      <div class="fm"><p><span>Agency name</span><b>Bright Ads Studio</b></p><p><span>Logo</span><b class="lg"><i></i>bright-ads.svg</b></p><p><span>Color</span><b class="sw"><i style="background:#0f7a62"></i><i style="background:#075cf3"></i><i style="background:#6d4fd8"></i><i style="background:#c4512d"></i></b></p><p><span>Contact on the report</span><b>hello@brightads.example</b></p></div></div>
+  )}
+  {name === "roles" && (
+    <div class="pn"><p class="pn__h">People<small>Bloom & Co. Florist</small></p>
+      <div class="cl">{[["SR", "Sam Rivera", "Changes accounts, goals and people", "Owner"], ["AK", "Aisha Khan", "Reads everything, connects ChatGPT and Claude", "Analyst"], ["JB", "Jo Bloom", "Reads the dashboards, nothing internal", "Client viewer"]].map(([a, n, w, r]) => <div class="cl__p"><i style="background:#dfe9fd;color:#0b49bd">{a}</i><span><b>{n}</b><small>{w}</small></span><span class="tag">{r}</span></div>)}</div></div>
+  )}
+  {name === "platforms" && (
+    <div class="pn"><p class="pn__h">By platform<small>Last 30 days</small></p>
+      <div class="pf">{[["google-ads", "Google Ads", "$8,609", "331", "2.38×"], ["meta", "Meta Ads", "$3,100", "81", "2.15×"]].map(([i, n, s, c, r]) => <div><p><img src={`/icons/${i}.svg`} alt="" width="20" height="20" /><b>{n}</b></p><dl><div><dt>Spend</dt><dd>{s}</dd></div><div><dt>Conversions</dt><dd>{c}</dd></div><div><dt>ROAS</dt><dd>{r}</dd></div></dl></div>)}</div>
+      <p class="pn__f">Both can claim the same sale, so their conversions are never added up.</p></div>
+  )}
+  {name === "leads" && (
+    <div class="pn"><p class="pn__h">What each conversion means</p>
+      <div class="fm"><p><span>Calls from ads</span><b>Call</b></p><p><span>Quote form sent</span><b>Form submission</b></p><p><span>Newsletter sign-up</span><b class="em">Not a business result</b></p></div>
+      <div class="ld"><span>Cost per lead<b>$41.20</b></span><span>Leads this month<b>96</b></span></div></div>
+  )}
+  {name === "consent" && (
+    <div class="pn cs"><p class="cs__i"><img src="/icons/claude.svg" alt="" width="26" height="26" /><u></u><img src="/icon.svg" alt="" width="30" height="30" /></p><p class="cs__t">Claude wants to read a workspace</p>
+      <div class="fm"><p><span>Workspace</span><b>Northwind Outdoor</b></p></div>
+      <ul><li><Icon name="check" size={16} />Read your ads, sales and website figures</li><li><Icon name="lock" size={16} />Can’t change campaigns or your store</li></ul>
+      <div class="pn__b"><span class="mb mb--on">Allow</span><span class="mb">Cancel</span></div></div>
+  )}
+  {name === "history" && (
+    <div class="pn"><p class="pn__h">Importing history<small>Runs in the background</small></p>
+      <div class="hs">{[["google-ads", "Google Ads", 100, "Up to 4 years"], ["shopify", "Shopify", 100, "Up to 4 years"], ["meta", "Meta Ads", 78, "Up to 37 months"], ["google-search-console", "Search Console", 54, "Up to 16 months"]].map(([i, n, w, t]) => <div><img src={`/icons/${i}.svg`} alt="" width="18" height="18" /><span>{n}<small>{t}</small></span><i><u data-grow style={`width:${w}%`}></u></i><b>{w === 100 ? "Done" : `${w}%`}</b></div>)}</div></div>
+  )}
+  {name === "capped" && (
+    <div class="pn"><p class="pn__h">Search, brand<small>Tuesday</small></p>
+      <div class="cp">{[34, 52, 68, 80, 88, 94].map((h) => <i data-up style={`height:${h}%`}></i>)}{[1, 2, 3, 4, 5].map(() => <i class="off"></i>)}</div>
+      <div class="cp__x"><span>8 am</span><span>2 pm</span><span>6 pm</span></div>
+      <p class="pn__f">Hit its <b>$36 daily budget</b> at 2 pm and stopped showing.</p></div>
+  )}
+</div></div>

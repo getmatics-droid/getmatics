@@ -1,0 +1,78 @@
+---
+// Prices and limits must match backend/src/getmatics/billing (docs/billing.md).
+import Base from "../layouts/Base.astro";
+import Icon from "../components/Icon.astro";
+import Faq from "../components/Faq.astro";
+import { APP } from "../data/nav";
+const MONTH = 19.99, YEAR = 14.99;
+const free = ["1 workspace", "All five data sources", "The last 30 days", "Your 3 most urgent insights", "5 AI questions a week"];
+const pro = ["Everything you’ve imported, up to 4 years", "All insights and the Fix this week list", "getmatics AI for daily use", "ChatGPT and Claude connected", "Client reports with your logo", "CSV downloads"];
+const Y = true, N = false;
+const table: [string, [string, string | boolean, string | boolean][]][] = [
+  ["Data", [["Google Ads, Meta Ads, Shopify, GA4, Search Console", Y, Y], ["Workspaces", "1", "As many as you pay for"], ["History you can view", "Last 30 days", "Everything imported"], ["Updates through the day", Y, Y]]],
+  ["Answers", [["Dashboards and estimated profit", Y, Y], ["Goals and budgets", Y, Y], ["Insights", "3 most urgent", "All"], ["Fix this week", N, Y], ["getmatics AI questions", "5 a week", "Daily use"], ["ChatGPT and Claude", N, Y]]],
+  ["Sharing", [["Client reports as PDF", N, Y], ["CSV downloads", N, Y]]],
+];
+const faq = [
+  { q: "What is a workspace?", a: "One business or one client, with its own accounts, goals and people. A store owner usually needs one. An agency needs one for each client." },
+  { q: "Is the Free plan a trial?", a: "No. It stays free for as long as you like. There’s no countdown and no card to enter." },
+  { q: "Can I switch between monthly and yearly?", a: "Yes. You manage the plan, card and invoices yourself under Settings, then Billing." },
+  { q: "What happens to my data if I go back to Free?", a: "It’s kept. You see the last 30 days again, and extra workspaces are locked until you pay for them." },
+  { q: "Do I pay for each person in my team?", a: "No. The price is per workspace, not per person." },
+  { q: "How do I pay?", a: "By card through Stripe. If you connected a Shopify store before upgrading, you approve the plan in Shopify and it goes on your Shopify bill, at the same price. We never see your card details." },
+];
+const jsonLd = [
+  { "@type": "Product", name: "getmatics", description: "Profit, ads and sales in one workspace.", brand: { "@type": "Brand", name: "getmatics" }, offers: [
+    { "@type": "Offer", name: "Free", price: "0", priceCurrency: "USD", url: "https://getmatics.com/pricing/" },
+    { "@type": "Offer", name: "Pro, monthly, per workspace", price: String(MONTH), priceCurrency: "USD", url: "https://getmatics.com/pricing/" }] },
+  { "@type": "FAQPage", mainEntity: faq.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })) },
+];
+---
+<Base title="Pricing | getmatics" description="getmatics is free for one workspace. Pro is $14.99 a month per workspace paid yearly, or $19.99 paid monthly, with everything included." crumbs={[["Pricing", "/pricing/"]]} jsonLd={jsonLd}>
+  <section class="ph ph--mid"><div class="wrap ph__one">
+    <h1 data-words>One price per business. Everything included.</h1>
+    <p class="ph__lead" data-hero-in>Start free and stay free if it’s enough. Pro adds your full history, weekly fixes, reports, ChatGPT and Claude.</p>
+    <div class="pr" data-hero-in data-price data-month={MONTH} data-year={YEAR}>
+      <div>
+        <div class="pr__h"><h2>Free</h2></div>
+        <p class="pr__p"><b>$0</b></p>
+        <p class="pr__s">For one business, for as long as you like. No card needed.</p>
+        <a class="btn btn--lg btn--line" href={APP}>Start free</a>
+        <ul class="ticks">{free.map((t) => <li><Icon name="check" />{t}</li>)}</ul>
+      </div>
+      <div class="pr__pro">
+        <div class="pr__h"><h2>Pro</h2><div class="pick" role="group" aria-label="Pay yearly or monthly"><button type="button" aria-pressed="true" data-per="year">Yearly, save 25%</button><button type="button" aria-pressed="false" data-per="month">Monthly</button></div></div>
+        <p class="pr__p"><b data-one>${YEAR}</b><span>a month<br />per workspace</span></p>
+        <p class="pr__s" data-bill>Billed as $179.88 once a year, in US dollars.</p>
+        <a class="btn btn--lg" href={APP}>Get started<Icon name="arrow" size={18} /></a>
+        <ul class="ticks">{pro.map((t) => <li><Icon name="check" />{t}</li>)}</ul>
+      </div>
+    </div>
+    <div class="calc" data-hero-in>
+      <div><label for="n">How many businesses or clients do you have? <output data-n>5</output></label><input id="n" type="range" min="1" max="50" value="5" data-range /></div>
+      <p class="calc__t"><b data-total>$74.95</b><span data-totalnote>a month on Pro, paid yearly</span></p>
+    </div>
+  </div></section>
+  <section class="sec"><div class="wrap">
+    <div class="head" data-rise><h2>What each plan includes</h2></div>
+    <table class="ptable">
+      <thead><tr><th scope="col"><span class="sr">Feature</span></th><th scope="col">Free</th><th scope="col">Pro</th></tr></thead>
+      {table.map(([g, rows]) => <tbody><tr class="grp"><th colspan="3" scope="colgroup">{g}</th></tr>{rows.map(([n, a, b]) => <tr><th scope="row">{n}</th>{[a, b].map((v) => <td>{v === true ? <><Icon name="check" size={22} /><span class="sr">Included</span></> : v === false ? <span class="no">Not included</span> : v}</td>)}</tr>)}</tbody>)}
+    </table>
+  </div></section>
+  <div class="sec--soft"><Faq items={faq} title="Questions about pricing" /></div>
+</Base>
+<script>
+  const box = document.querySelector<HTMLElement>("[data-price]")!, $ = (s: string) => document.querySelector<HTMLElement>(s)!;
+  const range = $("[data-range]") as HTMLInputElement, usd = (v: number) => v.toLocaleString("en-US", { style: "currency", currency: "USD" });
+  let per = "year";
+  const draw = () => {
+    const one = Number(box.dataset[per]), n = Number(range.value);
+    $("[data-one]").textContent = usd(one); $("[data-n]").textContent = String(n); $("[data-total]").textContent = usd(one * n);
+    $("[data-bill]").textContent = per === "year" ? `Billed as ${usd(one * 12)} once a year, in US dollars.` : "Billed every month, in US dollars.";
+    $("[data-totalnote]").textContent = per === "year" ? "a month on Pro, paid yearly" : "a month on Pro";
+    document.querySelectorAll<HTMLElement>("[data-per]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.per === per)));
+  };
+  document.querySelectorAll<HTMLElement>("[data-per]").forEach((b) => b.addEventListener("click", () => { per = b.dataset.per!; draw(); }));
+  range.addEventListener("input", draw); draw();
+</script>

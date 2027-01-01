@@ -1,0 +1,105 @@
+---
+import Base from "../layouts/Base.astro";
+import Hero from "../components/Hero.astro";
+import Icon from "../components/Icon.astro";
+import Mock from "../components/Mock.astro";
+import PicCard from "../components/PicCard.astro";
+import Compare from "../components/Compare.astro";
+import Faq from "../components/Faq.astro";
+import { solutions } from "../data/nav";
+
+const faq = [
+  { q: "What does getmatics do?", a: "It brings your store sales, ads, website traffic and costs into one workspace, works out your estimated profit, points out what is wasting money, and answers questions about it in plain English." },
+  { q: "Which platforms can I connect?", a: "Google Ads, Meta Ads (Facebook and Instagram), Shopify, Google Analytics 4 and Google Search Console. Some connections open to new accounts in stages while the platforms finish their access reviews. If one isn’t available to you yet, write to support." },
+  { q: "Will getmatics change my campaigns or my store?", a: "No. Access is read-only. getmatics shows the evidence and you make any change yourself." },
+  { q: "What do you do with my Google, Meta and store data?", a: "We use it to build your dashboards and reports and to answer your questions, and for nothing else. We don’t sell it, use it for advertising or train AI models with it. You can disconnect a source whenever you like. The <a href=\"https://getmatics.com/privacy/\">privacy policy</a> explains what is stored, who processes it and how to delete it." },
+  { q: "Can I use it inside ChatGPT or Claude?", a: "Yes, both. You sign in, choose one workspace, and the assistant answers from the numbers getmatics has imported. Connecting an assistant is part of the Pro plan." },
+  { q: "How fresh are the numbers?", a: "Shopify orders come in every 30 minutes and ad figures every 6 hours. You choose how much history to import: up to 4 years from Google Ads, Shopify and Google Analytics, 37 months from Meta Ads and 16 months from Search Console." },
+  { q: "Do I need a Shopify store?", a: "No. Without a store, getmatics works with your ads, website and search data, and counts leads and calls instead of orders." },
+];
+const jsonLd = [{ "@type": "FAQPage", mainEntity: faq.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })) }];
+
+const wall: Record<string, string> = { "0-3": "google-ads", "0-10": "openai", "1-1": "shopify", "1-12": "meta", "3-2": "google-analytics", "3-11": "claude", "4-4": "google-search-console" };
+const steps = [
+  { bg: "#e4eefe", mock: "history", title: "Connect once. The history comes with it.", text: "Sign in to each platform and pick your accounts. Recent days arrive first, and years of history fill in behind them while you work.", links: [["All integrations", "/integrations/"], ["Getting started", "/getting-started/"]] },
+  { bg: "#ebe7fd", mock: "overview", title: "Look at one page instead of five tabs.", text: "Profit, sales, ad spend and website visits share the same dates, so you can see one move the other.", links: [["Dashboards", "/features/dashboards/"], ["Goals and budgets", "/features/goals/"]] },
+  { bg: "#fdeae1", mock: "outcome", title: "Make the change, then see if it worked.", text: "Mark a fix as done and getmatics compares the days after it with the days before. You learn what to repeat.", links: [["Fix this week", "/features/fix-this-week/"], ["getmatics AI", "/features/ai-questions/"]] },
+  { bg: "#dcf3ea", mock: "branding", title: "Send the month under your own name.", text: "A client report writes itself from the month’s figures. Edit the wording, add next steps and save it as a PDF with your logo.", links: [["Client reports", "/features/client-reports/"], ["Agency overview", "/features/agency-overview/"]] },
+];
+const asks: [string, string][][] = [
+  [["google-ads", "Which search terms spent money and never sold?"], ["shopify", "What did we sell last week?"], ["meta", "Is Instagram cheaper than Facebook for us?"], ["google-analytics", "Which landing pages lose people?"], ["shopify", "Which products make the most gross profit?"], ["google-ads", "Are we on pace to go over budget?"]],
+  [["shopify", "Did we make money in November after ads?"], ["google-search-console", "What do people search before they find us?"], ["google-ads", "Why did cost per conversion go up?"], ["shopify", "How many customers came back?"], ["meta", "Which ad set should I stop first?"], ["google-analytics", "Did more people visit after the sale started?"]],
+];
+---
+<Base title="getmatics: know what your store really made" description="See your store’s estimated profit after product cost and ads, know what to fix this week, and ask questions in the app, ChatGPT or Claude." jsonLd={jsonLd}>
+  <Hero />
+
+  <section class="sec sec--tight" aria-label="getmatics in numbers">
+    <div class="wrap facts">
+      <div data-rise><b data-count="5">5</b><span>sources joined on the same dates</span></div>
+      <div data-rise><b data-count="4" data-post=" years">4 years</b><span>of history, where the platform keeps it</span></div>
+      <div data-rise><b data-count="30" data-post=" min">30 min</b><span>between Shopify order updates</span></div>
+      <div data-rise><b data-count="0">0</b><span>changes made to your accounts. It only reads.</span></div>
+    </div>
+  </section>
+
+  <section class="sec sec--soft" id="do">
+    <div class="wrap">
+      <div class="head" data-rise><h2>What do you need to know today?</h2><p>Start with the question on your mind. Each one has a place in getmatics.</p></div>
+      <div class="bento">
+        <PicCard href="/features/profit-tracking/" mock="profit" title="Did we make money?" text="Sales minus product cost, ads and the fees you enter. One figure, with the sum behind it." />
+        <PicCard class="pc--peach" href="/features/fix-this-week/" mock="fixes" title="What should I fix first?" text="Three actions a week, ranked by how much money each one involves." />
+        <PicCard class="pc--s pc--lilac" href="/features/ai-questions/" mock="ask" title="Why did that change?" text="Ask in plain English and get the answer with its figures." />
+        <PicCard class="pc--s pc--mint" href="/features/goals/" mock="goals" title="Will we hit the target?" text="Progress and a projection for the month, while you can still act." />
+        <PicCard class="pc--s" href="/features/agency-overview/" mock="clients" title="Which client needs me?" text="Every client on one page, with the ones that need attention marked." />
+        <PicCard class="pc--full pc--blue" href="/features/chatgpt-and-claude/" mock="assistants" title="Can I just ask ChatGPT or Claude?" text="Yes. Connect getmatics once and your assistant answers from your real numbers instead of guessing." />
+      </div>
+    </div>
+  </section>
+
+  <section class="wall">
+    <div class="wall__g" aria-hidden="true">{Array.from({ length: 5 }, (_, r) => Array.from({ length: 14 }, (_, c) => {
+      const logo = wall[`${r}-${c}`];
+      return <span class={logo ? "has" : r > 0 && r < 4 && c > 2 && c < 11 ? "no" : ""} style={logo ? `animation-delay:-${(r * 5 + c) % 7}s` : undefined}>{logo && <img src={`/icons/${logo}.svg`} alt="" />}</span>;
+    }))}</div>
+    <div class="wrap"><div class="head" data-rise>
+      <h2>Your store, ads and website, connected</h2>
+      <p>Shopify, Google Ads, Meta Ads, Google Analytics 4 and Search Console come in. ChatGPT and Claude can read the result.</p>
+      <div class="btns"><a class="btn btn--line" href="/integrations/">See what each one imports<Icon name="arrow" size={18} /></a></div>
+    </div></div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap">
+      <div class="head" data-rise><h2>From the first click to the money you keep</h2></div>
+      <div class="stack">{steps.map((s, i) => (
+        <article class="stk" style={`--n:${i};--bg:${s.bg}`}>
+          <div><h3>{s.title}</h3><p>{s.text}</p><div class="links">{s.links.map(([n, h]) => <a href={h}>{n}<Icon name="arrow" size={18} /></a>)}</div></div>
+          <div class="stk__v"><Mock name={s.mock} /></div>
+        </article>
+      ))}</div>
+    </div>
+  </section>
+
+  <section class="sec sec--soft">
+    <div class="wrap"><div class="head" data-rise><h2>Ask it like you’d ask a colleague</h2><p>Every answer comes from your own connected accounts, with the figures it used.</p></div></div>
+    <div class="mq">{asks.map((row) => <div class="mq__r">{[0, 1].map((k) => row.map(([i, q]) => <span aria-hidden={k ? "true" : undefined}><img src={`/icons/${i}.svg`} alt="" />{q}</span>))}</div>)}</div>
+    <p class="after"><a class="more" href="/features/ai-questions/">See how getmatics AI answers<Icon name="arrow" size={18} /></a></p>
+  </section>
+
+  <section class="sec" id="compare">
+    <div class="wrap">
+      <div class="head" data-rise><h2>Each tool shows its part. Joined, they show profit.</h2><p>Google Ads knows your ads. Shopify knows your orders and product costs. getmatics puts them on the same days.</p></div>
+      <Compare />
+    </div>
+  </section>
+
+  <section class="sec sec--soft">
+    <div class="wrap">
+      <div class="head" data-rise><h2>Made for the way you work</h2></div>
+      <div class="cards">{solutions.map((s) => <a class="card" href={s.href} data-rise><span class="card__i"><Icon name={s.icon} size={24} /></span><h3>{s.name}</h3><p>{s.text}</p><span class="more">See how it helps<Icon name="arrow" size={18} /></span></a>)}</div>
+    </div>
+  </section>
+
+  <Faq items={faq} />
+</Base>

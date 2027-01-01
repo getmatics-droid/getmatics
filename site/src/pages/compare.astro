@@ -1,0 +1,26 @@
+---
+import Base from "../layouts/Base.astro";
+import Icon from "../components/Icon.astro";
+import Compare from "../components/Compare.astro";
+import Faq from "../components/Faq.astro";
+const ways = [
+  { icon: "grid", t: "Checking each platform", good: "Free, and every detail is there.", bad: "Each one reports its own version of your sales, on its own dates. You do the maths.", fit: "Good if you run one small campaign." },
+  { icon: "file", t: "A spreadsheet", good: "You can shape it any way you like.", bad: "Somebody has to export, paste and fix it every week, and it’s old by Tuesday.", fit: "Good for a one-off question." },
+  { icon: "chart", t: "A report builder", good: "Hundreds of sources and full control of the layout.", bad: "You get charts, and you still have to work out what they mean and what to do.", fit: "Good if you need sources getmatics doesn’t have." },
+  { icon: "spark", t: "getmatics", good: "Profit, the week’s fixes and plain answers without any setup work.", bad: "It covers five sources today, and you can’t design your own dashboards.", fit: "Good if you sell online or run ads for people who do." },
+];
+const faq = [
+  { q: "Why don’t Google’s sales match Shopify’s?", a: "Google counts the sales it links to its ads, using its own rules and time window. Shopify counts every order. Both can be right about different things." },
+  { q: "Can’t Shopify show ad spend?", a: "Partly. It can show Google ad cost through Google’s sales channel app, but its gross profit doesn’t take ad spend off." },
+  { q: "Do I still need Google Ads and Meta Ads Manager?", a: "Yes. You build and change campaigns there. getmatics tells you which ones to change and why." },
+];
+---
+<Base title="getmatics compared with Google Ads, Shopify and spreadsheets" description="What Google Ads and Shopify can tell you on their own, what changes when they are joined, and when a spreadsheet or report builder fits better." crumbs={[["Compare", "/compare/"]]}>
+  <section class="ph ph--mid"><div class="wrap ph__one"><h1 data-words>Five simple questions, three different answers</h1><p class="ph__lead" data-hero-in>Your tools aren’t wrong. Each one only sees its own part. Here is the same month in Google Ads, in Shopify and with both joined.</p></div></section>
+  <section class="sec"><div class="wrap"><Compare /></div></section>
+  <section class="sec sec--soft"><div class="wrap">
+    <div class="head" data-rise><h2>Four ways to get the full picture</h2><p>getmatics isn’t the right answer for everyone. This is how we’d choose.</p></div>
+    <div class="cards">{ways.map((w) => <div class="card" data-rise><span class="card__i"><Icon name={w.icon} size={24} /></span><h3>{w.t}</h3><p>{w.good}</p><p>{w.bad}</p><p style="margin-top:auto;padding-top:8px"><b>{w.fit}</b></p></div>)}</div>
+  </div></section>
+  <Faq items={faq} />
+</Base>

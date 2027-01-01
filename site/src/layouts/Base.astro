@@ -1,0 +1,91 @@
+---
+// Every page: head tags, JSON-LD, fonts, the header with its menus, the page and the footer.
+import "@fontsource-variable/host-grotesk";
+import "../styles/site.css";
+import "../styles/mock.css";
+import { SITE, INDEXABLE } from "../site";
+import Header from "../components/Header.astro";
+import AddTo from "../components/AddTo.astro";
+import Footer from "../components/Footer.astro";
+
+interface Props {
+  title: string;
+  description?: string;
+  // Extra JSON-LD objects for this page (FAQPage, Article, ...).
+  jsonLd?: Record<string, unknown>[];
+  // The call to action above the footer links; false hides it.
+  cta?: { title: string; text: string } | false;
+  // [name, path] pairs under the home page, for breadcrumbs in search results.
+  crumbs?: [string, string][];
+}
+
+const { title, description = SITE.description, jsonLd = [], cta, crumbs = [] } = Astro.props;
+const canonical = new URL(Astro.url.pathname, SITE.url).href;
+const share = new URL("/share.jpg", SITE.url).href;
+
+const graph = [
+  {
+    "@type": "Organization",
+    "@id": `${SITE.url}/#organization`,
+    name: SITE.name,
+    url: SITE.url,
+    logo: new URL(SITE.logo, SITE.url).href,
+  },
+  {
+    "@type": "SoftwareApplication",
+    "@id": `${SITE.url}/#app`,
+    name: SITE.name,
+    url: SITE.appUrl,
+    applicationCategory: "BusinessApplication",
+    operatingSystem: "Web",
+    description: SITE.description,
+    publisher: { "@id": `${SITE.url}/#organization` },
+  },
+  ...(crumbs.length
+    ? [{
+        "@type": "BreadcrumbList",
+        itemListElement: [["Home", "/"], ...crumbs].map(([name, path], i) => ({
+          "@type": "ListItem", position: i + 1, name, item: new URL(path, SITE.url).href,
+        })),
+      }]
+    : []),
+  ...jsonLd,
+];
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    {!INDEXABLE && <meta name="robots" content="noindex, nofollow" />}
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={SITE.name} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={share} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href={SITE.logo} type="image/svg+xml" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="color-scheme" content="light" />
+    <link rel="sitemap" href="/sitemap-index.xml" />
+    <script type="application/ld+json" set:html={JSON.stringify({ "@context": "https://schema.org", "@graph": graph })} />
+
+    <slot name="head" />
+    {/* Entrance effects start hidden only when scripts run; if the script never loads, everything shows after 3 seconds. */}
+    <script is:inline>document.documentElement.classList.add("js");setTimeout(()=>{if(!window.gmReady)document.documentElement.classList.remove("js")},3000)</script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <Header />
+    <main id="main"><slot /></main>
+    <Footer cta={cta} />
+    <AddTo />
+    <script>
+      import "../scripts/site";
+    </script>
+  </body>
+</html>

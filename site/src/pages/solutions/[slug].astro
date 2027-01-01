@@ -1,0 +1,6 @@
+---
+import ProductPage from "../../components/ProductPage.astro";
+import { solutionPages } from "../../data/features";
+export const getStaticPaths = () => solutionPages.map((page) => ({ params: { slug: page.slug }, props: { page } }));
+---
+<ProductPage page={Astro.props.page} section={["Solutions", "/solutions/"]} />

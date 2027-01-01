@@ -1,0 +1,18 @@
+---
+import Base from "../../layouts/Base.astro";
+import PicCard from "../../components/PicCard.astro";
+import { features } from "../../data/features";
+import { product } from "../../data/nav";
+const groups = product.map((g) => ({ title: g.title.join(" "), id: g.title[0].toLowerCase(), items: g.items.map((i) => features.find((f) => i.href === `/features/${f.slug}/`)!) }));
+---
+<Base title="Features | getmatics" description="Everything getmatics does: profit tracking, dashboards, goals, weekly fixes, AI answers, ChatGPT and Claude, client reports and an agency overview." crumbs={[["Features", "/features/"]]}>
+  <section class="ph ph--mid"><div class="wrap ph__one"><h1 data-words>One place to see it, decide and share it</h1><p class="ph__lead" data-hero-in>getmatics does eight things, and they all use the same numbers.</p></div></section>
+  {groups.map((g, i) => (
+    <section class={`sec${i % 2 ? " sec--soft" : ""}`} id={g.id}>
+      <div class="wrap">
+        <div class="head head--left" data-rise><h2>{g.title}</h2></div>
+        <div class={g.items.length === 2 ? "grid2" : "grid3"}>{g.items.map((f) => <PicCard class={f.tint ?? ""} href={`/features/${f.slug}/`} mock={f.mock} title={f.name} text={f.blurb} />)}</div>
+      </div>
+    </section>
+  ))}
+</Base>

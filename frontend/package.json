@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "next dev --port 3000",
     "build": "next build",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "demo": "next build && node dev/demo-server.mjs"
   },
   "dependencies": {
     "next": "16.5.1",

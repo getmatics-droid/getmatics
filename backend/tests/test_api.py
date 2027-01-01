@@ -18,17 +18,18 @@ pytestmark = pytest.mark.usefixtures("database")
 class FakeIdP:
     def __init__(self):
         self.codes: dict[str, IdentityProfile] = {}
+        self.ended: list[str] = []
 
-    def authorization_url(self, state: str) -> str:
-        return f"https://idp.test/authorize?state={state}"
+    def authorization_url(self, state: str, provider: str = "GoogleOAuth") -> str:
+        return f"https://idp.test/authorize?provider={provider}&state={state}"
 
     async def authenticate(self, code: str) -> AuthResult:
         if code not in self.codes:
             raise AuthError("bad code")
         return AuthResult(profile=self.codes[code], workos_session_id="session_123")
 
-    def logout_url(self, workos_session_id: str, return_to: str) -> str:
-        return f"https://idp.test/logout?sid={workos_session_id}"
+    async def end_session(self, workos_session_id: str) -> None:
+        self.ended.append(workos_session_id)
 
 
 @pytest.fixture
@@ -44,10 +45,12 @@ async def client(idp):
         yield c
 
 
-async def sign_in(client, idp, workos_user_id: str, email: str) -> None:
+async def sign_in(client, idp, workos_user_id: str, email: str, verified: bool = True) -> None:
     code = uuid.uuid4().hex
-    idp.codes[code] = IdentityProfile(workos_user_id=workos_user_id, email=email)
-    r = await client.get("/auth/login")
+    idp.codes[code] = IdentityProfile(
+        workos_user_id=workos_user_id, email=email, email_verified=verified
+    )
+    r = await client.get("/auth/google")
     assert r.status_code == 302
     state = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
     r = await client.get("/auth/callback", params={"code": code, "state": state})
@@ -64,10 +67,35 @@ async def test_api_requires_sign_in(client):
     assert (await client.post("/api/organizations", json={"name": "x"})).status_code == 401
 
 
-async def test_callback_rejects_bad_state(client, idp):
-    await client.get("/auth/login")
+async def test_callback_with_bad_state_asks_to_sign_in_again_once(client, idp):
+    await client.get("/auth/google")
     r = await client.get("/auth/callback", params={"code": "c", "state": "wrong"})
-    assert r.status_code == 400
+    assert r.status_code == 302 and r.headers["location"] == "/login/?error=expired"
+    # Still wrong on the retry: explain instead of looping.
+    r = await client.get("/auth/callback", params={"code": "c", "state": "wrong"})
+    assert r.status_code == 400 and "Sign-in did not complete" in r.text
+    assert (await client.get("/api/me")).status_code == 401
+
+
+async def test_retry_completes_sign_in(client, idp):
+    r = await client.get("/auth/callback", params={"code": "c", "state": "stale"})
+    assert r.headers["location"] == "/login/?error=expired"
+    await sign_in(client, idp, f"user_{uuid.uuid4().hex}", "retry@example.com")
+    assert (await client.get("/api/me")).status_code == 200
+
+
+async def test_other_host_redirects_to_app_base_url(idp):
+    app = create_app(identity_provider=idp)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8000"
+    ) as c:
+        r = await c.get("/auth/login", params={"x": "1"})
+        assert r.status_code == 307
+        assert r.headers["location"] == "http://testserver/auth/login?x=1"
+        assert (await c.get("/healthz")).status_code == 200
+        # Behind a tunnel that rewrites Host, X-Forwarded-Host carries the public host.
+        r = await c.get("/auth/login", headers={"X-Forwarded-Host": "testserver"})
+        assert r.status_code == 302
 
 
 async def test_callback_rejects_missing_state_cookie(idp):
@@ -76,14 +104,15 @@ async def test_callback_rejects_missing_state_cookie(idp):
         transport=httpx.ASGITransport(app=app), base_url="http://testserver"
     ) as c:
         r = await c.get("/auth/callback", params={"code": "c", "state": "s"})
-    assert r.status_code == 400
+        assert r.status_code == 302 and r.headers["location"] == "/login/?error=expired"
 
 
 async def test_callback_with_unknown_code_fails(client, idp):
-    r = await client.get("/auth/login")
+    r = await client.get("/auth/google")
     state = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
     r = await client.get("/auth/callback", params={"code": "nope", "state": state})
-    assert r.status_code == 401
+    assert r.status_code == 302 and r.headers["location"] == "/login/?error=failed"
+    assert (await client.get("/api/me")).status_code == 401
 
 
 async def test_sign_in_create_business_and_workspace(client, idp):
@@ -127,7 +156,8 @@ async def test_seeded_user_cannot_reach_other_tenant(client, idp):
 async def test_logout_clears_session(client, idp):
     await sign_in(client, idp, f"user_{uuid.uuid4().hex}", "bye@example.com")
     r = await client.get("/auth/logout")
-    assert r.status_code == 302 and "sid=session_123" in r.headers["location"]
+    assert r.status_code == 302 and r.headers["location"] == "/"
+    assert idp.ended == ["session_123"]  # ended at WorkOS too, without going there
     assert (await client.get("/api/me")).status_code == 401
 
 
@@ -135,7 +165,7 @@ def test_workos_authorization_url():
     url = WorkOSAuthKit(get_settings()).authorization_url("abc")
     q = parse_qs(urlparse(url).query)
     assert url.startswith("https://api.workos.com/user_management/authorize?")
-    assert q["provider"] == ["authkit"] and q["state"] == ["abc"]
+    assert q["provider"] == ["GoogleOAuth"] and q["state"] == ["abc"]
     assert q["redirect_uri"] == ["http://testserver/auth/callback"]
 
 
@@ -163,3 +193,30 @@ async def test_workos_authenticate_parses_user():
     http = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(400)))
     with pytest.raises(AuthError):
         await WorkOSAuthKit(get_settings(), http=http).authenticate("bad")
+
+
+async def test_callback_accepts_html_escaped_ampersand(client, idp):
+    code = uuid.uuid4().hex
+    idp.codes[code] = IdentityProfile(workos_user_id=f"user_{uuid.uuid4().hex}", email="a@b.c")
+    r = await client.get("/auth/google")
+    state = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
+    r = await client.get(f"/auth/callback?code={code}&amp;state={state}")
+    assert r.status_code == 302 and r.headers["location"] == "/app/"
+
+
+async def test_failure_page_says_why(idp):
+    app = create_app(identity_provider=idp)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+    ) as c:
+        await c.get("/auth/callback", params={"code": "c", "state": "s"})
+        r = await c.get("/auth/callback", params={"code": "c", "state": "s"})
+    assert r.status_code == 400 and "No sign-in cookie reached the app" in r.text
+
+
+def test_public_pages_served_on_the_marketing_domain():
+    from getmatics.app_service.main import is_site_page
+
+    for path in ("/", "/docs/", "/docs", "/privacy/", "/terms/", "/support/", "/_next/x.js"):
+        assert is_site_page(path), path
+    assert not is_site_page("/app/")

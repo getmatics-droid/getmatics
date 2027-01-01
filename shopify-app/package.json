@@ -1,0 +1,11 @@
+{
+  "name": "getmatics-shopify-app",
+  "private": true,
+  "description": "Shopify app configuration only (no extensions). Deploy with: npx @shopify/cli@latest app deploy",
+  "scripts": {
+    "deploy": "shopify app deploy"
+  },
+  "devDependencies": {
+    "@shopify/cli": "^3"
+  }
+}
